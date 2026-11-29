@@ -7,7 +7,7 @@ import org.json.JSONObject
  * The home-screen panels' lists, apart from Android so they are unit-tested on the JVM. A list key
  * is `toread`, `tolisten`, `new`, `collection:<id>` or `source:<id>`; each has one request (the table in
  * apps/mobile/widget-lists.json, which the tests read). Lists hold titles, ids and dates: never the token or
- * the PURSS's address, and never items of private sources (`exceptPrivate=1`).
+ * the PURSS's address.
  */
 object WidgetLists {
     /** The most rows a panel shows. */
@@ -21,7 +21,7 @@ object WidgetLists {
     /** The request for a list, or null for anything that isn't a key. */
     fun path(key: String): String? {
         if (!isKey(key)) return null
-        val tail = "&limit=$LIMIT&exceptPrivate=1"
+        val tail = "&limit=$LIMIT"
         return when (key) {
             "toread" -> "/api/items?scope=toread&filter=all&sort=newest&type=articles,videos$tail"
             "tolisten" -> "/api/items?scope=toread&filter=all&sort=oldest&type=podcasts$tail"
@@ -33,8 +33,7 @@ object WidgetLists {
     data class Row(val id: String, val title: String, val sourceTitle: String, val at: String?)
 
     /**
-     * A list as stored. `state`: `ok`; `gone` (the chosen collection or source is no longer in the PURSS);
-     * `private` (the chosen source is private, so nothing of it shows on a home screen). `name` is the chosen
+     * A list as stored. `state`: `ok`; `gone` (the chosen collection or source is no longer in the PURSS). `name` is the chosen
      * collection's or source's name, null for the fixed lists.
      */
     data class Stored(val rows: List<Row>, val total: Long?, val state: String, val name: String?)
@@ -57,12 +56,11 @@ object WidgetLists {
 
     /**
      * What the PURSS's `/api/bootstrap` says about collections and followed sources, reduced to keys and names:
-     * the panels' setup lists and the check that a chosen one still exists. Private sources are kept here with
-     * `private = true` so a chosen source that became private can say so; setup leaves them out.
+     * the panels' setup lists and the check that a chosen one still exists.
      */
-    data class WidgetChoices(val collections: List<Choice>, val sources: List<Choice>, val privateSources: Set<String>) {
+    data class WidgetChoices(val collections: List<Choice>, val sources: List<Choice>) {
         fun name(key: String): String? = (collections + sources).firstOrNull { it.key == key }?.name
-        fun choices(kind: String): List<Choice> = if (kind == "collection") collections else sources.filter { it.key !in privateSources }
+        fun choices(kind: String): List<Choice> = if (kind == "collection") collections else sources
     }
 
     fun parseChoices(text: String): WidgetChoices {
@@ -78,23 +76,17 @@ object WidgetLists {
             }
         }
         val sourcesList = mutableListOf<Choice>()
-        val privateSet = mutableSetOf<String>()
         for (i in 0 until srcs.length()) {
             val s = srcs.getJSONObject(i)
             val key = "source:${s.optString("id")}"
             if (!isKey(key)) continue
             sourcesList += Choice(key, clip(s.optString("title")))
-            if (s.optString("kind") == "private") privateSet += key
         }
-        return WidgetChoices(collections, sourcesList.sortedBy { it.name.lowercase() }, privateSet)
+        return WidgetChoices(collections, sourcesList.sortedBy { it.name.lowercase() })
     }
 
-    /** A chosen list's state from the choices: gone when the PURSS no longer has it, private for a private source. */
-    fun chosenState(key: String, choices: WidgetChoices): String = when {
-        choices.name(key) == null -> "gone"
-        key in choices.privateSources -> "private"
-        else -> "ok"
-    }
+    /** A chosen list's state from the choices: gone when the PURSS no longer has it. */
+    fun chosenState(key: String, choices: WidgetChoices): String = if (choices.name(key) == null) "gone" else "ok"
 
     fun encode(lists: Map<String, Stored>): String {
         val o = JSONObject()

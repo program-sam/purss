@@ -272,9 +272,8 @@ object Panels {
         val episode = if (kind == "tolisten") drawEpisode(ctx, v, snapshot) else false
         when {
             stored == null -> { message(ctx.getString(R.string.widget_loading)); return v }
-            stored.state == "gone" || stored.state == "private" -> {
+            stored.state == "gone" -> {
                 message(ctx.getString(when {
-                    stored.state == "private" -> R.string.widget_private_source
                     kind == "collection" -> R.string.widget_collection_gone
                     else -> R.string.widget_source_gone
                 }))

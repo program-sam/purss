@@ -4,7 +4,6 @@ import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts"
 import { call, signIn, startTestServer } from "../features-testing.ts";
 import { deviceMayUse } from "../connect/clients.ts";
 import { applySyncBatch } from "../services/sync.ts";
-import { listItems } from "../services/items.ts";
 import { downloadsRouter } from "./downloads.ts";
 
 const MB = 1024 * 1024;
@@ -50,19 +49,4 @@ test("the plan: To read episodes by the shared rules, newest first, within the r
 test("the phone app's token reaches the plan; the browser extension's doesn't", () => {
   assert.equal(deviceMayUse("mobile", "POST", "/api/downloads/plan"), true);
   assert.equal(deviceMayUse("extension", "POST", "/api/downloads/plan"), false);
-});
-
-test("the widget's To read list leaves out items of private sources, as notifications do", (t) => {
-  const { app, cleanup } = makeTestApp();
-  t.after(cleanup);
-  const p = makeOwner(app);
-  makeSource(app, p, "Open feed", "feed/open");
-  makeSource(app, p, "Members' feed", "feed/private", { isPrivate: true });
-  applySyncBatch(app, p.engineUserId, batch([entry("feed/open", { title: "Public piece" }), entry("feed/private", { title: "Members-only piece" })]));
-  app.db.run("UPDATE item_state SET workflow = 'toread'");
-  const list = (extra: { exceptPrivate?: "1" }) => listItems(app, p, { scope: "toread", filter: "all", sort: "newest", limit: 5, ...extra });
-  assert.deepEqual(list({}).items.map((i) => i.title).sort(), ["Members-only piece", "Public piece"]);
-  const widget = list({ exceptPrivate: "1" });
-  assert.deepEqual(widget.items.map((i) => i.title), ["Public piece"]);
-  assert.equal(widget.total, 1, "and the count matches what it shows");
 });

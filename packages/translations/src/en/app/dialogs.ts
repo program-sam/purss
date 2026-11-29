@@ -255,7 +255,7 @@ export default {
     },
     notificationSettings: {
       tellMe: "Tell me about new items",
-      digestEmail: (address: string) => `Sent to ${address}, with the titles of the newest items in each collection. Titles from private sources are never included.`,
+      digestEmail: (address: string) => `Sent to ${address}, with the titles of the newest items in each collection. Titles from private sources are never emailed.`,
       emailDigest: "Email me the digest",
       confirmEmail: "Add and confirm an email address under Security to get the digest by email.",
       times: (zone: string) => `Times are in your time zone (${zone}). New items arrive in batches when sources are checked; it isn't instant.`,
@@ -269,7 +269,7 @@ export default {
       emailRemindersHint: (address: string) => `Also email your Remind me days to ${address}. Item titles are left out unless you show titles in notifications.`,
       emailReminders: "Email me reminders",
       captures: "Readable text that failed to save",
-      previewsHint: "Off by default, so a notification doesn't reveal what you follow on a shared screen. Private sources never show titles.",
+      previewsHint: "Off by default, so a notification doesn't reveal what you follow on a shared screen.",
       previews: "Show item titles in notifications",
       whereShow: "Where they show",
       pushNote: { before: "In the bell, and as notifications on this phone when you turn them on in " },

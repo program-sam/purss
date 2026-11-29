@@ -11,16 +11,15 @@ import { server } from "@purss/translations/server";
  * the apps' device downloads fetch it from the publisher.
  */
 
-/** The item's media as shown to its owner; null for private sources (their file addresses can carry a secret). */
-export function itemMedia(enclosuresJson: string | null, isPrivate: boolean): ItemMedia | null {
-  if (isPrivate) return null;
+/** The item's media, for its owner's own player and downloads. A private source's file address can carry its secret: no other answer, export or page holds it. */
+export function itemMedia(enclosuresJson: string | null): ItemMedia | null {
   let list: Enclosure[] = [];
   try { list = JSON.parse(enclosuresJson ?? "[]") as Enclosure[]; } catch { /* stored by us; treat as none */ }
   const m = pickMediaEnclosure(Array.isArray(list) ? list : []);
   return m ? { url: m.url, kind: m.kind, type: m.type, length: m.length } : null;
 }
 
-/** Whether the item's own link is its audio or video file, from the enclosures as stored: asked of private sources too, whose files `itemMedia` withholds. */
+/** Whether the item's own link is its audio or video file, from the enclosures as stored. */
 export function itemLinkIsMedia(url: string | null, enclosuresJson: string | null): boolean {
   let list: Enclosure[] = [];
   try { list = JSON.parse(enclosuresJson ?? "[]") as Enclosure[]; } catch { /* stored by us; treat as none */ }

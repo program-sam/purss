@@ -169,10 +169,8 @@ export function remindersForToday(app: App, accountId: string, now: Date = new D
   }
 
   if (out.length && prefs.notifications.include.reminders) {
-    // Private sources' titles never go into notifications (they can show on a lock screen).
     const single = out.length === 1 ? out[0]! : null;
-    const isPrivate = single ? !!app.db.get("SELECT 1 FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND s.is_private = 1", single.itemId) : false;
-    const body = prefs.notifications.previews && single && !isPrivate ? single.title : null;
+    const body = prefs.notifications.previews && single ? single.title : null;
     const created = app.db.run(
       "INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, dedup_key, created_at) VALUES (?, ?, 'reminder', ?, ?, ?, ?)",
       newId("ntf"), accountId, out.length === 1 ? server.api.reminders.onThisDayOne : server.api.reminders.onThisDayMany(out.length), body, `reminder:${forDate}`, ts,

@@ -349,8 +349,6 @@ export const itemListQuerySchema = z.object({
   source: sourceIdList.optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  /** "1": leave out items of private sources, for what may show where others see it (a phone's home-screen and lock-screen widget). */
-  exceptPrivate: z.literal("1").optional(),
   /** "home": a list as Home shows it: only sources with a box on Home, New items first, newest first within each state. */
   mix: z.literal("home").optional(),
   /** Item types to list, comma separated: articles, videos, podcasts. */

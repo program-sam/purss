@@ -32,7 +32,7 @@ const COALESCE_MINUTES = 60;
 export const NOTIFICATION_KEEP_DAYS = 90;
 export const NOTIFICATION_KEEP_COUNT = 500;
 
-type Sourcey = { id: string; title: string; is_private: number; notify: string };
+type Sourcey = { id: string; title: string; notify: string };
 
 /**
  * The collections a source's new items are told about under the person's choice: every collection shown on Home
@@ -56,15 +56,14 @@ export function notifyArrivals(app: App, accountId: string, perSource: [string, 
   const prefs = getPreferences(app, accountId);
   let changed = 0;
   for (const [sourceId, count] of perSource) {
-    const s = app.db.get<Sourcey>("SELECT id, title, notify, is_private FROM sources WHERE id = ?", sourceId);
+    const s = app.db.get<Sourcey>("SELECT id, title, notify FROM sources WHERE id = ?", sourceId);
     if (!s || s.notify !== "on") continue;
     // The item stored last that the person will see: the one that just arrived (an engine's crawl times needn't follow
     // arrival order), among an AI filter's kept posts when it ran, else among what isn't Ignored.
     const newest = fromItems
       ? app.db.get<{ id: string; title: string }>("SELECT i.id, i.title FROM json_each(?) j JOIN items i ON i.id = j.value WHERE i.account_id = ? AND i.source_id = ? ORDER BY i.seq DESC LIMIT 1", JSON.stringify(fromItems), accountId, sourceId)
       : app.db.get<{ id: string; title: string }>("SELECT i.id, i.title FROM items i JOIN item_state st ON st.item_id = i.id WHERE i.account_id = ? AND i.source_id = ? AND st.workflow <> 'ignored' ORDER BY i.seq DESC LIMIT 1", accountId, sourceId);
-    // Private sources' item titles never go into notifications (they can show on a lock screen).
-    const latest = prefs.notifications.previews && !s.is_private ? newest?.title ?? null : null;
+    const latest = prefs.notifications.previews ? newest?.title ?? null : null;
     changed += upsertArrival(app, accountId, s, count, latest, newest?.id ?? null);
   }
   if (changed) emit(app, accountId, { type: "notification" });
@@ -99,10 +98,10 @@ export type Digest = { window: DigestWindow; total: number; boxes: DigestBox[] }
 
 /**
  * What is still New among the items that arrived in a window, counted per Home box under the person's choice of
- * contents, for a digest here or by email. The privacy rules are applied here: `titles` (a few per box, for the bell and
+ * contents, for a digest here or by email. What may show titles is decided here: `titles` (a few per box, for the bell and
  * the phone, which can show on a shared or locked screen) are filled only when the person has turned on titles in
  * notifications; `teasers` (the newest few per box, for the email, which goes only to the person's own confirmed address)
- * always are. Neither ever holds an item of a private source. A source in two collections is counted in both, and once in
+ * always are, except for items of private sources, whose titles are never emailed. A source in two collections is counted in both, and once in
  * `total`.
  */
 export function digestFor(app: App, accountId: string, window: DigestWindow): Digest {
@@ -119,12 +118,12 @@ export function digestFor(app: App, accountId: string, window: DigestWindow): Di
     const mine = boxesFor(prefs, links.get(r.source_id), prefs.homeOther);
     if (!mine.length) continue;
     total += r.n;
-    const newest = r.is_private ? [] : app.db.all<{ id: string; number: number; title: string; discovered_at: string }>(
+    const newest = app.db.all<{ id: string; number: number; title: string; discovered_at: string }>(
       `SELECT i.id, i.number, i.title, i.discovered_at FROM items i JOIN item_state st ON st.item_id = i.id
        WHERE i.account_id = ? AND i.source_id = ? AND i.discovered_at > ? AND i.discovered_at <= ? AND st.is_new = 1 AND st.workflow <> 'ignored'
        ORDER BY i.discovered_at DESC LIMIT ?`, accountId, r.source_id, window.from, window.to, TEASERS);
     const titles = prefs.notifications.previews ? newest.slice(0, 2).map((t) => shownTitle(t.title)) : [];
-    const teasers = newest.map((t) => ({ id: t.id, number: t.number, title: shownTitle(t.title), source: r.source_title, at: t.discovered_at }));
+    const teasers = r.is_private ? [] : newest.map((t) => ({ id: t.id, number: t.number, title: shownTitle(t.title), source: r.source_title, at: t.discovered_at }));
     for (const b of mine) {
       const box = boxes.get(b.id) ?? { id: b.id, name: b.name, count: 0, titles: [], teasers: [] };
       box.count += r.n;

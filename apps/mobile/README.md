@@ -373,14 +373,13 @@ background job, so Kotlin and Swift never restate the rules.
   page mirrors the account, settings and what it already has to native storage (`PurssDevice.setBackground`). A 401
   from the installation makes the job delete the downloads, the mirror and everything the panels kept, cancel its schedules, and
   leave a flag; at its next start the page sees it and runs the app's own lost-connection path.
-- **Panels.** Five kinds, each its own item in the launcher's widget list. Items of private sources are never in a
-  panel, as their titles are never in notifications. The native side fetches each placed panel's list itself
-  (`GET /api/items?…&limit=10&exceptPrivate=1`, the table in `widget-lists.json`, checked by the Kotlin and page tests;
+- **Panels.** Five kinds, each its own item in the launcher's widget list. The native side fetches each placed panel's list itself
+  (`GET /api/items?…&limit=10`, the table in `widget-lists.json`, checked by the Kotlin and page tests;
   Swift follows it) and keeps the last list when a request fails. Panels hold titles, never the token or any address
   of the installation. A row opens `purss://open?item=<id>`, a heading `purss://open?list=<key>`. Android draws as many rows as
   the panel's height holds (at most 8); the episode's play/pause on Android goes to the app's running Media3 session,
   and opens the episode when the app isn't running. Placing a Collection or Source panel on Android opens a list of your
-  collections or followed sources (without private ones); on iOS 17 and later the widget's own configuration
+  collections or followed sources; on iOS 17 and later the widget's own configuration
   chooses, and a new one shows *Loading…* until the app's next refresh. iOS 15 and 16 offer only To read, To listen and
   New. The iOS panels have no play/pause: tapping the episode opens it.
 - **Limits that are Android's own.** A force-stopped app has no scheduled jobs and its panels' taps do nothing until the

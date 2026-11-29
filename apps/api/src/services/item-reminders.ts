@@ -19,7 +19,7 @@ import { shownTitle } from "./content.ts";
  * anniversary notes ("On this day", reminders.ts), which the person never sets.
  *
  * Titles and notes stay out of notifications and email unless the person turned on titles in
- * notifications and the item isn't from a private source, like every other notification.
+ * notifications, like every other notification. An email leaves them out for a private source.
  */
 
 /** A day this far back, or older, was missed (the server was off); it is marked handled without telling anyone. */
@@ -114,8 +114,8 @@ export function runItemReminders(app: App, accountId: string, now: Date = new Da
     const current = due.filter((r) => r.remind_on >= stale);
     if (!current.length || !prefs.notifications.include.reminders) return null;
     const single = current.length === 1 ? current[0]! : null;
-    // Titles and notes only when the person turned titles on, and never for a private source.
-    const showText = prefs.notifications.previews && !!single && !single.is_private;
+    // Titles and notes only when the person turned titles on.
+    const showText = prefs.notifications.previews && !!single;
     const title = single ? (showText ? server.api.itemReminders.reminderTitle(single.title) : server.api.shared.reminderSubjectOne) : server.api.shared.reminderSubjectMany(current.length);
     const made = app.db.run(
       "INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, item_id, dedup_key, created_at) VALUES (?, ?, 'reminder', ?, ?, ?, ?, ?)",
@@ -124,7 +124,8 @@ export function runItemReminders(app: App, accountId: string, now: Date = new Da
   });
   if (!told) return 0;
   emit(app, accountId, { type: "notification" });
-  emailReminders(app, accountId, told.current, told.showText);
+  // A private source's titles are never emailed.
+  emailReminders(app, accountId, told.current, told.showText && !told.current[0]!.is_private);
   return told.current.length;
 }
 
