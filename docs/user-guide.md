@@ -294,7 +294,7 @@ keeps playing while you move around: tap its title to go back to the item, skip 
 seconds, change the speed (0.8× to 2×, remembered on this device), set a sleep timer that pauses in 5 to
 60 minutes, make it smaller (one row with play and pause; this device remembers it), or close it. Your phone's or computer's own media controls and headset buttons work too: one
 press plays or pauses, a double press (or a car's or headset's next button) skips forward 30 seconds,
-and the previous button skips back 15.
+and the previous button skips back 15. In the mobile app, unplugging headphones or disconnecting from a car pauses it.
 
 - **Listen or Watch comes first** in the item's panel, above State and Keep, and is the item's main button. **Open original**
   opens the item's own page. Many podcast feeds have no page for an episode and send only the audio file as its link;

@@ -40,6 +40,8 @@ export class NativeAudioBackend implements PlayerBackend {
   #startAt = 0;
   #rate = 1;
   #wantPlay = false;
+  /** Counts the plugin's reports, so a position read for an older one can't undo a newer one. */
+  #report = 0;
   #poll: ReturnType<typeof setInterval> | null = null;
   #readyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -66,6 +68,7 @@ export class NativeAudioBackend implements PlayerBackend {
 
   load(source: PlaybackSource, opts: { startAt: number; rate: number; autoplay: boolean }): void {
     const gen = ++this.#generation;
+    this.#report++;
     this.#loaded = true;
     this.#started = false;
     this.#startAt = opts.startAt;
@@ -122,13 +125,14 @@ export class NativeAudioBackend implements PlayerBackend {
   }
 
   #onStatus(status: "playing" | "paused" | "stopped"): void {
+    const report = ++this.#report;
     if (status === "playing") {
       this.#set({ playing: true, buffering: false, ended: false });
       this.#startPolling();
     } else {
       this.#stopPolling();
       // The lock screen or a headset paused it: read where it stopped so the position saved is exact.
-      void this.#readPosition().finally(() => this.#set({ playing: false, buffering: false }));
+      void this.#readPosition().finally(() => { if (report === this.#report) this.#set({ playing: false, buffering: false }); });
     }
   }
 

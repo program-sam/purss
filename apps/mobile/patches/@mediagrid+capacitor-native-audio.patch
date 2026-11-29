@@ -1,5 +1,5 @@
 diff --git a/android/src/main/java/us/mediagrid/capacitorjs/plugins/nativeaudio/AudioPlayerService.java b/android/src/main/java/us/mediagrid/capacitorjs/plugins/nativeaudio/AudioPlayerService.java
-index f4dc858..cfc834b 100644
+index f4dc858..6bacb69 100644
 --- a/android/src/main/java/us/mediagrid/capacitorjs/plugins/nativeaudio/AudioPlayerService.java
 +++ b/android/src/main/java/us/mediagrid/capacitorjs/plugins/nativeaudio/AudioPlayerService.java
 @@ -8,11 +8,16 @@ import androidx.annotation.Nullable;
@@ -79,10 +79,12 @@ index f4dc858..cfc834b 100644
      @Override
      public void onCreate() {
          Log.i(TAG, "Service being created");
-@@ -44,9 +102,23 @@ public class AudioPlayerService extends MediaSessionService {
+@@ -44,9 +102,25 @@ public class AudioPlayerService extends MediaSessionService {
                  true
              )
              .setWakeMode(C.WAKE_MODE_NETWORK)
++            // Headphones unplugged or a car disconnected: pause instead of going on over the phone's speaker.
++            .setHandleAudioBecomingNoisy(true)
 +            .setSeekBackIncrementMs(SKIP_BACK_MS)
 +            .setSeekForwardIncrementMs(SKIP_FORWARD_MS)
              .build();
@@ -104,3 +106,535 @@ index f4dc858..cfc834b 100644
              .setCallback(new MediaSessionCallback(this))
              .setSessionActivity(sessionActivityPendingIntent)
              .build();
+diff --git a/ios/Sources/AudioPlayerPlugin/AudioPlayerPlugin.swift b/ios/Sources/AudioPlayerPlugin/AudioPlayerPlugin.swift
+index 106fa30..845b608 100644
+--- a/ios/Sources/AudioPlayerPlugin/AudioPlayerPlugin.swift
++++ b/ios/Sources/AudioPlayerPlugin/AudioPlayerPlugin.swift
+@@ -288,8 +288,7 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
+             }
+ 
+             try getAudioSource(methodName: "seek", call: call).seek(
+-                timeInSeconds: Int64(timeInSeconds),
+-                fromUi: true
++                timeInSeconds: Int64(timeInSeconds)
+             )
+ 
+             call.resolve()
+diff --git a/ios/Sources/AudioPlayerPlugin/AudioSource.swift b/ios/Sources/AudioPlayerPlugin/AudioSource.swift
+index 5a65e69..2a3139c 100644
+--- a/ios/Sources/AudioPlayerPlugin/AudioSource.swift
++++ b/ios/Sources/AudioPlayerPlugin/AudioSource.swift
+@@ -22,6 +22,12 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+ 
+     private var loopAudio: Bool
+     private var isPaused: Bool = false
++    // PURSS (apps/mobile/patches): whether playback is wanted (the system stops the player itself on an
++    // interruption or a lost output, so its own state no longer says), whether an interruption stopped it, and the speed
++    // (AVPlayer's play() always goes back to 1, and setting its rate starts it).
++    private var wantsPlayback: Bool = false
++    private var interrupted: Bool = false
++    private var rate: Float = 1
+     private var showSeekBackward: Bool
+     private var showSeekForward: Bool
+     private var seekBackwardTime: Int
+@@ -64,7 +70,7 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+ 
+     func initialize() throws {
+         isPaused = false
+-        playerItem = try createPlayerItem()
++        playerItem = try createPlayerItem(from: source)
+ 
+         if loopAudio {
+             playerQueue = AVQueuePlayer()
+@@ -82,24 +88,34 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+     }
+ 
+     func changeAudioSource(newSource: String) throws {
+-        audioReadyObservation?.invalidate()
+-        audioReadyObservation = nil
++        let newItem = try createPlayerItem(from: newSource)
+ 
+-        removeOnEndObservation()
++        onMain {
++            audioReadyObservation?.invalidate()
++            audioReadyObservation = nil
+ 
+-        source = newSource
+-        playerItem = try createPlayerItem()
++            removeOnEndObservation()
+ 
+-        if loopAudio {
+-            playerQueue.removeAllItems()
+-            playerLooper = AVPlayerLooper.init(
+-                player: playerQueue,
+-                templateItem: playerItem
+-            )
+-            observeAudioReady()
+-        } else {
+-            observeAudioReady()
+-            player.replaceCurrentItem(with: playerItem)
++            // A new file waits to be played, and its length replaces the old one's on the system's controls.
++            wantsPlayback = false
++            interrupted = false
++            isPaused = false
++            player?.pause()
++
++            source = newSource
++            playerItem = newItem
++
++            if loopAudio {
++                playerQueue.removeAllItems()
++                playerLooper = AVPlayerLooper.init(
++                    player: playerQueue,
++                    templateItem: playerItem
++                )
++                observeAudioReady()
++            } else {
++                observeAudioReady()
++                player.replaceCurrentItem(with: playerItem)
++            }
+         }
+     }
+ 
+@@ -130,73 +146,103 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+         return player.currentTime().seconds
+     }
+ 
+-    func play() {
+-        if loopAudio {
+-            playerQueue.play()
++    /// The bridge calls on its own queue, the system on the main one: playback changes on the main one only.
++    private func onMain(_ work: () -> Void) {
++        if Thread.isMainThread {
++            work()
+         } else {
+-            player.play()
++            DispatchQueue.main.sync(execute: work)
+         }
++    }
+ 
+-        if !isPaused {
+-            setupNowPlaying()
+-            setupRemoteTransportControls()
+-        } else {
+-            setNowPlayingCurrentTime()
+-        }
++    func play() {
++        onMain {
++            wantsPlayback = true
++            interrupted = false
++
++            if loopAudio {
++                playerQueue.play()
++            } else {
++                player.rate = rate
++            }
+ 
+-        isPaused = false
+-        setNowPlayingPlaybackState(state: .playing)
++            if !isPaused {
++                setupNowPlaying()
++                setupRemoteTransportControls()
++            }
++
++            isPaused = false
++            publishProgress()
++            setNowPlayingPlaybackState(state: .playing)
++
++            if useForNotification {
++                audioMetadata.startUpdater()
++            }
+ 
+-        if useForNotification {
+-            audioMetadata.startUpdater()
++            makePluginCall(callbackId: onPlaybackStatusChangeCallbackId, data: ["status": "playing"])
+         }
+     }
+ 
+     func pause() {
+-        if loopAudio {
+-            playerQueue.pause()
+-        } else {
+-            player.pause()
+-        }
++        onMain {
++            wantsPlayback = false
++            interrupted = false
++
++            if loopAudio {
++                playerQueue.pause()
++            } else {
++                player.pause()
++            }
+ 
+-        isPaused = true
+-        setNowPlayingPlaybackState(state: .paused)
+-        audioMetadata.stopUpdater()
++            isPaused = true
++            publishProgress()
++            setNowPlayingPlaybackState(state: .paused)
++            audioMetadata.stopUpdater()
+ 
++            makePluginCall(callbackId: onPlaybackStatusChangeCallbackId, data: ["status": "paused"])
++        }
+     }
+ 
+-    func seek(timeInSeconds: Int64, fromUi: Bool = false) {
++    func seek(timeInSeconds: Int64) {
+         if loopAudio {
+             return
+         }
+ 
+-        player.seek(to: getCmTime(seconds: timeInSeconds))
++        onMain {
++            player.seek(to: getCmTime(seconds: timeInSeconds)) { [weak self] _ in
++                DispatchQueue.main.async {
++                    guard let self else { return }
+ 
+-        if fromUi {
+-            removeRemoteTransportControls()
+-            removeNowPlaying()
++                    self.publishProgress()
+ 
+-            setupNowPlaying()
+-            setupRemoteTransportControls()
+-        } else {
+-            setNowPlayingCurrentTime()
++                    // The page reads the position only while playing; moved on the lock screen while paused, it reads it again.
++                    if self.isPaused {
++                        self.makePluginCall(callbackId: self.onPlaybackStatusChangeCallbackId, data: ["status": "paused"])
++                    }
++                }
++            }
+         }
+     }
+ 
+     func stop() {
+-        if loopAudio {
+-            playerQueue.pause()
+-            playerQueue.seek(to: getCmTime(seconds: 0))
+-        } else {
+-            player.pause()
+-            player.seek(to: getCmTime(seconds: 0))
+-        }
++        onMain {
++            wantsPlayback = false
++            interrupted = false
++
++            if loopAudio {
++                playerQueue.pause()
++                playerQueue.seek(to: getCmTime(seconds: 0))
++            } else {
++                player.pause()
++                player.seek(to: getCmTime(seconds: 0))
++            }
+ 
+-        isPaused = false
+-        setNowPlayingPlaybackState(state: .stopped)
+-        removeRemoteTransportControls()
+-        removeNowPlaying()
+-        audioMetadata.stopUpdater()
++            isPaused = false
++            setNowPlayingPlaybackState(state: .stopped)
++            removeRemoteTransportControls()
++            removeNowPlaying()
++            audioMetadata.stopUpdater()
++        }
+     }
+ 
+     func setVolume(volume: Float) {
+@@ -212,7 +258,14 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+             return
+         }
+ 
+-        player.rate = rate
++        onMain {
++            self.rate = rate
++
++            if isPlaying() {
++                player.rate = rate
++                publishProgress()
++            }
++        }
+     }
+ 
+     func setOnReady(callbackId: String) {
+@@ -251,7 +304,7 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+         removeInterruptionNotifications()
+     }
+ 
+-    private func createPlayerItem() throws -> AVPlayerItem {
++    private func createPlayerItem(from source: String) throws -> AVPlayerItem {
+         let url = URL.init(string: source)
+ 
+         if url == nil {
+@@ -272,11 +325,24 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+             name: AVAudioSession.interruptionNotification,
+             object: AVAudioSession.sharedInstance()
+         )
++
++        notificationCenter.addObserver(
++            self,
++            selector: #selector(handleRouteChange),
++            name: AVAudioSession.routeChangeNotification,
++            object: AVAudioSession.sharedInstance()
++        )
+     }
+ 
+     private func removeInterruptionNotifications() {
+         let notificationCenter = NotificationCenter.default
+ 
++        notificationCenter.removeObserver(
++            self,
++            name: AVAudioSession.routeChangeNotification,
++            object: AVAudioSession.sharedInstance()
++        )
++
+         notificationCenter.removeObserver(
+             self,
+             name: AVAudioSession.interruptionNotification,
+@@ -293,28 +359,41 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+             return
+         }
+ 
+-        if type == .began {
+-            print("Audio interruption has begun")
++        if type == .began && wantsPlayback {
+             pause()
++            interrupted = true
++        }
++
++        if type == .ended && interrupted {
++            interrupted = false
+ 
+-            makePluginCall(
+-                callbackId: onPlaybackStatusChangeCallbackId,
+-                data: [
+-                    "status": "paused"
+-                ]
++            let options = AVAudioSession.InterruptionOptions(
++                rawValue: userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+             )
++
++            if options.contains(.shouldResume) {
++                play()
++            }
+         }
++    }
+ 
+-        if type == .ended {
+-            print("Audio interruption has ended")
+-            play()
++    /// The output went away (headphones unplugged, a car disconnected): the system stops the player, and the app follows.
++    @objc private func handleRouteChange(notification: Notification) {
++        guard let value = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
++              AVAudioSession.RouteChangeReason(rawValue: value) == .oldDeviceUnavailable
++        else {
++            return
++        }
+ 
+-            makePluginCall(
+-                callbackId: onPlaybackStatusChangeCallbackId,
+-                data: [
+-                    "status": "playing"
+-                ]
+-            )
++        DispatchQueue.main.async { [weak self] in
++            guard let self else { return }
++
++            // Also during a call: it must not go on over the speaker afterwards.
++            self.interrupted = false
++
++            if self.wantsPlayback {
++                self.pause()
++            }
+         }
+     }
+ 
+@@ -383,61 +462,53 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+             return
+         }
+ 
++        // Playing again while playing must not add a second target: one press would skip twice.
++        removeRemoteTransportControls()
++
+         let commandCenter = MPRemoteCommandCenter.shared()
+ 
+         commandCenter.playCommand.addTarget {
+             [unowned self] _ -> MPRemoteCommandHandlerStatus in
+-            if !self.isPlaying() {
+-                self.play()
+-
+-                self.makePluginCall(
+-                    callbackId: self.onPlaybackStatusChangeCallbackId,
+-                    data: [
+-                        "status": "playing"
+-                    ]
+-                )
+-
+-                return .success
++            if self.isPlaying() {
++                return .commandFailed
+             }
+ 
+-            return .commandFailed
++            self.play()
++
++            return .success
+         }
+ 
+         commandCenter.pauseCommand.addTarget {
+             [unowned self] _ -> MPRemoteCommandHandlerStatus in
+-            print("Pause rate: " + String(self.player.rate))
++            if !self.isPlaying() {
++                return .commandFailed
++            }
+ 
+-            if self.isPlaying() {
+-                self.pause()
++            self.pause()
+ 
+-                self.makePluginCall(
+-                    callbackId: self.onPlaybackStatusChangeCallbackId,
+-                    data: [
+-                        "status": "paused"
+-                    ]
+-                )
++            return .success
++        }
+ 
+-                return .success
++        commandCenter.togglePlayPauseCommand.addTarget {
++            [unowned self] _ -> MPRemoteCommandHandlerStatus in
++            if self.isPlaying() {
++                self.pause()
++            } else {
++                self.play()
+             }
+ 
+-            return .commandFailed
++            return .success
+         }
+ 
++        // One episode plays at a time, so "next" and "previous" (a headset's double press, a car's buttons) skip within it.
+         if showSeekBackward {
+-            commandCenter.skipBackwardCommand.addTarget {
+-                [unowned self] _ -> MPRemoteCommandHandlerStatus in
+-                var seekTime = floor(
+-                    self.getCurrentTime()
+-                        - Double(self.seekBackwardTime)
+-                )
++            for command in [commandCenter.skipBackwardCommand, commandCenter.previousTrackCommand] {
++                command.addTarget {
++                    [unowned self] _ -> MPRemoteCommandHandlerStatus in
++                    self.skip(seconds: -self.seekBackwardTime)
+ 
+-                if seekTime < 0 {
+-                    seekTime = 0
++                    return .success
+                 }
+-
+-                self.seek(timeInSeconds: Int64(seekTime))
+-
+-                return .success
+             }
+ 
+             commandCenter.skipBackwardCommand.preferredIntervals = [
+@@ -446,23 +517,13 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+         }
+ 
+         if showSeekForward {
+-            commandCenter.skipForwardCommand.addTarget {
+-                [unowned self] _ -> MPRemoteCommandHandlerStatus in
+-                var seekTime = ceil(
+-                    self.getCurrentTime()
+-                        + Double(self.seekForwardTime)
+-                )
+-                var duration = floor(self.getDuration())
++            for command in [commandCenter.skipForwardCommand, commandCenter.nextTrackCommand] {
++                command.addTarget {
++                    [unowned self] _ -> MPRemoteCommandHandlerStatus in
++                    self.skip(seconds: self.seekForwardTime)
+ 
+-                duration = duration < 0 ? 0 : duration
+-
+-                if seekTime > duration {
+-                    seekTime = duration
++                    return .success
+                 }
+-
+-                self.seek(timeInSeconds: Int64(seekTime))
+-
+-                return .success
+             }
+ 
+             commandCenter.skipForwardCommand.preferredIntervals = [
+@@ -470,6 +531,21 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+             ]
+         }
+ 
++        commandCenter.changePlaybackPositionCommand.addTarget {
++            [unowned self] event -> MPRemoteCommandHandlerStatus in
++            guard let event = event as? MPChangePlaybackPositionCommandEvent else {
++                return .commandFailed
++            }
++
++            self.seek(timeInSeconds: Int64(event.positionTime.rounded()))
++
++            return .success
++        }
++
++        commandCenter.togglePlayPauseCommand.isEnabled = true
++        commandCenter.previousTrackCommand.isEnabled = showSeekBackward
++        commandCenter.nextTrackCommand.isEnabled = showSeekForward
++        commandCenter.changePlaybackPositionCommand.isEnabled = true
+         commandCenter.playCommand.isEnabled = true
+         commandCenter.pauseCommand.isEnabled = true
+         commandCenter.skipBackwardCommand.isEnabled = showSeekBackward
+@@ -478,6 +554,14 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+         commandCenter.seekForwardCommand.isEnabled = false
+     }
+ 
++    private func skip(seconds: Int) {
++        let end = getDuration()
++        let position = max(0, getCurrentTime() + Double(seconds))
++
++        // Without a known length (still loading, a live stream) there is no end to stop at.
++        seek(timeInSeconds: Int64(end.isFinite && end > 0 ? min(position, end.rounded(.down)) : position))
++    }
++
+     private func removeRemoteTransportControls() {
+         if !useForNotification {
+             return
+@@ -489,6 +573,10 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+         commandCenter.pauseCommand.removeTarget(nil)
+         commandCenter.skipBackwardCommand.removeTarget(nil)
+         commandCenter.skipForwardCommand.removeTarget(nil)
++        commandCenter.togglePlayPauseCommand.removeTarget(nil)
++        commandCenter.previousTrackCommand.removeTarget(nil)
++        commandCenter.nextTrackCommand.removeTarget(nil)
++        commandCenter.changePlaybackPositionCommand.removeTarget(nil)
+     }
+ 
+     private func updateMetadata() {
+@@ -603,15 +691,14 @@ public class AudioSource: NSObject, AVAudioPlayerDelegate {
+         }.resume()
+     }
+ 
+-    private func setNowPlayingCurrentTime() {
+-        if !useForNotification {
++    /// Where it is and how fast it goes: the system's controls move the position on from these.
++    private func publishProgress() {
++        if !useForNotification || loopAudio {
+             return
+         }
+ 
+-        setNowPlayingInfoKey(
+-            for: MPNowPlayingInfoPropertyElapsedPlaybackTime,
+-            value: getCurrentTime()
+-        )
++        setNowPlayingInfoKey(for: MPNowPlayingInfoPropertyElapsedPlaybackTime, value: getCurrentTime())
++        setNowPlayingInfoKey(for: MPNowPlayingInfoPropertyPlaybackRate, value: player.rate)
+     }
+ 
+     private func removeNowPlaying() {
