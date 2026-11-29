@@ -60,7 +60,8 @@ lists say how many items it leaves out and can show them, and the filter menu na
 from now has its backlog Ignored, off Home, said so on its own page and found by search; that an article In
 progress is in Home's To read row, first and marked; that a row action's tip shows on mouse hover and keyboard focus but
 not after a tap on a phone; and that keyboard focus never falls to the page when a row leaves its list, a dialog or
-the phone drawer opens or closes, and that the account button, Sign out and the bell never sit on another control.
+the phone drawer opens or closes, and that the account button, Sign out and the bell never sit on another control; and that on a touch screen drawing Home or a collection down from its top refreshes it, while a short,
+sideways or scrolled drag does not, and a refresh that fails says so.
 
 ## Right-to-left text
 

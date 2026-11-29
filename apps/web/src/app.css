@@ -101,7 +101,7 @@ body{overflow:hidden}
 .mbtn.quietb:hover{background:var(--hover);color:var(--ink)}
 @media (pointer:coarse){.mbtn{height:40px}}
 
-.main{flex:1;min-height:0;overflow:auto;container-type:inline-size;padding-bottom:88px;outline:none;position:relative}
+.main{flex:1;min-height:0;overflow:auto;overscroll-behavior-y:contain;container-type:inline-size;padding-bottom:88px;outline:none;position:relative}
 .col{max-width:1100px;margin:0 auto;padding:0 28px}
 .col.narrow{max-width:840px}
 .col.wide{max-width:1240px}

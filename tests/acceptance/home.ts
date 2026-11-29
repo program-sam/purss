@@ -18,6 +18,8 @@
 // "To read, watch and listen" page, whose In progress filter shows it; a Home row marked To read keeps focus on a row that stays, and Play here moves
 // focus to the player; the account button, Sign out and the bell never sit on Customise, the page's tools or a row's buttons (desktop with a long
 // name and Sign out on a shared computer, with the reading pane open, with larger text, and on a phone).
+// On a touch screen, drawing the page down from its top asks PURSS again for what it shows: the mark comes down, turns, and goes; a short pull, a
+// sideways drag or a pull from further down asks for nothing, and a refresh that fails says so.
 // Run: node tests/acceptance/home.ts (after npm run build)
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -199,6 +201,99 @@ async function openItem(page: Page, title: string): Promise<void> {
 }
 const closeItem = async (page: Page) => { await page.getByRole("button", { name: "Close details" }).click(); await sleep(300); };
 
+
+/** Drawing a page down on a touch screen refreshes it. The answers are the server's, with one title changed on the way to stand for news. */
+async function checkPullToRefresh(browser: Browser, seed: Seed): Promise<void> {
+  const context = await browser.newContext({ viewport: { width: 412, height: 480 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  const page = await context.newPage();
+  await signIn(page);
+  let asked = 0, revised = false, failing = false;
+  let hold: Promise<void> | null = null;
+  await page.route("**/api/items?**", async (route) => {
+    asked++;
+    if (hold) await hold;
+    if (failing) return route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "Not now" } } });
+    const res = await route.fetch();
+    const text = await res.text();
+    return route.fulfill({ response: res, body: revised ? text.replaceAll('"Medium note"', '"Medium note, revised"') : text });
+  });
+  const cdp = await context.newCDPSession(page);
+  const drag = async (from: [number, number], to: [number, number], release = true) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from[0], y: from[1] }] });
+    for (let i = 1; i <= 12; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from[0] + (to[0] - from[0]) * i / 12, y: from[1] + (to[1] - from[1]) * i / 12 }] });
+    if (release) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const phase = () => page.locator(".ptr").getAttribute("data-phase");
+  // A flung page coasts on after the finger is gone; back at the top means staying there.
+  const toTop = async () => waitFor("the page at rest at its top", async () => {
+    const main = page.locator("#main");
+    await main.evaluate((el) => { el.scrollTop = 0; });
+    await sleep(400);
+    return (await main.evaluate((el) => el.scrollTop)) === 0;
+  }, 10_000);
+  const nothingAsked = async (what: string) => { const before = asked; await sleep(500); assert.equal(asked, before, `${what} asks for nothing`); assert.notEqual(await phase(), "refreshing", what); };
+  for (const [name, address] of [["Home", "/app/"], ["a collection", `/app/c/${seed.reading}?filter=all`]] as const) {
+    revised = false;
+    await page.goto(`${origin}${address}`);
+    await page.locator("main .irow").first().waitFor();
+    await sleep(800);
+    await drag([200, 120], [200, 180]); await nothingAsked(`${name}: a short pull`);
+    await drag([300, 200], [60, 230]); await nothingAsked(`${name}: a sideways drag`);
+    await drag([200, 120], [200, 380], false);
+    assert.equal(await phase(), "ready", `${name}: the mark is down while the finger holds it`);
+    revised = true;
+    let release = () => {};
+    hold = new Promise((r) => { release = r; });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.locator('.ptr[data-phase="refreshing"] .ptr-mark').waitFor();
+    await sleep(1500);
+    assert.equal(await phase(), "refreshing", `${name}: the mark turns until the answer is there`);
+    release(); hold = null;
+    await page.locator('.ptr[data-phase="done"]').waitFor({ state: "attached" });
+    if (name !== "Home") await page.getByText("Medium note, revised").first().waitFor();
+    // Further down the page the same drag scrolls.
+    await page.locator("#main").evaluate((el) => { el.scrollTop = 150; });
+    assert.ok(await page.locator("#main").evaluate((el) => el.scrollTop) > 100, `${name} is long enough to scroll`);
+    await sleep(300);
+    await drag([200, 120], [200, 240]); await nothingAsked(`${name}: a drag from further down`);
+    assert.ok(await page.locator("#main").evaluate((el) => el.scrollTop) < 150, `${name}: it scrolls the page back up`);
+    // Reading on still scrolls from the top.
+    await toTop();
+    await drag([200, 380], [200, 130]); await sleep(300);
+    assert.ok(await page.locator("#main").evaluate((el) => el.scrollTop) > 100, `${name}: a drag up from the top scrolls`);
+  }
+  await toTop();
+  failing = true;
+  await drag([200, 120], [200, 380]);
+  await page.getByText("Not now").first().waitFor();
+  await page.locator('.ptr[data-phase="idle"]').waitFor({ state: "attached" });
+  assert.ok(await page.locator("main .irow").count() > 0, "a refresh that fails leaves the list as it was");
+  failing = false;
+  await page.route("**/api/bootstrap", (route) => route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "No PURSS now" } } }));
+  await drag([200, 120], [200, 380]);
+  await page.getByText("No PURSS now").first().waitFor();
+  await page.locator('.ptr[data-phase="idle"]').waitFor({ state: "attached" });
+  assert.ok(await page.locator("main .irow").count() > 0, "nor does one that can't read the PURSS itself take the app away");
+  // The next page of a long list that fails leaves the list, and is not asked for over and over.
+  await page.unroute("**/api/bootstrap");
+  let pages = 0;
+  await page.route("**/api/items?**", async (route) => {
+    if (new URL(route.request().url()).searchParams.has("cursor")) { pages++; return route.fulfill({ status: 400, json: { error: { code: "bad_request", message: "Not now" } } }); }
+    const res = await route.fetch();
+    return route.fulfill({ response: res, json: { ...await res.json() as object, nextCursor: "more" } });
+  });
+  await page.goto(`${origin}/app/c/${seed.reading}?filter=all`);
+  await page.locator("main .irow").first().waitFor();
+  await page.locator("#main").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await waitFor("the next page", async () => pages > 0, 10_000);
+  await sleep(1500);
+  assert.equal(pages, 1, "a next page that failed waits for Show more");
+  assert.ok(await page.locator("main .irow").count() > 0, "a next page that fails leaves the list");
+  await page.getByRole("button", { name: copy.words.showMore }).click();
+  await waitFor("Show more asking again", async () => pages === 2, 10_000);
+  await context.close();
+  step("on a touch screen, drawing Home or a collection down refreshes it; short, sideways and scrolled drags don't, and a failure says so");
+}
 
 /**
  * The corner's buttons (the account menu, Sign out on a shared computer, the bell) sit clear of what the page puts beside them: Customise, a
@@ -579,6 +674,7 @@ async function main(): Promise<void> {
     await phonePage.locator(".bar .brand .who", { hasText: "Reader" }).waitFor({ state: "visible" });
     step("on a phone Home's top bar names the app and who is signed in, and the drawer leaves both out");
     await phone.close();
+    await checkPullToRefresh(browser, seed);
 
     // ---------- focus after a row leaves its list, with reduced motion (rows leave at once) ----------
     const still = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });

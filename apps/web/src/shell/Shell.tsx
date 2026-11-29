@@ -13,6 +13,7 @@ import { useDrawerFocus } from "./drawer.ts";
 import { TO_READ_TITLE } from "../lib/constants.ts";
 import { Header } from "./Header.tsx";
 import { ItemPanel } from "./ItemPanel.tsx";
+import { PullToRefresh } from "./PullToRefresh.tsx";
 import { TabBar } from "./TabBar.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { useBrowserNotifications } from "./BrowserNotifier.ts";
@@ -57,7 +58,7 @@ function Splash({ children }: { children: ReactNode }) {
 export function Shell() {
   const q = useQuery(bootstrapQuery);
   if (q.isPending) return <Splash><span className="spin" aria-hidden="true" />{t.loading}</Splash>;
-  if (q.isError || !q.data) {
+  if (!q.data) {
     return (
       <Splash>
         <div className="empty card-like" style={{ maxWidth: 440 }}>
@@ -279,6 +280,7 @@ function ShellFrame() {
         <div className="pscrim" onClick={closeItem} />
         <div className="stage">
           <Header drawerOpen={drawer} overlaySidebar={overlaySb} onToggleSidebar={toggleSidebar} />
+          <PullToRefresh target={mainRef} />
           <main className="main" id="main" ref={mainRef} tabIndex={-1}><Outlet /></main>
           {display === "eink" ? <PageNav target={mainRef} what="list" /> : null}
         </div>
