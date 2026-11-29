@@ -197,7 +197,7 @@ export function StatsPage({ place }: { place: StatsPlace }) {
   const title = place.t === "s" ? ws.sourceById.get(place.id)!.title : ws.collectionById.get(place.id)!.name;
   let body: ReactNode;
   if (q.isPending) body = <Loading />;
-  else if (q.isError) body = <Failed error={q.error} onRetry={() => void q.refetch()} />;
+  else if (q.isLoadingError) body = <Failed error={q.error} onRetry={() => void q.refetch()} />;
   else body = place.t === "s" ? <SourceBody data={sourceQ.data!} /> : <CollectionBody data={collectionQ.data!} />;
   return (
     <div className={`col ${place.t === "c" ? "wide" : "narrow"}`}>

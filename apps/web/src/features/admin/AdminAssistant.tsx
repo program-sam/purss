@@ -26,7 +26,7 @@ export function AdminAssistantPanel() {
     } catch (err) { setError(messageOf(err)); } finally { setBusy(false); }
   }
   if (q.isPending) return <Loading />;
-  if (q.isError || !q.data) return <LoadFailed error={q.error} onRetry={() => void q.refetch()} what={t.accessName} />;
+  if (!q.data) return <LoadFailed error={q.error} onRetry={() => void q.refetch()} what={t.accessName} />;
   const d = q.data;
   return (
     <div className="fx-stack">

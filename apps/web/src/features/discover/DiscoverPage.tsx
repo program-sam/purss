@@ -89,7 +89,7 @@ function ForYou() {
         <Fold shut={shut} name={copy.forYou} onToggle={toggle} />
         <h2 className="mod-t" id="disc-for-you"><span className="mod-plain"><span className="t">{copy.forYou}</span></span></h2>
       </header>
-      {shut ? null : q.isPending ? <div className="mod-empty"><Loading /></div> : q.isError ? <LoadFailed error={q.error} what={copy.suggestionsName} onRetry={() => void q.refetch()} /> : !q.data.ready ? (
+      {shut ? null : q.isPending ? <div className="mod-empty"><Loading /></div> : q.isLoadingError ? <LoadFailed error={q.error} what={copy.suggestionsName} onRetry={() => void q.refetch()} /> : !q.data.ready ? (
         <div className="mod-empty"><span><b>{copy.comingSoon}.</b> {copy.comingSoonText}</span></div>
       ) : !q.data.sharing ? (
         <div className="mod-empty"><span><b>{copy.shareToGet}.</b> {copy.shareToGetText}</span></div>
@@ -107,7 +107,7 @@ function Preview({ s }: { s: CatalogueSource }) {
     retry: false,
   });
   if (q.isPending) return <Loading />;
-  if (q.isError) return <Note>{messageOf(q.error)}</Note>;
+  if (q.isLoadingError) return <Note>{messageOf(q.error)}</Note>;
   if (!q.data.ok) return <Note>{q.data.message}</Note>;
   const samples = q.data.candidates[0]?.samples ?? [];
   if (!samples.length) return <p className="fine">{copy.noPostsYet}</p>;
@@ -184,7 +184,7 @@ function Categories() {
   const fits = useColumns();
   const boxes = useMemo(() => shuffled(q.data?.categories ?? []), [q.data]);
   if (q.isPending) return <Loading />;
-  if (q.isError) return <LoadFailed error={q.error} what={copy.catalogueName} onRetry={() => void q.refetch()} />;
+  if (q.isLoadingError) return <LoadFailed error={q.error} what={copy.catalogueName} onRetry={() => void q.refetch()} />;
   if (!boxes.length) return null;
   const n = Math.max(1, Math.min(fits, boxes.length));
   const buckets: CatalogueCategoryList[][] = Array.from({ length: n }, () => []);
@@ -233,7 +233,7 @@ export function CatalogueCategoryPage({ id }: { id: CatalogueCategory }) {
   const rows = (q.data?.categories[0]?.sources ?? []).filter(open);
   return (
     <Page title={name} lead={copy.categoryLead}>
-      {q.isPending ? <Loading /> : q.isError ? <LoadFailed error={q.error} what={copy.catalogueName} onRetry={() => void q.refetch()} /> : (
+      {q.isPending ? <Loading /> : q.isLoadingError ? <LoadFailed error={q.error} what={copy.catalogueName} onRetry={() => void q.refetch()} /> : (
         <Section title={plural(rows.length, app.words.sourceLower)}>
           {rows.length ? <ul className="fx-rows">{rows.map((s) => <CatalogueRow key={s.key} s={s} />)}</ul> : <p className="fine">{copy.nothingLeft}</p>}
         </Section>

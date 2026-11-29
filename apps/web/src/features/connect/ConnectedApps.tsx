@@ -46,7 +46,7 @@ export function ConnectedApps({ onOpen }: { onOpen: (tab: "general" | "assistant
       <section className="field" aria-labelledby="ca-l">
         <div className="lbl" id="ca-l">{app.words.connected}</div>
         {q.isPending ? <p className="state"><span className="spin" aria-hidden="true" />{app.words.loading}</p>
-          : q.isError ? <p className="state note" role="alert"><Icon name="info" /><span>{messageOf(q.error)}</span></p> : (
+          : q.isLoadingError ? <p className="state note" role="alert"><Icon name="info" /><span>{messageOf(q.error)}</span></p> : (
             <ul className="seclist">
               {q.data.map((d) => (
                 <li key={d.id}>
