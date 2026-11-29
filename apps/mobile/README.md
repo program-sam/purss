@@ -48,8 +48,11 @@ works around each (it reads the position every second while playing and on every
 ready within 30 seconds as failed, and destroys a leftover player first). On Android the plugin ignores its
 skip-time options and leaves "next" and "previous" to Media3, which does nothing with one episode; the patch
 (`patches/@mediagrid+capacitor-native-audio.patch`, applied by `scripts/patch-plugins.ts`) makes the session skip
-30 s forward on next and 15 s back on previous (a headset's double press) and adds skip-15 and skip-30 buttons
-to the notification. iOS is unchanged. Video plays in the page's media element, not in the plugin.
+30 s forward on next and 15 s back on previous (a headset's double press, a car's buttons), adds skip-15 and skip-30
+buttons to the notification, and pauses when the output goes away (headphones unplugged, a car disconnected). On iOS
+the patch makes next, previous, play/pause toggle and the position slider work, pauses when the output goes away, goes
+on after an interruption (a call) only if it was playing and the system says to, and keeps the chosen speed after a
+pause. Video plays in the page's media element, not in the plugin.
 
 ## Connecting
 
@@ -331,7 +334,7 @@ that publishes its own app does these steps once:
 
 Real delivery through FCM and APNs has been tested only against fakes of both services; on the emulator the push itself
 is replaced by a debug broadcast (see [below](#notifications-on-the-emulator)). The iOS extension, Keychain sharing and
-tap handling have never been compiled or run. When a fetch on iOS finds nothing because another wake already took it,
+tap handling have never been run. When a fetch on iOS finds nothing because another wake already took it,
 the fixed text shows, since iOS doesn't let an extension drop an alert without a special entitlement. There are no
 notification actions (marking seen from the notification), no per-device choice of what to receive, and a phone's
 notification isn't cleared when the item is seen elsewhere.
@@ -460,7 +463,7 @@ this machine.)
 
 ## iOS: what to do on a Mac
 
-The iOS project has not been compiled: it can't be on Linux. Its texts (the widgets' headings, descriptions and
+The iOS project compiles for the simulator (on a Mac; it can't on Linux) but hasn't run on a device. Its texts (the widgets' headings, descriptions and
 empty messages in `Widgets/PurssWidget.swift`, `Widgets/PanelChoice.swift` and `Widgets/WidgetLists.swift`, and the
 notification extension's "more in your PURSS" line) come from `packages/translations` through the generated `Widgets/NativeTranslations.swift`. On a Mac with
 Xcode 16 or later:

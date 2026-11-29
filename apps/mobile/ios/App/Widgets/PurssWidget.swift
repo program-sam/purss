@@ -662,6 +662,11 @@ private enum PanelFamilies {
 struct FixedPanelWidget: Widget {
     let panel: PanelKind
 
+    init(panel: PanelKind) { self.panel = panel }
+
+    /// Widget requires it; the bundle always names a panel.
+    init() { self.init(panel: .toRead) }
+
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: panel.kind, provider: FixedPanelProvider(panel: panel)) { entry in
             PanelView(entry: entry)
