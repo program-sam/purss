@@ -51,8 +51,8 @@ skip-time options and leaves "next" and "previous" to Media3, which does nothing
 30 s forward on next and 15 s back on previous (a headset's double press, a car's buttons), adds skip-15 and skip-30
 buttons to the notification, and pauses when the output goes away (headphones unplugged, a car disconnected). On iOS
 the patch makes next, previous, play/pause toggle and the position slider work, pauses when the output goes away, goes
-on after an interruption (a call) only if it was playing and the system says to, and keeps the chosen speed after a
-pause. Video plays in the page's media element, not in the plugin.
+on after an interruption (a call) only if it was playing and the system says to, keeps the chosen speed after a
+pause, and reports every play and pause to the page. Video plays in the page's media element, not in the plugin.
 
 ## Connecting
 

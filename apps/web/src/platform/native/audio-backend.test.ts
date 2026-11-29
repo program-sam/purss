@@ -187,3 +187,18 @@ test("with the system player: a position reached offline and paused from the loc
   assert.equal(player.hasPending(), false);
   await player.close();
 });
+
+test("playing again before the paused position is read stays playing", async () => {
+  const f = fakePlugin();
+  const b = new NativeAudioBackend(f.plugin);
+  b.load(src("file:///d/a.mp3"), { startAt: 0, rate: 1, autoplay: true });
+  await settle();
+  f.cb.ready!();
+  await settle();
+  f.cb.status!({ status: "playing" });
+  f.cb.status!({ status: "paused" });
+  f.cb.status!({ status: "playing" });
+  await settle();
+  assert.equal(b.state().playing, true);
+  b.unload();
+});
