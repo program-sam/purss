@@ -18,6 +18,11 @@ export default {
       skipToContent: "Skip to content",
       skipToPlayer: "Skip to the player",
     },
+    pullToRefresh: {
+      refreshing: "Refreshing…",
+      done: "Refreshed",
+      savedCopy: "No connection to PURSS. This is what's saved on this device.",
+    },
     sidebar: {
       searchKeyMac: "⌘K",
       searchKey: "Ctrl K",

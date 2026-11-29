@@ -58,6 +58,8 @@ Shared tokens and primitives are in `packages/ui`.
   it sets `data-display="eink"` on `<html>` before the first paint, forces the light theme, and
   shows Page up / Page down buttons (`components/PageNav.tsx`) for the list and the article. Every
   e-ink rule is scoped to that marker, so the standard look never changes.
+- Pull to refresh (`shell/PullToRefresh.tsx`, gesture in `lib/pull.ts`): touch only, on the page area (`#main`) scrolled to its
+  top; it refetches every active query. The reader panel, drawer and popups are outside it.
 - The On this day card renders only when `GET /api/reminders` returns items.
 - Article HTML is sanitised by the server and cleaned again in an inert document before display;
   a video page plays in the reader in its platform's own sandboxed player only once play is pressed

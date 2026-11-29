@@ -142,7 +142,7 @@ export function AdminNewsPanel() {
   const [editing, setEditing] = useState<NewsPostDTO | "new" | null>(null);
   const [deleting, setDeleting] = useState<NewsPostDTO | null>(null);
   if (q.isPending) return <Loading />;
-  if (q.isError || !q.data) return <LoadFailed error={q.error} what={t.panel.newsName} onRetry={() => void q.refetch()} />;
+  if (!q.data) return <LoadFailed error={q.error} what={t.panel.newsName} onRetry={() => void q.refetch()} />;
   const d = q.data;
   return (
     <div className="fx-stack">

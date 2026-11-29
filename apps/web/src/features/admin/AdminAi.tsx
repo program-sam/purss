@@ -27,7 +27,7 @@ export function AdminAiPanel() {
     } catch (err) { setError(messageOf(err)); } finally { setBusy(false); }
   }
   if (q.isPending) return <Loading />;
-  if (q.isError || !q.data) return <LoadFailed error={q.error} onRetry={() => void q.refetch()} what={t.settingsName} />;
+  if (!q.data) return <LoadFailed error={q.error} onRetry={() => void q.refetch()} what={t.settingsName} />;
   const d = q.data;
   const hosted = d.mode === "hosted";
   return (

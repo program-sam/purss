@@ -403,3 +403,18 @@ mark.anno:focus-visible{outline:2px solid var(--accent-line);outline-offset:2px}
 .slideshow-dots button { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50%; background: var(--line-2); cursor: pointer; }
 .slideshow-dots button[aria-current="true"] { background: var(--accent); }
 @media (hover: hover) { .slideshow-stage:not(:hover) .slideshow-prev, .slideshow-stage:not(:hover) .slideshow-next { opacity: 0; } .slideshow:focus-visible .slideshow-prev:not(:disabled), .slideshow:focus-visible .slideshow-next:not(:disabled) { opacity: 1; } }
+
+/* Pull to refresh: a zero-height layer above the page; the mark comes down from under the bar by --pull, set on it as the finger moves. */
+.ptr { position: relative; height: 0; flex: none; z-index: 6; }
+.ptr-clip { position: absolute; inset: 0 0 auto; height: 112px; overflow: hidden; pointer-events: none; }
+.ptr-mark { position: absolute; top: -44px; left: calc(50% - 20px); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); color: var(--ink-3); transform: translateY(calc(var(--pull, 0) * 1px)); }
+.ptr-mark .ic { transform: rotate(calc(var(--pull, 0) * 4deg)); }
+.ptr[data-phase="idle"] .ptr-clip, .ptr[data-phase="done"] .ptr-clip { visibility: hidden; }
+.ptr[data-phase="ready"] .ptr-mark, .ptr[data-phase="refreshing"] .ptr-mark { color: var(--accent-ink); border-color: var(--accent-line); }
+/* Without a bar the page reaches the top of the screen, so the mark clears the phone's own status area. */
+.stage:has(> .corner.float) .ptr { top: env(safe-area-inset-top); }
+@media (prefers-reduced-motion: no-preference) {
+  .ptr[data-phase="idle"] .ptr-mark, .ptr[data-phase="refreshing"] .ptr-mark, .ptr[data-phase="done"] .ptr-mark { transition: transform .18s ease-out; }
+  .ptr[data-phase="idle"] .ptr-clip, .ptr[data-phase="done"] .ptr-clip { transition: visibility 0s .18s; }
+  .ptr[data-phase="refreshing"] .ptr-mark .ic { animation: spin .8s linear infinite; }
+}

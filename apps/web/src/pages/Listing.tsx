@@ -354,7 +354,7 @@ export function ListingPage({ place }: { place: ListPlace }) {
 
   let body;
   if (loadingFirst) body = <div className="list" aria-busy="true">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="skel" style={{ height: 40, margin: 10 }} />)}</div>;
-  else if (q.isError) body = <div className="empty card-like"><h2>{t.loadFailed}</h2><p>{messageOf(q.error)}</p><Button onClick={() => void q.refetch()}>{app.words.tryAgain}</Button></div>;
+  else if (q.isLoadingError) body = <div className="empty card-like"><h2>{t.loadFailed}</h2><p>{messageOf(q.error)}</p><Button onClick={() => void q.refetch()}>{app.words.tryAgain}</Button></div>;
   else if (!items.length) body = (
     <>
       <Empty place={place} ls={ls} hasSources={hasSources} />
@@ -370,7 +370,7 @@ export function ListingPage({ place }: { place: ListPlace }) {
     body = (
       <>
         {view}
-        {ls.view !== "board" && drawn === items ? <LoadMore hasMore={!!q.hasNextPage} loading={q.isFetchingNextPage} onMore={() => void q.fetchNextPage()} /> : null}
+        {ls.view !== "board" && drawn === items ? <LoadMore hasMore={!!q.hasNextPage} loading={q.isFetchingNextPage} failed={q.isFetchNextPageError} onMore={() => void q.fetchNextPage()} /> : null}
         {ls.filter === "all" && place.t !== "b" ? <IgnoredHidden ls={ls} /> : null}
         {ls.filter === "all_with_ignored" && place.t !== "b" ? <p className="fine" style={{ marginTop: 12 }}>{t.ignoredShowing}<button type="button" className="link" onClick={() => nav.patchSearch({ filter: filterParam(ls, "all") })}>{t.hideIgnored}</button></p> : null}
       </>
@@ -388,7 +388,7 @@ export function ListingPage({ place }: { place: ListPlace }) {
         {sel.selecting ? <SelectionBar params={params} total={total} inBasket={place.t === "b"} /> : null}
         {ls.captureFailed ? <p className="fine capture-only">{t.captureOnly}<button type="button" className="link" onClick={() => nav.patchSearch({ capture: undefined })}>{t.showEverything}</button></p> : null}
         {body}
-        {loadingFirst || q.isError ? null : <MutedNotice hidden={mutedHidden} atLeast={mutedAtLeast} showing={ls.showMuted && ws.prefs.mutedWords.length > 0} />}
+        {loadingFirst || q.isLoadingError ? null : <MutedNotice hidden={mutedHidden} atLeast={mutedAtLeast} showing={ls.showMuted && ws.prefs.mutedWords.length > 0} />}
       </div>
     </RowContext.Provider>
   );
