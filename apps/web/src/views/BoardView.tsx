@@ -152,7 +152,7 @@ export function BoardView({ params, onMove }: { params: BoardParams; onMove: (id
               ) : (
                 <h3 className="bcol-h"><span>{label}</span><span className="n" aria-label={plural(count(k), "item")}>{count(k)}</span></h3>
               )}
-              <ul className="bcards" aria-label={label}>
+              <ul className="bcards" data-queue="" aria-label={label}>
                 {list.map((it) => <BoardCard key={it.id} item={it} onDragStart={setDragId} onDragEnd={endDrag} />)}
               </ul>
               {cols[k].hasNextPage ? <button type="button" className="link bcol-more" disabled={cols[k].isFetchingNextPage} onClick={() => void cols[k].fetchNextPage()}>{cols[k].isFetchingNextPage ? app.words.loading : t.showMore(Math.max(0, count(k) - list.length))}</button> : null}

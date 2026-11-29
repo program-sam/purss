@@ -584,3 +584,95 @@ test("the sleep timer pauses when its time is up, even if the timer itself runs 
   await player.close();
   assert.equal(player.getSnapshot().sleepAt, null, "closing the player ends the timer");
 });
+
+/** Two items of a list after the one playing, as the page's queue would give them. */
+function queued(items: Record<string, PlayableItem | null>, opts: { now?: () => number; gate?: () => Promise<void> } = {}) {
+  const backend = new FakeBackend();
+  const saves: { itemId: string; position: number }[] = [];
+  const asked: string[] = [];
+  const player = new Player({
+    backend, ...(opts.now ? { now: opts.now } : {}),
+    savePosition: async (itemId, position) => { saves.push({ itemId, position }); },
+    nextItem: async (id) => { asked.push(id); await opts.gate?.(); if (!(id in items)) throw new Error("offline"); return items[id]!; },
+  });
+  const end = async () => { backend.set({ ...backend.state(), position: 600, playing: false, ended: true }); for (let i = 0; i < 6; i++) await tick(); };
+  return { backend, player, saves, asked, end };
+}
+
+test("at the end the next item of its list plays, from where it was left, until the list ends", async () => {
+  const q = queued({
+    itm_2: item({ id: "itm_2", title: "Second", playback: { positionSeconds: 100, durationSeconds: 600, updatedAt: "" } }),
+    itm_3: item({ id: "itm_3", title: "Third" }),
+  });
+  await q.player.open(item(), { queue: ["itm_2", "itm_3"] });
+  await q.end();
+  assert.equal(q.player.getSnapshot().now?.title, "Second");
+  assert.equal(q.backend.loaded!.startAt, 98);
+  assert.equal(q.backend.state().playing, true);
+  assert.deepEqual(q.saves.at(-1), { itemId: "itm_1", position: 600 }, "the finished item's end is kept");
+  await q.end();
+  assert.equal(q.player.getSnapshot().now?.title, "Third");
+  await q.end();
+  assert.equal(q.player.getSnapshot().now?.title, "Third", "nothing left: it stays at the end");
+  assert.deepEqual(q.asked, ["itm_2", "itm_3"]);
+});
+
+test("items without a file, of the other kind, Finished, Ignored or unreadable are passed over", async () => {
+  const q = queued({
+    none: null,
+    video: item({ id: "video", media: { ...media, kind: "video" } }),
+    done: item({ id: "done", workflow: "finished" }),
+    ignored: item({ id: "ignored", workflow: "ignored" }),
+    good: item({ id: "good", title: "Good" }),
+  });
+  await q.player.open(item(), { queue: ["none", "video", "done", "unreadable", "ignored", "good"] });
+  await q.end();
+  assert.equal(q.player.getSnapshot().now?.itemId, "good");
+});
+
+test("with no list, a pause, the sleep timer, closing, or another item opened meanwhile, the next does not start", async () => {
+  const none = queued({});
+  await none.player.open(item());
+  await none.end();
+  assert.deepEqual(none.asked, []);
+
+  for (const act of ["pause", "close", "open"] as const) {
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const q = queued({ itm_2: item({ id: "itm_2" }) }, { gate: () => gate });
+    await q.player.open(item(), { queue: ["itm_2"] });
+    await q.end();
+    assert.deepEqual(q.asked, ["itm_2"]);
+    const doing = act === "pause" ? q.player.pause() : act === "close" ? q.player.close() : q.player.open(item({ id: "chosen" }));
+    release();
+    await doing;
+    for (let i = 0; i < 6; i++) await tick();
+    assert.notEqual(q.player.getSnapshot().now?.itemId, "itm_2", act);
+  }
+
+  let now = 0;
+  const q = queued({ itm_2: item({ id: "itm_2" }) }, { now: () => now });
+  await q.player.open(item(), { queue: ["itm_2"] });
+  q.player.setSleepTimer(5);
+  now = 5 * 60_000;
+  await q.end();
+  assert.deepEqual(q.asked, [], "the timer ran out as it ended");
+  q.player.setSleepTimer(null);
+});
+
+test("the finished item is marked before the next one starts", async () => {
+  const order: string[] = [];
+  let time = 0;
+  const backend = new FakeBackend();
+  const player = new Player({
+    backend, playbackNow: () => time, savePosition: async () => {},
+    setPlaybackWorkflow: async (id, _from, to, p) => { await tick(); order.push(`${id} ${to}`); return { applied: true, workflowRevision: p.expectedWorkflowRevision + 1 }; },
+    nextItem: async (id) => { order.push(`next ${id}`); return item({ id }); },
+  });
+  await player.open(item({ workflow: "toread", playback: { positionSeconds: 560, durationSeconds: 600, updatedAt: "" } }), { queue: ["itm_2"] });
+  for (let i = 0; i < 40; i++) { time += 1000; backend.set({ ...backend.state(), position: 560 + i + 1 }); }
+  backend.set({ ...backend.state(), playing: false, ended: true });
+  for (let i = 0; i < 12; i++) await tick();
+  assert.equal(order.at(-1), "next itm_2");
+  assert.ok(order.indexOf("itm_1 finished") >= 0 && order.indexOf("itm_1 finished") < order.indexOf("next itm_2"));
+});
