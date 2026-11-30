@@ -122,6 +122,8 @@ class PlaybackService : MediaLibraryService() {
     /** What is loaded: the episode, what comes after it, and its listening session. Carried as the media item's tag. */
     class Loaded(val accountId: String, val episode: PlaybackLogic.Episode, val fromDevice: Boolean, val url: String, val queue: List<String>, startAt: Double, val since: Long) {
         var saved: PlaybackLogic.Saved? = episode.position?.let { PlaybackLogic.Saved(System.currentTimeMillis(), startAt) }
+        /** Played to its end, and neither played nor moved since; stays so when the player is emptied. */
+        var ended = false
         /** Once known. */
         var duration: Double? = episode.duration
         val startMs = (startAt * 1000).toLong()
@@ -323,7 +325,11 @@ class PlaybackService : MediaLibraryService() {
         /** The episode before was replaced: its last position is the one it had then. */
         override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
             val before = old.mediaItem?.localConfiguration?.tag as? Loaded ?: return
-            if (before === new.mediaItem?.localConfiguration?.tag || dropping) return
+            if (before === new.mediaItem?.localConfiguration?.tag) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) before.ended = false
+                return
+            }
+            if (dropping) return
             save(before, old.positionMs / 1000.0, before.duration, force = true, playing = false)
             if (current == null) PlaybackStore.last(this@PlaybackService)?.let { PlaybackStore.setLast(this@PlaybackService, it.copy(playing = false)) }
         }
@@ -336,6 +342,7 @@ class PlaybackService : MediaLibraryService() {
         val loaded = current
         if (loaded != null && !dropping) {
             val ended = exo.playbackState == Player.STATE_ENDED
+            if (ended) loaded.ended = true else if (exo.isPlaying) loaded.ended = false
             duration()?.let { loaded.duration = it }
             loaded.session?.let { s ->
                 s.tally.report(position(), duration(), exo.isPlaying, SystemClock.elapsedRealtime(), exo.playbackParameters.speed)
@@ -367,7 +374,7 @@ class PlaybackService : MediaLibraryService() {
         if (force || last == null || last.id != loaded.episode.id || now - lastShown >= PlaybackLogic.SAVE_EVERY_MS) {
             lastShown = now
             val e = loaded.episode
-            PlaybackStore.setLast(this, PlaybackStore.Last(loaded.accountId, e.id, e.title, e.sourceTitle, picture(e), e.url?.takeIf { it.startsWith("https:", ignoreCase = true) }, loaded.queue, position, duration, playing, loaded === current && exo.playbackState == Player.STATE_ENDED, PlaybackSync.now()))
+            PlaybackStore.setLast(this, PlaybackStore.Last(loaded.accountId, e.id, e.title, e.sourceTitle, picture(e), e.url?.takeIf { it.startsWith("https:", ignoreCase = true) }, loaded.queue, position, duration, playing, loaded.ended, PlaybackSync.now()))
         }
         if (!PlaybackLogic.shouldSave(loaded.saved, position, now, force)) return
         loaded.saved = PlaybackLogic.Saved(now, position)
