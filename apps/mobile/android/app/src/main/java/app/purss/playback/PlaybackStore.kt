@@ -54,7 +54,7 @@ object PlaybackStore {
     data class Move(val accountId: String, val itemId: String, val to: String, val session: String, val expected: Int, val started: Int)
 
     /** The last played episode (`url`: the publisher's file), for the panel, the system's "continue playing" and the car's play button. */
-    data class Last(val accountId: String, val id: String, val title: String, val sourceTitle: String, val imageUrl: String?, val url: String?, val queue: List<String>, val position: Double, val duration: Double?, val playing: Boolean, val at: String)
+    data class Last(val accountId: String, val id: String, val title: String, val sourceTitle: String, val imageUrl: String?, val url: String?, val queue: List<String>, val position: Double, val duration: Double?, val playing: Boolean, val ended: Boolean, val at: String)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun read(ctx: Context, key: String): JSONObject = try { JSONObject(prefs(ctx).getString(key, null) ?: "{}") } catch (e: Exception) { JSONObject() }
@@ -131,14 +131,14 @@ object PlaybackStore {
         val id = o.str("id") ?: return null
         val queue = o.optJSONArray("queue") ?: JSONArray()
         Last(o.optString("accountId"), id, o.optString("title"), o.optString("sourceTitle"), o.str("imageUrl"), o.str("url"),
-            (0 until queue.length()).map { queue.getString(it) }, o.num("position") ?: 0.0, o.num("duration"), o.optBoolean("playing"), o.optString("at"))
+            (0 until queue.length()).map { queue.getString(it) }, o.num("position") ?: 0.0, o.num("duration"), o.optBoolean("playing"), o.optBoolean("ended"), o.optString("at"))
     }
 
     fun setLast(ctx: Context, l: Last?) = synchronized(lock) {
         write(ctx, LAST, l?.let {
             JSONObject().put("accountId", it.accountId).put("id", it.id).put("title", it.title).put("sourceTitle", it.sourceTitle)
                 .put("imageUrl", it.imageUrl ?: JSONObject.NULL).put("url", it.url ?: JSONObject.NULL).put("queue", JSONArray(it.queue)).put("position", it.position)
-                .put("duration", it.duration ?: JSONObject.NULL).put("playing", it.playing).put("at", it.at)
+                .put("duration", it.duration ?: JSONObject.NULL).put("playing", it.playing).put("ended", it.ended).put("at", it.at)
         })
     }
 

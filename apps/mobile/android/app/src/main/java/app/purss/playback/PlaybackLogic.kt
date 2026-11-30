@@ -28,13 +28,10 @@ object PlaybackLogic {
     /** The saved position, two seconds back for context, or the beginning when it was finished. */
     fun resumePoint(position: Double?, duration: Double?): Double = when {
         position == null -> 0.0
-        ended(position, duration) -> 0.0
+        duration != null && position >= duration - FINISHED_WITHIN_SECONDS -> 0.0
         position > 5 -> position - 2
         else -> 0.0
     }
-
-    /** Played to its end, as far as where it was left says. */
-    fun ended(position: Double?, duration: Double?): Boolean = position != null && duration != null && position >= duration - FINISHED_WITHIN_SECONDS
 
     data class Saved(val at: Long, val position: Double)
 

@@ -71,8 +71,8 @@ class PlaybackService : MediaLibraryService() {
                 val mine = PlaybackStore.newest(ctx, account.accountId, id)
                 return if (mine != null && (at == null || mine.recordedAt > at)) mine.seconds to (mine.duration ?: duration) else seconds to duration
             }
-            val (position, duration) = at(last.id, last.position, last.duration, last.at)
-            if (!PlaybackLogic.ended(position, duration)) {
+            if (!last.ended) {
+                val (position, duration) = at(last.id, last.position, last.duration, last.at)
                 val file = episodes.downloaded(last.id)
                 val url = file?.let { Uri.fromFile(it).toString() } ?: last.url ?: return null
                 val episode = PlaybackLogic.Episode(last.id, last.title, last.sourceTitle, null, last.imageUrl, last.url, "unknown", 0, 0, position, duration, null)
@@ -367,7 +367,7 @@ class PlaybackService : MediaLibraryService() {
         if (force || last == null || last.id != loaded.episode.id || now - lastShown >= PlaybackLogic.SAVE_EVERY_MS) {
             lastShown = now
             val e = loaded.episode
-            PlaybackStore.setLast(this, PlaybackStore.Last(loaded.accountId, e.id, e.title, e.sourceTitle, picture(e), e.url?.takeIf { it.startsWith("https:", ignoreCase = true) }, loaded.queue, position, duration, playing, PlaybackSync.now()))
+            PlaybackStore.setLast(this, PlaybackStore.Last(loaded.accountId, e.id, e.title, e.sourceTitle, picture(e), e.url?.takeIf { it.startsWith("https:", ignoreCase = true) }, loaded.queue, position, duration, playing, loaded === current && exo.playbackState == Player.STATE_ENDED, PlaybackSync.now()))
         }
         if (!PlaybackLogic.shouldSave(loaded.saved, position, now, force)) return
         loaded.saved = PlaybackLogic.Saved(now, position)
@@ -637,16 +637,9 @@ class PlaybackService : MediaLibraryService() {
         /** The play button of a headset, a car or the system while nothing is loaded: go on where it was left. */
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             // From what is kept here, without waiting for the network: the system gives a started service only seconds to play.
-            val last = PlaybackStore.last(this@PlaybackService) ?: return Futures.immediateFailedFuture(UnsupportedOperationException())
-            if (isForPlayback) {
-                val l = kept(this@PlaybackService) ?: return Futures.immediateFailedFuture(UnsupportedOperationException())
-                listenAgain(l)
-                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(mediaItem(l)), 0, l.startMs))
-            }
-            val shown = MediaItem.Builder().setMediaId(PlaybackLogic.mediaId("episode", last.id)).setMediaMetadata(
-                MediaMetadata.Builder().setTitle(last.title).setArtist(last.sourceTitle).setArtworkUri(Artwork.uri(this@PlaybackService, last.imageUrl)).setIsPlayable(true).setIsBrowsable(false).build(),
-            ).build()
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(shown), 0, (last.position * 1000).toLong()))
+            val l = kept(this@PlaybackService) ?: return Futures.immediateFailedFuture(UnsupportedOperationException())
+            if (isForPlayback) listenAgain(l)
+            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(mediaItem(l)), 0, l.startMs))
         }
     }
 
