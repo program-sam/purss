@@ -44,12 +44,12 @@ const shownImage = (r: Pick<ItemRow, "id" | "image_url" | "image_kept">) =>
 export function toDTO(r: ItemRow, kept?: KeptDisplay): ItemDTO {
   const linkIsMedia = itemLinkIsMedia(r.url, r.enclosures);
   return {
-    // A private source's file address can carry its secret: when the item's link is that file, it is not sent (its media is withheld too).
+    // A private source's file address can carry its secret: it is sent only as the media to play, so an item link that is that file is left out.
     id: r.id, number: r.number, sourceId: r.source_id, sourceTitle: r.source_title ?? server.api.shared.keptLink, keptByHand: r.source_id === null || r.source_kind === "manual", kind: r.kind as ItemDTO["kind"], title: displayTitle(r.title), url: r.is_private === 1 && linkIsMedia ? null : r.url, author: displayAuthor(r.author),
     excerpt: excerptBeyondTitle(r.title, displayExcerpt(r.excerpt)), imageUrl: shownImage(r), durationSeconds: r.duration_seconds, readMinutes: r.read_minutes, doi: r.doi,
     publishedAt: r.published_at, discoveredAt: r.discovered_at, listedAt: r.listed_at, workflow: r.workflow, revision: r.revision, workflowRevision: r.workflow_revision, playbackWorkflowSessionId: r.playback_workflow_session, stateVersion: r.state_version, isNew: r.is_new === 1,
     progress: r.progress, opened: r.opened_at !== null, basketIds: r.basket_ids ? r.basket_ids.split(",") : [], curatorNote: r.curator_note,
-    media: itemMedia(r.enclosures, r.is_private === 1),
+    media: itemMedia(r.enclosures),
     linkIsMedia,
     annotatedAt: r.annotated_at,
     ...(kept ? { kept } : {}),
@@ -195,7 +195,6 @@ export function listItems(app: App, p: Principal, input: ItemListQuery, opts: Li
 function listConditions(app: App, p: Principal, q: Omit<z.infer<typeof itemListQuerySchema>, "cursor" | "limit">, opts: ListOptions, snapshot: number | null): { where: string[]; params: SqlParam[] } {
   const { where, params } = viewConditions(app, p, q);
   if (q.source) { const ids = q.source.split(","); where.push(`i.source_id IN (${ids.map(() => "?").join(", ")})`); params.push(...ids); }
-  if (q.exceptPrivate) where.push("COALESCE(s.is_private, 0) = 0");
   if (q.without) { const ids = q.without.split(","); where.push(`(i.source_id IS NULL OR i.source_id NOT IN (${ids.map(() => "?").join(", ")}))`); params.push(...ids); }
   // the items whose readable copy couldn't be saved (what the bell's "Couldn't save the text of N items" opens).
   if (q.capture === "failed") where.push(failedCopy("i.id"));
@@ -287,7 +286,7 @@ function listPage(app: App, p: Principal, q: z.infer<typeof itemListQuerySchema>
   const narrowed = !!(q.type || q.length || q.without || q.capture || opts.homeVisible || (home && !homeBox) || (muted && !homeBox));
   // Without a search or chips the total is added up from the PURSS's counts when that is the cheaper way (item-view.ts).
   let total = q.cursor || narrowed ? null
-    : (q.q || q.source || q.exceptPrivate ? null : viewTotal(app, p, q))
+    : (q.q || q.source ? null : viewTotal(app, p, q))
       ?? app.db.get<{ n: number }>(`SELECT COUNT(*) AS n ${VIEW_FROM} WHERE ${where.join(" AND ")}`, ...params)!.n;
   const out: ListResult = { items: page.map((r) => toDTO(r, kept.get(r.id))), nextCursor, total };
   if (muted && !q.cursor) {

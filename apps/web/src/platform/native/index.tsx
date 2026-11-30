@@ -27,6 +27,9 @@ import { forgetConnection, readConnection, saveConnection } from "./connection-s
 import { deviceConnection, deviceFiles, shareFile } from "./files.ts";
 import { devicePush, pushSetup } from "./push-device.ts";
 import { PurssDevice } from "./device-plugin.ts";
+import { PurssPlayer } from "./player-plugin.ts";
+import { lateStore } from "../../lib/late-writes.ts";
+import type { PendingPosition } from "../../player/player.ts";
 import { nativePasskeys } from "./passkeys.ts";
 import { BUILTIN } from "./live-update.ts";
 import type { BundleRef, Updater } from "./live-update.ts";
@@ -205,7 +208,12 @@ const phoneShell: ConnectedShell = {
         appCheck: () => { void appUpdates.check(); },
         refusedWhileClosed: async () => (await PurssDevice.takeBackgroundReport()).lost,
         forget: {
-          stopAudio: () => AudioPlayer.destroy({ audioId: "purss-player" }),
+          stopAudio: async () => {
+            if (!Capacitor.isPluginAvailable("PurssPlayer")) { await AudioPlayer.destroy({ audioId: "purss-player" }); return; }
+            await PurssPlayer.close();
+            // What its player never sent is the page's to keep or remove from here, by its own rule.
+            for (const p of (await PurssPlayer.now()).waiting) lateStore<PendingPosition>("playback", p.accountId).put(p.itemId, { positionSeconds: p.positionSeconds, durationSeconds: p.durationSeconds, recordedAt: p.recordedAt });
+          },
           stopBackground: () => PurssDevice.reset(),
           forgetPush: async () => { await phone.forget(); },
           finish: () => undefined,

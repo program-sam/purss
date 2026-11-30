@@ -66,6 +66,8 @@ class PurssApi(private val conn: StoredConnection.Connection) {
 
     fun get(path: String): Answer = send("GET", path, null)
     fun post(path: String, json: String): Answer = send("POST", path, json)
+    fun put(path: String, json: String): Answer = send("PUT", path, json)
+    fun patch(path: String, json: String): Answer = send("PATCH", path, json)
 
     private fun send(method: String, path: String, json: String?): Answer {
         require(path.startsWith("/api/")) { "Only API paths" }

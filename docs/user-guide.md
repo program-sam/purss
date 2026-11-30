@@ -180,7 +180,7 @@ PURSS as it was fetched.
 **Private links.** If a feed address looks like it contains a secret, the option to mark it
 private starts ticked; untick it if the link is an ordinary public feed. A source marked private is treated as private: the address is stored apart from your
 data and never shown again; it's left out of exports and OPML (after an OPML export the Your data page says how many were left out); item titles never appear in
-notifications; readable copies aren't made; and its items can't be shared publicly. Pasting or
+emails; readable copies aren't made; and its items can't be shared publicly. Pasting or
 listing the same private link again is recognised as already followed: PURSS keeps only a keyed
 fingerprint of the link (made with a key in the server's secrets folder), never the link itself.
 What it looks for is what says "key", not what merely looks random: a username and password in the address; a query value named like a
@@ -302,7 +302,7 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
   episode offers **Open the show's website** instead when the feed names one (a feed that names only itself doesn't count),
   and no original button otherwise. The item's other menus follow the same rule: the row's **…** menu and the
   panel's **More** menu show **Open the show's website** or nothing, and **Copy link to the original** is left out, as an
-  episode with no page has no page to send. A source marked private is judged the same way, though PURSS withholds its files' addresses
+  episode with no page has no page to send. A source marked private is judged the same way, though PURSS never shows its files' addresses
   (they can carry a secret): the server says only whether the link is the file. Other items, and episodes whose feed gives each one a page, are unchanged.
 - **Names:** a podcast's byline shows the names its feed gives, without the e-mail address feeds write beside them
   ("podcast@radiofrance.com (Radio France)" shows as "Radio France"); an address with no name shows no byline, and a name
@@ -327,10 +327,21 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
   instead (swipe, the arrows, or the arrow keys once you've clicked it), and *Show the post here*
   loads Instagram's embed under it, for a reel's video. *Open on Instagram* opens the post on Instagram.
 - **Pictures:** an episode shows its own picture, or the show's when it has none (in lists, on cards and in the player, and on the system's media controls in a browser; the mobile app's lock screen shows only a picture the publisher's own site serves).
+- **In the car (Android Auto):** PURSS is in Android Auto's app list with *Continue listening*, *To listen*, *New episodes*
+  and *Downloads* (podcasts and other audio). Downloads play without a connection. At the end of an episode the next of its list
+  plays. Say "Play … on PURSS" for an episode or a podcast, or just "Play PURSS" to go on where you were. Positions and states
+  are kept as in the app, also when only the car opened it. An app that didn't come from Google Play needs *Unknown sources*
+  on in Android Auto's developer settings. There is no Apple CarPlay list; a car's own buttons work over Bluetooth on both.
+- **Swiping the Android app away** while an episode plays lets it play on; pause it from the notification, the car or a headset.
 - **Picking up where you stopped:** the position is kept on the server, so another device offers
   *Listen from 12:34*. A position reached without a connection is kept on the device and sent once
   it is back; whichever position was reached last wins. Within 15 seconds of the end, it starts from the beginning next time.
   It is separate from reading progress and from To read / Finished.
+- **The next one plays by itself:** at the end, the item below it in the list you started it from plays, from where
+  you left it: audio after audio, video after video. A box on Home and a column of the board are lists of their own.
+  Items without a file PURSS can play, Finished and Ignored items, and items that can't be read without a connection are
+  passed over. It stops at the end of what the list showed when you pressed Listen or Watch, when the sleep timer runs out, and for an
+  item that wasn't opened from a list.
 - **Moving through the states by itself:** played in PURSS's player, a podcast episode or an audio or
   video file moves to **In progress** after 30 seconds of actual playing, and to **Finished** once it
   has played into its last two minutes or past 95% of its length, whichever comes first (a clip
@@ -349,7 +360,8 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
 - **Downloading a file** is only for the mobile app: *Download to this device* in the reader, or the
   download button on a row or card, keeps the file on your phone (see *Downloaded* below). A browser has
   no download button, because PURSS has no file to give you.
-- Not available for private sources: their file links can contain your membership key.
+- **Private sources** play and download too. Their file links, which can contain your membership key, go only to
+  your own signed-in browsers and apps.
 
 ## Collections and baskets
 
@@ -766,7 +778,7 @@ to five years ahead. An item has one reminder: change it or remove it from the s
 - **Coming up:** Home lists the reminders for today and the next six days, soonest first. Press
   one to open the item.
 - **On the day** the bell says so: "A reminder you set is due", or, when *Show item titles in
-  notifications* is on and the item isn't from a private source, "Reminder:" and the title with
+  notifications* is on, "Reminder:" and the title with
   your note. Several on one day make one notification.
 - **By email:** where the installation sends email and your address is confirmed, *Settings →
   Notifications and New → Email me reminders* (off until you tick it) also sends a message on the
@@ -810,7 +822,7 @@ The bell lists what you chose to be told about. *Settings → Notifications and 
 - **Where:** the bell, or also **browser alerts while this page is open** (press *Allow browser
   notifications* once).
 - **Show item titles in notifications:** off by default, so notifications leave out item titles. The
-  source's name is still shown ("New from …"), and a private source's titles are never shown.
+  source's name is still shown ("New from …").
 - **Quiet hours:** browser alerts are held back; everything still waits in the bell.
 
 *Never* stops digests, but not sources set to *Notify me*, reminders or problem notices: their unseen items

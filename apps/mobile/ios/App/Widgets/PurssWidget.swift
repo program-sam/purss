@@ -91,7 +91,6 @@ enum PanelKind {
             : NativeTranslations.Ios.Widget.sourceGone
     }
 
-    static let privateSource = NativeTranslations.Ios.Widget.privateSource
     static let notConnected = NativeTranslations.Widget.notConnected
     static let loading = NativeTranslations.Widget.loading
 }
@@ -115,16 +114,15 @@ struct PanelEntry: TimelineEntry {
         guard let list = list else { return PanelKind.loading }
         switch list.state {
         case "gone": return panel.gone
-        case "private": return PanelKind.privateSource
         case "loading": return list.rows.isEmpty ? PanelKind.loading : nil
         default: return list.rows.isEmpty ? panel.empty : nil
         }
     }
 
-    /// Whether the list itself is shown (a chosen one may be gone or private).
+    /// Whether the list itself is shown (a chosen one may be gone).
     var showsRows: Bool {
         guard snapshot != nil, key != nil, let list = list else { return false }
-        return list.state != "gone" && list.state != "private"
+        return list.state != "gone"
     }
 
     var rows: [WidgetLists.Row] {
@@ -132,7 +130,7 @@ struct PanelEntry: TimelineEntry {
     }
 
     var heading: String {
-        list?.state == "private" ? panel.heading : (list?.name ?? chosenName ?? panel.heading)
+        list?.name ?? chosenName ?? panel.heading
     }
 
     var total: Int64? {

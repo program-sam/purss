@@ -3,6 +3,7 @@ import type { ItemDetail, ItemMedia } from "@purss/domain";
 import { Button, Icon } from "@purss/ui";
 import { clock, resumePoint } from "./logic.ts";
 import { usePlayer } from "./PlayerProvider.tsx";
+import { queueAfter } from "./queue.ts";
 import { useDownload } from "../downloads/hooks.ts";
 import { useFace } from "../components/item-bits.tsx";
 import { itemPicture } from "../lib/items.ts";
@@ -29,7 +30,7 @@ export function MediaSection({ item }: { item: ItemDetail & { media: ItemMedia }
 
   const play = () => {
     if (current) player.toggle();
-    else void player.open({ id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: art, media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision });
+    else void player.open({ id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: art, media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision }, { queue: queueAfter(item.id) });
   };
 
   return (

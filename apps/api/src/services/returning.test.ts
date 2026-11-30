@@ -587,13 +587,13 @@ test("with a daily digest, arrivals wait and one digest counts what is still New
   void col;
 });
 
-test("a digest never shows the titles of a private source, with titles on or off, here or in any other channel", (t) => {
+test("a digest shows a private source's titles here like any other's, and never emails them", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   const open = makeSource(app, p, "Open", "feed/1");
   const secret = makeSource(app, p, "Secret", "feed/2", { isPrivate: true });
   const second = makeSource(app, p, "Second open", "feed/3");
-  const mixed = createCollection(app, p, { name: "Mixed", emoji: null, mode: "sources", sourceIds: [open, secret], query: null, view: "list" });
+  createCollection(app, p, { name: "Mixed", emoji: null, mode: "sources", sourceIds: [open, secret], query: null, view: "list" });
   const hidden = createCollection(app, p, { name: "Only private", emoji: null, mode: "sources", sourceIds: [], query: null, view: "list" });
   const privateOnly = makeSource(app, p, "Private too", "feed/4", { isPrivate: true });
   app.db.run("INSERT INTO collection_sources (collection_id, source_id) VALUES (?, ?)", hidden.id, privateOnly);
@@ -607,17 +607,16 @@ test("a digest never shows the titles of a private source, with titles on or off
   assert.deepEqual(everyTitle(digestFor(app, p.accountId, window)), [], "titles are off until the person turns them on");
   setPreferences(app, p.accountId, { timezone: "UTC", notifications: { previews: true, frequency: "daily", digestTime: "08:00" } });
   const on = digestFor(app, p.accountId, window);
-  assert.deepEqual(everyTitle(on).sort(), ["Second visible", "Visible title"], "public titles only");
-  assert.equal(on.total, 4, "private items are still counted");
-  assert.deepEqual(on.boxes.find((b) => b.id === hidden.id)!.titles, [], "a collection of private sources has counts and no titles");
-  assert.deepEqual(on.boxes.find((b) => b.id === mixed.id)!.titles, ["Visible title"]);
+  assert.deepEqual(everyTitle(on).sort(), ["Another private title", "Patron only", "Second visible", "Visible title"], "public and private titles");
+  assert.equal(on.total, 4);
+  assert.deepEqual(on.boxes.flatMap((b) => b.teasers.map((t) => t.title)).sort(), ["Second visible", "Visible title"], "what the email shows holds public titles only");
 
   // The notification made from it carries the same.
   app.db.run("INSERT INTO notification_state (account_id, window_end) VALUES (?, ?) ON CONFLICT(account_id) DO UPDATE SET window_end = excluded.window_end", p.accountId, window.from);
   assert.equal(runDigest(app, p.accountId, new Date("2026-11-05T09:00:00.000Z")), true);
   const text = notes(app).map((n) => `${n.title}\n${n.body}`).join("\n");
   assert.match(text, /Visible title/);
-  for (const secretTitle of ["Patron only", "Another private title"]) assert.ok(!text.includes(secretTitle), `${secretTitle} stays out`);
+  for (const title of ["Patron only", "Another private title"]) assert.ok(text.includes(title), title);
 });
 
 test("choosing \"Other sources\" tells about the sources that are in no collection, whether or not that box shows on Home", (t) => {
@@ -727,13 +726,14 @@ test("a digest goes by email too, to a confirmed address, unless the person turn
   assert.ok(!/Patron/.test(sent[0]!.text) && !/Patron/.test(sent[0]!.html), "a private source's titles never go by email");
   assert.ok(!/post/.test(notes(app).at(-1)!.body ?? ""), "the bell's digest has no titles while titles are off");
 
-  // Titles on: the bell gets public titles too; the email is the same.
+  // Titles on: the bell gets titles too, a private source's as well; the email is the same.
   setPreferences(app, p.accountId, { notifications: { previews: true } });
   await week(4, "2026-11-02");
   assert.equal(sent.length, 2);
   assert.match(sent[1]!.text, /Open post 4/);
   assert.match(notes(app).at(-1)!.body ?? "", /Open post 4/);
-  assert.ok(!/Patron/.test(sent[1]!.text) && !/Patron/.test(sent[1]!.html) && !/Patron/.test(notes(app).at(-1)!.body ?? ""), "a private source's titles never show");
+  assert.ok(!/Patron/.test(sent[1]!.text) && !/Patron/.test(sent[1]!.html), "a private source's titles still never go by email");
+  assert.match(notes(app).at(-1)!.body ?? "", /Patron post 4/, "the bell shows them");
 
   // Turned off: the bell keeps getting it, email stops.
   setPreferences(app, p.accountId, { notifications: { emailDigest: false } });

@@ -312,8 +312,7 @@ enum WidgetRefresh {
                     }
                     let state = WidgetLists.chosenState(key, fresh)
                     if state != "ok" {
-                        // A private source's name never shows on a home screen either.
-                        out[key] = WidgetLists.Stored(rows: [], total: nil, state: state, name: state == "private" ? nil : name)
+                        out[key] = WidgetLists.Stored(rows: [], total: nil, state: state, name: name)
                         continue
                     }
                 }

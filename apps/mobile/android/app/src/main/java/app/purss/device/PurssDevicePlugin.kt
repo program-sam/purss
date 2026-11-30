@@ -2,6 +2,7 @@ package app.purss.device
 
 import android.os.Build
 import app.purss.BuildConfig
+import app.purss.playback.PlaybackService
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -76,6 +77,7 @@ class PurssDevicePlugin : Plugin() {
         } else {
             DeviceStore.setBackground(context, state)
             BackgroundDownloads.schedule(context)
+            PlaybackService.listsChanged()
         }
         call.resolve()
     }
@@ -84,7 +86,6 @@ class PurssDevicePlugin : Plugin() {
     fun setWidget(call: PluginCall) {
         // After a refusal the page may run on until it next starts: nothing it writes of the refused account is kept.
         synchronized(WidgetData.lock) { if (!DeviceStore.isLost(context)) DeviceStore.setWidget(context, call.getString("snapshot")) }
-        DeviceStore.pageAlive = true
         Panels.redrawAll(context)
         call.resolve()
     }
@@ -128,8 +129,7 @@ class PurssDevicePlugin : Plugin() {
 
     @PluginMethod
     fun reset(call: PluginCall) {
-        DeviceStore.pageAlive = false
-        BackgroundDownloads.forget(context, downloadsToo = false)
+        BackgroundDownloads.forget(context, downloadsToo = false, keepPositions = false)
         DeviceStore.takeLost(context)
         Badge.apply(context, 0)
         call.resolve()

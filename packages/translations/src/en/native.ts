@@ -38,6 +38,17 @@ export const native = {
     audio: {
       playerServiceDescription: "Plays audio from your PURSS in the background.",
     },
+    // What a car shows (Android Auto) and the player's buttons.
+    car: {
+      continueListening: "Continue listening",
+      toListen: "To listen",
+      newEpisodes: "New episodes",
+      downloads: "Downloads",
+      skipBack: "Back 15 seconds",
+      skipForward: "Forward 30 seconds",
+      notConnected: "Open PURSS on your phone to connect it.",
+      unreachable: "Your PURSS couldn't be reached. Try again later.",
+    },
     push: {
       channelName: "PURSS notifications",
       channelDescription: "New items and other news from your PURSS, as you chose in its notification settings.",
@@ -107,10 +118,8 @@ export const native = {
     setupFailed: "Your PURSS couldn't be reached. Try again later.",
     collectionGone: "This collection is gone. Tap to choose another.",
     sourceGone: "You don't follow this source any more. Tap to choose another.",
-    privateSource: "This source is private, so it isn't shown on the home screen. Tap to choose another.",
     play: "Play {title}",
     pause: "Pause {title}",
-    open: "Open {title}",
     row: "{title}, {meta}",
     playing: "Playing",
     paused: "Paused",
@@ -126,7 +135,6 @@ export const native = {
       chooseSource: "Edit this widget to choose a source.",
       collectionGone: "This collection is gone. Edit this widget to choose another.",
       sourceGone: "You don't follow this source any more. Edit this widget to choose another.",
-      privateSource: "This source is private, so it isn't shown on the home screen. Edit this widget to choose another.",
       untitled: "Untitled",
       now: "now",
     },

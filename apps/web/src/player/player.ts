@@ -51,6 +51,11 @@ export type PlayerDeps = {
   worthRetrying?: (err: unknown) => boolean;
   /** A copy downloaded to this device (the apps): its address for the backend, or null. Played first, with or without a connection. */
   deviceCopy?: (itemId: string) => Promise<string | null>;
+  /** An item of the queue as it is now, for playing it next; null when it has nothing to play. */
+  nextItem?: (itemId: string) => Promise<PlayableItem | null>;
+  /** A backend that keeps the place recorded a position, and later: the server has it. Of any account of this device. */
+  positionKept?: (accountId: string, itemId: string, p: PendingPosition) => void;
+  positionSent?: (accountId: string, itemId: string, p: PendingPosition) => void;
   /** Speed is a choice for this device. */
   rateStore?: { get(): number | null; set(rate: number): void };
   /** Moves an item's workflow for the player: shown at once, kept on this device and sent like any state change, without a message. `applied` is false when the person or another device changed the workflow first. */
@@ -73,12 +78,20 @@ export class Player {
   #lastSaved: { at: number; position: number } | null = null;
   #wasPlaying = false;
   #opening = 0;
+  /** What plays after the current item: the rest of the list it was started from. */
+  #queue: string[] = [];
+  #wasEnded = false;
+  #lastState: BackendState = IDLE_STATE;
+  /** Bumped by what must stop the next item from starting: another item opened, a pause, the sleep timer, closing. */
+  #advance = 0;
   #pending: LateStore<PendingPosition> | null = null;
   #sending: Promise<void> | null = null;
   #sleepAt: number | null = null;
   #sleepTimer: ReturnType<typeof setTimeout> | null = null;
   #workflowSession: WorkflowSession | null = null;
   #workflowRunning = false;
+  /** The check of the state under way, with the ones that wait for it. */
+  #workflowRun: Promise<void> = Promise.resolve();
   #workflowCheckPending = false;
 
   constructor(deps: PlayerDeps) {
@@ -90,6 +103,39 @@ export class Player {
     this.#rate = stored !== null && (RATES as readonly number[]).includes(stored) ? stored : 1;
     this.#snapshot = { now: null, state: IDLE_STATE, rate: this.#rate, error: null, sleepAt: null };
     deps.backend.subscribe(() => this.#onBackend());
+    const keeper = deps.backend.keeper;
+    keeper?.onPosition((p, sent) => {
+      const position: PendingPosition = { positionSeconds: p.positionSeconds, durationSeconds: p.durationSeconds, recordedAt: p.recordedAt };
+      if (sent) deps.positionSent?.(p.accountId, p.itemId, position);
+      else deps.positionKept?.(p.accountId, p.itemId, position);
+    });
+    if (keeper) onManualWorkflowChange((itemId) => keeper.workflowChosen(itemId));
+  }
+
+  /** Whether the backend keeps the place of what plays now by itself. */
+  #kept(): boolean { return !!this.#current && this.backend.keeper?.now()?.itemId === this.#current.itemId; }
+
+  /** What the backend plays was not started here (a car, a headset, the next of a list, or before the page was): it is what plays now. */
+  #follow(): void {
+    const keeper = this.backend.keeper;
+    if (!keeper) return;
+    const now = keeper.now();
+    if (!now) {
+      if (this.#current?.kind === "audio") { this.#current = null; this.#error = null; }
+      return;
+    }
+    if (this.#current?.itemId === now.itemId) return;
+    this.#stopWorkflowSession();
+    // A video it took the place of is kept where it last was.
+    if (this.#current?.kind === "video") void this.#saveAs(this.#current.itemId, this.#lastState, true, false);
+    this.#advance++;
+    this.#queue = [];
+    this.#error = null;
+    this.#lastSaved = null;
+    this.#wasPlaying = false;
+    this.#current = { itemId: now.itemId, title: now.title, sourceTitle: now.sourceTitle, imageUrl: now.imageUrl, kind: "audio", from: now.from };
+    if (now.rate !== this.#rate && (RATES as readonly number[]).includes(now.rate)) { this.#rate = now.rate; this.#deps.rateStore?.set(now.rate); }
+    if (now.sleepAt !== this.#sleepAt) this.#setSleep(now.sleepAt);
   }
 
   getSnapshot = (): PlayerSnapshot => this.#snapshot;
@@ -107,7 +153,9 @@ export class Player {
   #onBackend(): void {
     // Timers may run late in the background, so every report from the backend also checks the sleep timer.
     this.#checkSleep();
+    this.#follow();
     const s = this.backend.state();
+    this.#lastState = s;
     this.#workflowSession?.tally.report(s, this.#playbackNow(), this.#rate);
     if (this.#current && s.failed && !this.#error) {
       this.#error = this.#current.from === "device"
@@ -121,19 +169,45 @@ export class Player {
     else if (s.playing) void this.#save(false, false);
     this.#requestWorkflowCheck();
     this.#emit();
+    const ended = s.ended && !this.#wasEnded;
+    this.#wasEnded = s.ended;
+    if (ended && !this.#kept()) void this.#playNext();
+  }
+
+  /**
+   * At the end of an item, the next one in its list: the first of the same kind (audio or video) that is not Finished or Ignored.
+   * An item that can't be read now is passed over. Anything the person does meanwhile comes first.
+   */
+  async #playNext(): Promise<void> {
+    const advance = this.#advance;
+    const kind = this.#current?.kind;
+    const moved = () => advance !== this.#advance || !this.backend.state().ended;
+    // The finished item's last change of state is sent first: opening another item ends its session.
+    await this.#workflowRun;
+    const queue = [...this.#queue];
+    while (!moved() && queue.length) {
+      const id = queue.shift()!;
+      const item = await this.#deps.nextItem?.(id).catch(() => null);
+      if (moved()) return;
+      if (!item || item.media.kind !== kind || item.workflow === "finished" || item.workflow === "ignored") continue;
+      await this.open(item, { queue, next: true });
+      return;
+    }
+  }
+
+  async #runWorkflowCheck(): Promise<void> {
+    try { await this.#advanceWorkflow(); } finally { this.#workflowRunning = false; }
+    if (!this.#workflowCheckPending) return;
+    this.#workflowCheckPending = false;
+    this.#requestWorkflowCheck();
+    await this.#workflowRun;
   }
 
   #requestWorkflowCheck(): void {
     if (!this.#deps.setPlaybackWorkflow) return;
     if (this.#workflowRunning) { this.#workflowCheckPending = true; return; }
     this.#workflowRunning = true;
-    void this.#advanceWorkflow().finally(() => {
-      this.#workflowRunning = false;
-      if (this.#workflowCheckPending) {
-        this.#workflowCheckPending = false;
-        this.#requestWorkflowCheck();
-      }
-    });
+    this.#workflowRun = this.#runWorkflowCheck();
   }
 
   /**
@@ -179,6 +253,7 @@ export class Player {
 
   #startWorkflowSession(item: PlayableItem): void {
     this.#stopWorkflowSession();
+    if (item.media.kind === "audio" && this.backend.keeper) return;
     if (!this.#deps.setPlaybackWorkflow || !canPlaybackMove(item.workflow)) return;
     const session: WorkflowSession = {
       itemId: item.id, sessionId: newPlaybackSessionId(), workflow: item.workflow,
@@ -236,14 +311,17 @@ export class Player {
     return this.#current?.itemId === itemId;
   }
 
-  /** Load an item's media and play it from where it was left (on any device). */
-  async open(item: PlayableItem, opts: { autoplay?: boolean } = {}): Promise<void> {
+  /** Load an item's media and play it from where it was left (on any device). `queue`: the items that play after it, in order; `next`: it plays by itself after another, unless something stops that. */
+  async open(item: PlayableItem, opts: { autoplay?: boolean; queue?: readonly string[]; next?: boolean } = {}): Promise<void> {
     if (this.#current?.itemId === item.id) { if (opts.autoplay !== false) await this.backend.play(); return; }
+    const advance = ++this.#advance;
     this.#stopWorkflowSession();
     await this.flush();
+    const stopped = () => !!opts.next && advance !== this.#advance;
+    if (stopped()) return;
     const token = ++this.#opening;
     const local = (await this.#deps.deviceCopy?.(item.id).catch(() => null)) ?? null;
-    if (token !== this.#opening) return;
+    if (token !== this.#opening || stopped()) return;
     const from: NowPlaying["from"] = local ? "device" : "publisher";
     const url = local ?? item.media.url;
     this.#error = null;
@@ -253,6 +331,7 @@ export class Player {
       this.#emit();
       return;
     }
+    this.#queue = [...(opts.queue ?? [])];
     this.#current = { itemId: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: item.imageUrl, kind: item.media.kind, from };
     this.#startWorkflowSession(item);
     const playback = this.positionFor(item.id, item.playback);
@@ -260,15 +339,19 @@ export class Player {
     // Counted as saved where playback starts, so opening and closing without playing doesn't move the position back.
     this.#lastSaved = playback ? { at: this.#now(), position: startAt } : null;
     this.#wasPlaying = false;
+    this.#wasEnded = false;
     // The apps' own players fetch the picture themselves, with no session: only a publisher's https picture can reach them (the show's art
     // as this app serves it is for the page and its media controls, see `playerArtwork`).
     const artwork = item.imageUrl && /^https:\/\//.test(item.imageUrl) ? item.imageUrl : null;
-    this.backend.load({ url, kind: item.media.kind, type: item.media.type, title: item.title, artist: item.sourceTitle, artwork }, { startAt, rate: this.#rate, autoplay: opts.autoplay !== false });
+    this.backend.load({
+      url, kind: item.media.kind, type: item.media.type, title: item.title, artist: item.sourceTitle, artwork,
+      item: { itemId: item.id, imageUrl: item.imageUrl, known: !!playback, workflow: item.workflow, workflowRevision: item.workflowRevision, queue: this.#queue },
+    }, { startAt, rate: this.#rate, autoplay: opts.autoplay !== false });
     this.#emit();
   }
 
   play(): Promise<void> { return this.backend.play(); }
-  pause(): void { this.backend.pause(); }
+  pause(): void { this.#advance++; this.backend.pause(); }
   toggle(): void { if (this.backend.state().playing) this.pause(); else void this.play(); }
   seek(seconds: number): void { this.backend.seek(seconds); }
   skip(delta: number): void { this.backend.seek(this.backend.state().position + delta); }
@@ -287,26 +370,34 @@ export class Player {
    * It carries over to the next episode and ends when the player closes.
    */
   setSleepTimer(minutes: number | null): void {
-    if (this.#sleepTimer) clearTimeout(this.#sleepTimer);
-    this.#sleepTimer = null;
-    this.#sleepAt = minutes === null ? null : this.#now() + minutes * 60_000;
-    if (minutes !== null) this.#sleepTimer = setTimeout(() => this.#checkSleep(), minutes * 60_000);
+    this.#setSleep(minutes === null ? null : this.#now() + minutes * 60_000);
+    this.backend.keeper?.setSleep(this.#sleepAt);
     this.#emit();
+  }
+
+  #setSleep(at: number | null): void {
+    if (this.#sleepTimer) clearTimeout(this.#sleepTimer);
+    this.#sleepTimer = at === null ? null : setTimeout(() => this.#checkSleep(), Math.max(0, at - this.#now()));
+    this.#sleepAt = at;
   }
 
   #checkSleep(): void {
     if (this.#sleepAt === null || this.#now() < this.#sleepAt) return;
     this.setSleepTimer(null);
     // Always, so an episode still loading doesn't start playing afterwards (the backend drops its wish to play).
+    // An item that ends as the timer runs out is the last one.
+    this.#wasEnded = this.backend.state().ended;
     this.pause();
   }
 
   /** Stop, keep the position, and empty the player. */
   async close(): Promise<void> {
+    this.#advance++;
     if (this.#sleepAt !== null) this.setSleepTimer(null);
     this.#stopWorkflowSession();
     await this.flush();
     this.#opening++;
+    this.#queue = [];
     this.#current = null;
     this.#error = null;
     this.backend.unload();
@@ -320,22 +411,25 @@ export class Player {
 
   async #save(force: boolean, keepalive: boolean): Promise<void> {
     const cur = this.#current;
-    if (!cur) return;
-    const s = this.backend.state();
+    if (!cur || this.#kept()) return;
+    await this.#saveAs(cur.itemId, this.backend.state(), force, keepalive);
+  }
+
+  async #saveAs(itemId: string, s: BackendState, force: boolean, keepalive: boolean): Promise<void> {
     const position = s.ended && s.duration !== null ? s.duration : s.position;
     const now = this.#now();
     if (!shouldSave(this.#lastSaved, position, now, force)) return;
     this.#lastSaved = { at: now, position };
     // Kept on the device first, so the position survives a failed request, the app closing, or the page going away.
     const kept: PendingPosition = { positionSeconds: position, durationSeconds: s.duration, recordedAt: new Date(now).toISOString() };
-    this.#pending?.put(cur.itemId, kept);
+    this.#pending?.put(itemId, kept);
     try {
-      await this.#deps.savePosition(cur.itemId, position, s.duration, { keepalive });
-      this.#pending?.remove(cur.itemId, kept);
+      await this.#deps.savePosition(itemId, position, s.duration, { keepalive });
+      this.#pending?.remove(itemId, kept);
       // The connection works: send anything still waiting from before.
       if (this.hasPending()) void this.sendPending();
     } catch (err) {
-      if (this.#deps.worthRetrying && !this.#deps.worthRetrying(err)) this.#pending?.remove(cur.itemId, kept);
+      if (this.#deps.worthRetrying && !this.#deps.worthRetrying(err)) this.#pending?.remove(itemId, kept);
       // Offline or signed out: playback goes on; the position is sent when the connection is back, or by a later save.
       this.#lastSaved = { at: now, position: Number.NEGATIVE_INFINITY };
     }

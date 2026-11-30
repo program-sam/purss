@@ -19,7 +19,6 @@ class WidgetListsTest {
             val key = l.getString("key")
             assertTrue(key, WidgetLists.isKey(key))
             assertEquals(key, l.getString("path"), WidgetLists.path(key))
-            assertTrue(key, WidgetLists.path(key)!!.contains("exceptPrivate=1"))
         }
         val invalid = fixture.getJSONArray("invalid")
         for (i in 0 until invalid.length()) {
@@ -53,15 +52,15 @@ class WidgetListsTest {
         assertNull(WidgetLists.millis("2025-11-12T08:00:00.000Zjunk"))
     }
 
-    @Test fun theCatalogLeavesPrivateSourcesOutOfSetupAndSaysWhenAChoiceIsGone() {
+    @Test fun theCatalogOffersPrivateSourcesTooAndSaysWhenAChoiceIsGone() {
         val boot = """{"collections":[{"id":"col_a","name":"Science","emoji":"🔬"},{"id":"col_b","name":"News","emoji":null}],
             "sources":[{"id":"src_z","title":"zeta","kind":"feed"},{"id":"src_p","title":"Diary","kind":"private"},{"id":"src_a","title":"Alpha","kind":"podcast"}],
             "baskets":[],"preferences":{}}"""
         val c = WidgetLists.parseChoices(boot)
         assertEquals(listOf("🔬 Science", "News"), c.choices("collection").map { it.name })
-        assertEquals(listOf("source:src_a", "source:src_z"), c.choices("source").map { it.key })
+        assertEquals(listOf("source:src_a", "source:src_p", "source:src_z"), c.choices("source").map { it.key })
         assertEquals("ok", WidgetLists.chosenState("collection:col_a", c))
-        assertEquals("private", WidgetLists.chosenState("source:src_p", c))
+        assertEquals("ok", WidgetLists.chosenState("source:src_p", c))
         assertEquals("gone", WidgetLists.chosenState("source:src_removed", c))
         assertEquals("gone", WidgetLists.chosenState("collection:col_removed", c))
     }

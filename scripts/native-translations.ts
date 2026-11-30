@@ -107,7 +107,7 @@ export function swiftString(text: string, values = false): string {
 }
 
 /** A name Swift takes as it is, a keyword in backticks (`open`), which callers still write plainly after a dot. */
-const swiftName = (key: string) => (SWIFT_KEYWORDS.has(key) ? `\`${key}\`` : key);
+export const swiftName = (key: string) => (SWIFT_KEYWORDS.has(key) ? `\`${key}\`` : key);
 
 function swiftItems(tree: Tree, depth: number, trail: string[]): string[] {
   const pad = "    ".repeat(depth);

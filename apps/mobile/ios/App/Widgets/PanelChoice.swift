@@ -4,8 +4,7 @@ import WidgetKit
 
 /// What a Collection or Source widget is set to. Compiled into the widget extension, which offers the
 /// choice, and into the app, which reads each placed widget's choice (`WidgetCenter.getCurrentConfigurations`) to know
-/// which lists to fetch. The choices come from `widget-choices.json`, written by the app from the PURSS's own answer
-/// (private sources left out); the extension never asks the PURSS for anything.
+/// which lists to fetch. The choices come from `widget-choices.json`, written by the app from the PURSS's own answer; the extension never asks the PURSS for anything.
 
 /// An entity's id carries the key and the generation of the choices file it was picked from: `<generation>|<key>`.
 /// After a disconnect or a refused token the generation changes, and a widget set before it asks to be set again.
@@ -64,7 +63,7 @@ struct CollectionIntent: WidgetConfigurationIntent {
     var collection: CollectionChoice?
 }
 
-/// A followed source a widget can show (never a private one). An empty `name` means the choices file no longer lists it.
+/// A followed source a widget can show . An empty `name` means the choices file no longer lists it.
 @available(iOS 17.0, *)
 struct SourceChoice: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Source"  // translation: ios.panelChoice.source

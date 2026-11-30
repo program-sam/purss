@@ -140,8 +140,7 @@ object WidgetRefresh {
                 if (chosen) {
                     if (choices == null) { old[key]?.let { out[key] = it }; continue }
                     val state = WidgetLists.chosenState(key, choices)
-                    // A private source's name never shows on a home screen either.
-                    if (state != "ok") { out[key] = WidgetLists.Stored(emptyList(), null, state, if (state == "private") null else name); continue }
+                    if (state != "ok") { out[key] = WidgetLists.Stored(emptyList(), null, state, name); continue }
                 }
                 val a = api.get(WidgetLists.path(key) ?: continue)
                 when {

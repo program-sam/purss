@@ -115,7 +115,7 @@ test("on the day the bell says so once, however often the check runs; a new day 
   assert.equal(runItemReminders(app, p.accountId, new Date("2026-11-13T10:00:00.000Z")), 0);
 });
 
-test("titles and notes stay out of the bell unless titles are on, and never for a private source", (t) => {
+test("titles and notes stay out of the bell unless titles are on, a private source's too", (t) => {
   const { app, p, lib, cleanup } = setup();
   t.after(cleanup);
   const day = new Date("2026-11-12T08:00:00.000Z");
@@ -127,11 +127,11 @@ test("titles and notes stay out of the bell unless titles are on, and never for 
   setItemReminder(app, p, kept(lib), { remindOn: "2026-11-13", note: "Secret errand" }, day);
   runItemReminders(app, p.accountId, new Date("2026-11-13T08:00:00.000Z"));
   assert.deepEqual(notes(app, p).map((n) => [n.title, n.body]).at(-1), [copy.api.itemReminders.reminderTitle("Tidal flats (corrected)"), "Secret errand"]);
-  // A private source's item says nothing about itself even then.
   setItemReminder(app, p, lib.privateItemId, { remindOn: "2026-11-14", note: "Private errand" }, new Date("2026-11-13T09:00:00.000Z"));
   runItemReminders(app, p.accountId, new Date("2026-11-14T08:00:00.000Z"));
   const last = notes(app, p).at(-1)!;
-  assert.deepEqual([last.title, last.body], [copy.api.shared.reminderSubjectOne, null]);
+  assert.equal(last.body, "Private errand");
+  assert.notEqual(last.title, copy.api.shared.reminderSubjectOne);
   // Several on one day become one line with a count.
   setItemReminder(app, p, lib.keptIds[0]!, { remindOn: "2026-11-15", note: null }, new Date("2026-11-14T09:00:00.000Z"));
   setItemReminder(app, p, lib.keptIds[1]!, { remindOn: "2026-11-15", note: null }, new Date("2026-11-14T09:00:00.000Z"));
@@ -237,6 +237,14 @@ test("email: only when allowed, with outgoing email set up and a confirmed addre
   runItemReminders(app, p.accountId, day(15));
   await settleMail(app);
   assert.equal(sent.length, 2);
+  // A private source's title and note show in the bell, never in an email.
+  const before = sent.length;
+  remind(lib.privateItemId, 20, 19);
+  runItemReminders(app, p.accountId, day(20));
+  await settleMail(app);
+  assert.equal(sent.length, before + 1);
+  assert.equal(notes(app, p).at(-1)!.body, "Ask about the loan");
+  assert.ok(!sent.at(-1)!.text.includes("loan"), "only the link goes by email");
 });
 
 test("the routes: set, read, list for Home and remove; a person without a session gets nothing; a stranger's item is not found", async (t) => {

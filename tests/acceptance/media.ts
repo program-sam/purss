@@ -109,7 +109,7 @@ function prepare(): { sourceId: string; quietId: string; membersId: string } {
     app.db.run("UPDATE sources SET site_url = ? WHERE id = ?", SHOW_SITE, sourceId);
     // A second show with no website of its own.
     const quietId = makeSource(app, p, "Quiet Hours", "feed/2", { kind: "podcast" });
-    // A private show: its files' addresses are withheld, so the server alone can say that an episode's link is its file.
+    // A private show: its files' addresses are given only to its owner's player, so the server alone can say that an episode's link is its file.
     const membersId = makeSource(app, p, "Members Hour", "feed/3", { kind: "podcast", isPrivate: true });
     app.db.run("UPDATE sources SET site_url = ? WHERE id = ?", MEMBERS_SITE, membersId);
     // The show has cover art (a one-pixel WebP stands in for it); its episodes have none of their own.
@@ -244,10 +244,13 @@ async function main(): Promise<void> {
     await panel.getByRole("button", { name: mediaCopy.listen, exact: true }).waitFor();
     step("an episode with neither a page nor a website has no original button, and a bare address is no byline");
 
-    // A private source's episode whose link is its file, an address that names no file: the server says so, though it withholds the file's address, so
+    // A private source's episode whose link is its file, an address that names no file: the server says so, and gives the address only as the media to play, so
     // neither the panel nor the menus offer the file (and its token) as the original, and the show's website is offered instead.
     await openEpisode(page, membersId, "Members only episode");
-    assert.equal((await itemDetail(page, "Members only episode")).media, null, "a private source's file address is withheld");
+    const { media: membersMedia, ...membersRest } = await itemDetail(page, "Members only episode");
+    assert.equal(membersMedia?.url, MEMBERS_FILE, "its owner's player gets the file");
+    assert.ok(!JSON.stringify(membersRest).includes("SECRET"), "nothing else in the answer carries the token");
+    await panel.getByRole("button", { name: mediaCopy.listen, exact: true }).waitFor();
     assert.equal(await panel.getByRole("link", { name: startsWith(app.words.openOriginal) }).count(), 0, "the private file is not offered as the original");
     assert.equal(await panel.locator('a[href*="token="]').count(), 0, "no link in the panel carries the file's token");
     assert.equal(await panel.getByRole("link", { name: startsWith(app.words.openTheShowSWebsite) }).getAttribute("href"), MEMBERS_SITE, "the show's website opens instead");
@@ -362,12 +365,17 @@ async function main(): Promise<void> {
     await waitFor("playback to move", async () => Number(await slider.inputValue()) >= 2, 15_000);
     await slider.focus();
     await page.keyboard.press("End");
-    await bar.getByRole("button", { name: "Play", exact: true }).waitFor();
+    const titles = await page.locator("main .irow").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).innerText));
+    const below = titles[titles.findIndex((t) => t.includes("Long wave serial")) + 1];
+    assert.ok(below, "an episode stands below it in the list");
+    await waitFor("the next episode of the list to play", async () => below.includes(await bar.locator(".player-title b").innerText()), 15_000);
     await new Promise((r) => setTimeout(r, 4000));
     assert.equal((await itemDetail(page, "Long wave serial")).workflow, "undecided", "a jump to the end is not listening to it, and a few seconds are not 30");
-    step("jumping to the end of an episode changes nothing");
+    step("jumping to the end of an episode changes nothing about it, and the next one in its list plays");
 
-    await bar.getByRole("button", { name: "Play", exact: true }).click();
+    await openEpisode(page, sourceId, "Long wave serial");
+    await page.getByRole("button", { name: startsWith(mediaCopy.listen) }).click();
+    await bar.getByRole("button", { name: "Pause" }).waitFor();
     await waitFor("the episode to be In progress", async () => (await itemDetail(page, "Long wave serial")).workflow === "inprogress", 60_000);
     assert.equal(await toasts.innerText(), "", "the change is not announced");
     step("after 30 seconds of playing the episode is In progress, without a message");

@@ -3,16 +3,16 @@ import { AudioPlayer } from "@mediagrid/capacitor-native-audio";
 import type { BackendState, PlaybackSource, PlayerBackend } from "../../player/backend.ts";
 import { IDLE_STATE } from "../../player/backend.ts";
 import { HtmlMediaBackend } from "../../player/html-backend.ts";
+import { KeptAudioBackend } from "./kept-backend.ts";
 import { SKIP_BACK_SECONDS, SKIP_FORWARD_SECONDS } from "../../player/logic.ts";
 import { app } from "@purss/translations/app";
 
 const t = app.platform.audioBackend;
 
 /**
- * The apps' player. Audio plays in the system's own player through
- * @mediagrid/capacitor-native-audio: Media3 in a foreground media service on Android, AVPlayer with the
- * Now Playing centre on iOS, so it keeps playing with the screen off or the app in the background and
- * shows lock-screen and notification controls. Video plays in the page, like on the web.
+ * The iPhone's player, and that of Android apps built before their own (kept-backend.ts). Audio plays in the system's own player
+ * through @mediagrid/capacitor-native-audio: AVPlayer with the Now Playing centre on iOS, Media3 on Android, so it keeps playing
+ * with the screen off or the app in the background and shows lock-screen and notification controls. Video plays in the page, like on the web.
  */
 
 const AUDIO_ID = "purss-player";
@@ -206,17 +206,27 @@ export class NativeAudioBackend implements PlayerBackend {
   }
 }
 
-/** Audio through the native player, video in the page. */
+/** Audio through the native player (Android's own where the app has it), video in the page. */
 export class AppPlayerBackend implements PlayerBackend {
   readonly supportsVideo = true;
+  readonly keeper?: PlayerBackend["keeper"];
   #audio: PlayerBackend;
   #video: PlayerBackend;
   #active: PlayerBackend;
 
-  constructor(audio: PlayerBackend = new NativeAudioBackend(), video: PlayerBackend = new HtmlMediaBackend()) {
+  constructor(audio: PlayerBackend = Capacitor.isPluginAvailable("PurssPlayer") ? new KeptAudioBackend() : new NativeAudioBackend(), video: PlayerBackend = new HtmlMediaBackend()) {
     this.#audio = audio;
     this.#video = video;
     this.#active = audio;
+    const kept = audio.keeper;
+    if (kept) this.keeper = { ...kept, now: () => (this.#active === this.#audio ? kept.now() : null) };
+    // A car or a headset started an episode while a video was open: it is what plays now.
+    audio.subscribe(() => {
+      if (this.#active === this.#audio || !kept?.now() || !audio.state().playing) return;
+      // Not the active one any more when it is emptied, so its empty state isn't taken for where it was left.
+      this.#active = this.#audio;
+      this.#video.unload();
+    });
   }
 
   load(source: PlaybackSource, opts: { startAt: number; rate: number; autoplay: boolean }): void {

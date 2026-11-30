@@ -40,16 +40,18 @@ test("an item reports the publisher's audio or video file as the feed gives it; 
   assert.equal(reconcile(app, p.accountId).difference, 0);
 });
 
-test("a private source's file address is never shown", (t) => {
+test("a private source's file is given to its owner to play, and appears nowhere else in the answer", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   makeSource(app, p, "Members feed", "feed/9", { isPrivate: true });
   applySyncBatch(app, p.engineUserId, batch([entry("feed/9", { enclosures: [{ url: "https://cdn.example.org/m.mp3?token=SECRET", type: "audio/mpeg", length: 10 }] })]));
   const priv = app.db.get<{ id: string }>("SELECT i.id FROM items i JOIN sources s ON s.id = i.source_id WHERE s.is_private = 1")!.id;
-  assert.equal(getItemDetail(app, p, priv).media, null);
+  const { media, ...rest } = getItemDetail(app, p, priv);
+  assert.deepEqual(media, { url: "https://cdn.example.org/m.mp3?token=SECRET", kind: "audio", type: "audio/mpeg", length: 10 });
+  assert.ok(!JSON.stringify(rest).includes("SECRET"));
 });
 
-test("an item says whether its own link is its file, for a private source too, whose file addresses stay withheld", (t) => {
+test("an item says whether its own link is its file, for a private source too, whose file address is only its media", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   makeSource(app, p, "Members feed", "feed/9", { isPrivate: true });
@@ -64,11 +66,12 @@ test("an item says whether its own link is its file, for a private source too, w
   const detail = (url: string) => getItemDetail(app, p, rows.find((r) => r.url === url)!.id);
   const asFile = detail(file);
   assert.equal(asFile.linkIsMedia, true, "the server, which has the enclosures, says the link is the file");
-  assert.equal(asFile.media, null, "and still withholds the file's address");
-  assert.deepEqual(asFile.enclosures, [], "and the enclosures");
-  assert.equal(asFile.url, null, "and its link, which is that same address");
-  assert.ok(!JSON.stringify(asFile).includes("SECRET"), "nothing the reader gets carries the token");
-  assert.ok(!JSON.stringify(listItems(app, p, { scope: "all", limit: 50 }).items).includes("SECRET"), "nor any list");
+  assert.equal(asFile.media?.url, file, "the owner's player gets the file");
+  assert.deepEqual(asFile.enclosures, [], "but not the enclosures");
+  assert.equal(asFile.url, null, "nor its link, which is that same address");
+  const noMedia = (x: { media: unknown }) => JSON.stringify({ ...x, media: null });
+  assert.ok(!noMedia(asFile).includes("SECRET"), "nothing else the reader gets carries the token");
+  assert.ok(listItems(app, p, { scope: "all", limit: 50 }).items.every((i) => !noMedia(i).includes("SECRET")), "nor any list");
   assert.equal(detail("https://members.example/episodes/8").linkIsMedia, false, "a page beside the file is not the file");
   assert.equal(detail("https://members.example/cover").linkIsMedia, false, "an image enclosure is not a media file");
   // A public source says the same of its own, by the file's extension too.
@@ -77,7 +80,7 @@ test("an item says whether its own link is its file, for a private source too, w
   assert.equal(getItemDetail(app, p, episode(app, p, { url: "https://example.org/ep/1" })).linkIsMedia, false);
 });
 
-test("a private episode whose file address is rotated stays a file, and the new token is withheld as the old one was", (t) => {
+test("a private episode whose file address is rotated stays a file, and only its media carries the new token", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   makeSource(app, p, "Members feed", "feed/9", { isPrivate: true });
@@ -92,7 +95,8 @@ test("a private episode whose file address is rotated stays a file, and the new 
   assert.equal(d.title, `${e.title} (updated)`, "the revision was applied");
   assert.equal(d.linkIsMedia, true, "the rotated link is still the episode's file");
   assert.equal(d.url, null);
-  assert.ok(!JSON.stringify(d).includes("SECRET"), "neither token reaches the reader");
+  assert.equal(d.media?.url, rotated);
+  assert.ok(!JSON.stringify({ ...d, media: null }).includes("SECRET"), "neither token is anywhere else");
 });
 
 test("playback positions are kept per item, apart from reading progress, and counted as one small record", (t) => {
@@ -168,7 +172,8 @@ test("a kept private episode never shows an older file address, even after the f
   const rotated = "https://cdn.example.org/play?id=7&token=NEWSECRET";
   applySyncBatch(app, p.engineUserId, batch([{ ...e, title: `${e.title} (updated)`, url: "https://members.example/episodes/7", enclosures: [{ url: rotated, type: "audio/mpeg", length: 10 }] }]));
   const d = getItemDetail(app, p, id);
-  assert.ok(!JSON.stringify(d).includes("SECRET"), "no token, old or new, reaches the reader");
+  assert.equal(d.media?.url, rotated);
+  assert.ok(!JSON.stringify({ ...d, media: null }).includes("SECRET"), "no token, old or new, is anywhere else");
   assert.equal(d.url, null, "the kept link that can't be told apart from the file is withheld");
   assert.equal(d.linkIsMedia, true, "and treated as the file, so the show's website is offered instead");
 });

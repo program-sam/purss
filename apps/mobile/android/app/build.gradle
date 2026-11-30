@@ -93,8 +93,9 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     implementation project(':capacitor-cordova-android-plugins')
-    // Background downloads and the widget's play/pause. media3-session matches the audio plugin's version.
     implementation "androidx.work:work-runtime:2.10.5"
+    // The player (app.purss.playback). Media3 matches the audio plugin's version.
+    implementation "androidx.media3:media3-exoplayer:1.9.0"
     implementation "androidx.media3:media3-session:1.9.0"
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:20250517"

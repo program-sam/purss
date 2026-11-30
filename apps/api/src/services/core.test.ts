@@ -425,7 +425,7 @@ test("an edited item shows the kept copy; dropping the last pin releases the old
   assert.equal(reconcile(app, p.accountId).difference, 0);
 });
 
-test("private sources never put item titles in notifications", (t) => {
+test("a private source's item titles show in notifications like any other's, when titles are on", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   const patron = makeSource(app, p, "Patron feed", "feed/9", { isPrivate: true });
@@ -433,8 +433,7 @@ test("private sources never put item titles in notifications", (t) => {
   app.db.run("INSERT INTO preferences (account_id, value, updated_at) VALUES (?, ?, ?)", p.accountId, JSON.stringify({ notifications: { mode: "browser", previews: true, quietStart: null, quietEnd: null } }), "x");
   applySyncBatch(app, p.engineUserId, batch([entry("feed/9", { title: "Secret patron-only episode" })]));
   const n = app.db.get<{ title: string; body: string | null }>("SELECT title, body FROM notifications")!;
-  assert.equal(n.body, null);
-  assert.ok(!n.title.includes("Secret"));
+  assert.equal(n.body, "Secret patron-only episode");
 });
 
 test("an expired reservation is not subtracted twice when its capture settles late", (t) => {

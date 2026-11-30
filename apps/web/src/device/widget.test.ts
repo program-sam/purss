@@ -65,10 +65,9 @@ test("a panel's heading opens the list it shows (the table the native sides foll
   }
 });
 
-test("every panel asks only for items of sources that aren't private, and a handful of them", () => {
+test("every panel asks for a handful of items", () => {
   for (const l of fixture.lists) {
     const q = new URL(l.path, "https://x.example").searchParams;
-    assert.equal(q.get("exceptPrivate"), "1", l.key);
     assert.equal(q.get("limit"), "10", l.key);
     assert.equal(new URL(l.path, "https://x.example").pathname, "/api/items", l.key);
     assert.ok(itemListQuerySchema.safeParse(Object.fromEntries(q)).success, `the server takes ${l.key}'s request`);

@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ItemDetail, PlaybackPosition } from "@purss/domain";
+import type { Bootstrap, ItemDetail, PlaybackPosition } from "@purss/domain";
 import { api } from "../api/client.ts";
 import { useSession } from "../api/hooks.ts";
-import { keys } from "../api/queries.ts";
+import { itemDetailQuery, keys } from "../api/queries.ts";
+import { itemPicture } from "../lib/items.ts";
 import { lateStore, worthRetrying } from "../lib/late-writes.ts";
 import { onResume } from "../offline/status.ts";
 import type { PlayerBackend } from "./backend.ts";
@@ -37,6 +38,18 @@ export function PlayerProvider({ children, backend }: { children: ReactNode; bac
       // Keep an open item's "Resume at" in step without refetching it. The answer is the server's newest position.
       qc.setQueryData<ItemDetail>(keys.item(itemId), (old) => (old ? { ...old, playback: saved } : old));
     },
+    nextItem: async (itemId) => {
+      const item = await qc.fetchQuery({ ...itemDetailQuery(itemId), retry: false });
+      if (!item.media) return null;
+      const art = qc.getQueryData<Bootstrap>(keys.bootstrap)?.sources.find((s) => s.id === item.sourceId)?.iconUrl ?? null;
+      return { id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: itemPicture(item, art), media: item.media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision };
+    },
+    // Positions the Android app's player keeps by itself: what an open item shows follows them, and one not sent yet is kept here as well.
+    positionKept: (accountId, itemId, p) => {
+      lateStore<PendingPosition>("playback", accountId).put(itemId, p);
+      qc.setQueryData<ItemDetail>(keys.item(itemId), (old) => (old ? { ...old, playback: { positionSeconds: p.positionSeconds, durationSeconds: p.durationSeconds, updatedAt: p.recordedAt } } : old));
+    },
+    positionSent: (accountId, itemId, p) => lateStore<PendingPosition>("playback", accountId).remove(itemId, p),
     worthRetrying,
     ...(platform.downloads ? { deviceCopy: platform.downloads.playable.bind(platform.downloads) } : {}),
     rateStore: {

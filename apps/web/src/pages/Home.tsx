@@ -113,7 +113,7 @@ function Module({ c, items, pending, more, onMenu }: { c: CollectionDTO; items: 
     </>
   );
   return (
-    <section className={`mod${shut ? " shut" : ""}${sources.length === 1 ? " in-source" : ""}`} aria-labelledby={`mt-${c.id}`}>
+    <section data-queue="" className={`mod${shut ? " shut" : ""}${sources.length === 1 ? " in-source" : ""}`} aria-labelledby={`mt-${c.id}`}>
       <header className="mod-h">
         <h2 className="mod-t" id={`mt-${c.id}`}>
           {other ? <span className="mod-plain">{heading}</span> : <button type="button" onClick={() => nav.go({ t: "c", id: c.id })}>{heading}</button>}
@@ -251,7 +251,7 @@ function NewGroup({ c, items }: { c: CollectionDTO; items: ItemDTO[] }) {
   const other = isOtherBox(c);
   const heading = <><span className="t" dir="auto">{c.name}</span>{other ? null : <Icon name="chev" size="sm" className="go" />}<AvatarStack sources={ws.sourcesOf(c)} /></>;
   return (
-    <section className="mod" aria-labelledby={`nt-${c.id}`}>
+    <section data-queue="" className="mod" aria-labelledby={`nt-${c.id}`}>
       <header className="mod-h"><h2 className="mod-t" id={`nt-${c.id}`}>{other ? <span className="mod-plain">{heading}</span> : <button type="button" onClick={() => nav.go({ t: "c", id: c.id })}>{heading}</button>}</h2></header>
       <ul className="mod-b">{items.map((it) => <ItemRow key={it.id} item={it} />)}</ul>
     </section>
@@ -281,7 +281,7 @@ function Headline({ c, items, pending }: { c: CollectionDTO; items: ItemDTO[]; p
   const rc = useRowCtx();
   const other = isOtherBox(c);
   return (
-    <div className="hl">
+    <div className="hl" data-queue="">
       <h3>{other ? <span dir="auto">{c.name}</span> : <button type="button" onClick={() => nav.go({ t: "c", id: c.id })}><bdi>{c.name}</bdi><Icon name="chev" size="sm" /></button>}</h3>
       <ul>
         {items.length ? items.map((it) => (

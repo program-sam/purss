@@ -28,10 +28,8 @@ enum NativeTranslations {
         static let setupFailed = "Your PURSS couldn't be reached. Try again later."
         static let collectionGone = "This collection is gone. Tap to choose another."
         static let sourceGone = "You don't follow this source any more. Tap to choose another."
-        static let privateSource = "This source is private, so it isn't shown on the home screen. Tap to choose another."
         static func play(title: any CustomStringConvertible) -> String { "Play \(title)" }
         static func pause(title: any CustomStringConvertible) -> String { "Pause \(title)" }
-        static func `open`(title: any CustomStringConvertible) -> String { "Open \(title)" }
         static func row(title: any CustomStringConvertible, meta: any CustomStringConvertible) -> String { "\(title), \(meta)" }
         static let playing = "Playing"
         static let paused = "Paused"
@@ -44,7 +42,6 @@ enum NativeTranslations {
             static let chooseSource = "Edit this widget to choose a source."
             static let collectionGone = "This collection is gone. Edit this widget to choose another."
             static let sourceGone = "You don't follow this source any more. Edit this widget to choose another."
-            static let privateSource = "This source is private, so it isn't shown on the home screen. Edit this widget to choose another."
             static let untitled = "Untitled"
             static let now = "now"
         }

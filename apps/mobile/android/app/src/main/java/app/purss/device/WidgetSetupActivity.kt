@@ -23,7 +23,7 @@ import app.purss.R
 /**
  * Choosing what a collection or source panel shows: the launcher opens this when such a panel is
  * placed, on Android 12 and later when it is reconfigured, and a panel whose choice is gone opens it when tapped.
- * It lists the PURSS's collections, or its sources without the private ones, from `/api/bootstrap` (read with
+ * It lists the PURSS's collections, or its sources, from `/api/bootstrap` (read with
  * the device token, as the background job reads it); only the chosen key and name are kept.
  */
 class WidgetSetupActivity : AppCompatActivity() {

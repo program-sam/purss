@@ -54,7 +54,37 @@
 
         </activity>
 
-        <!-- Background playback with lock-screen and notification controls (@mediagrid/capacitor-native-audio). -->
+        <!-- The app's player: background playback with the lock screen's and headsets' controls, and Android Auto (app.purss.playback). -->
+        <service
+            android:name=".playback.PlaybackService"
+            android:description="@string/audio_player_service_description"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- A headset's or car's play button while the app isn't running. -->
+        <receiver
+            android:name=".playback.PlayButton"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+        <!-- Episodes' pictures for the car, which takes them only from the app. Their addresses can't be guessed. -->
+        <provider
+            android:name=".playback.Artwork"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!-- Background playback for an interface that drives @mediagrid/capacitor-native-audio. -->
         <service
             android:name="us.mediagrid.capacitorjs.plugins.nativeaudio.AudioPlayerService"
             android:description="@string/audio_player_service_description"

@@ -36,7 +36,7 @@ export function DownloadsPage() {
         {list.length ? (
           <ul className="fx-rows">
             {list.map((r) => (
-              <li key={r.itemId} className="fx-row">
+              <li key={r.itemId} className="fx-row" data-queue-item={r.itemId}>
                 <div className="fx-grow">
                   <b>{r.title || t.untitled}</b>
                   <span className="fine">
