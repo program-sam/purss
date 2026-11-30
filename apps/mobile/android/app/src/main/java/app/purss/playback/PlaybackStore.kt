@@ -41,6 +41,8 @@ class Account(val conn: StoredConnection.Connection, val accountId: String) {
 object PlaybackStore {
     private const val PREFS = "purss.playback"
     private const val POSITIONS = "positions"
+    private const val RECENT = "recent"
+    private const val RECENT_KEPT = 200
     private const val MOVES = "moves"
     private const val LAST = "last"
     private const val RATE = "rate"
@@ -51,8 +53,8 @@ object PlaybackStore {
     /** The player moving an item forward: the fields the PURSS checks it by (stateChangeSchema). */
     data class Move(val accountId: String, val itemId: String, val to: String, val session: String, val expected: Int, val started: Int)
 
-    /** The last played episode, for the panel, the system's "continue playing" and the car's play button. */
-    data class Last(val accountId: String, val id: String, val title: String, val sourceTitle: String, val imageUrl: String?, val queue: List<String>, val position: Double, val duration: Double?, val playing: Boolean)
+    /** The last played episode (`url`: the publisher's file), for the panel, the system's "continue playing" and the car's play button. */
+    data class Last(val accountId: String, val id: String, val title: String, val sourceTitle: String, val imageUrl: String?, val url: String?, val queue: List<String>, val position: Double, val duration: Double?, val playing: Boolean)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun read(ctx: Context, key: String): JSONObject = try { JSONObject(prefs(ctx).getString(key, null) ?: "{}") } catch (e: Exception) { JSONObject() }
@@ -67,6 +69,19 @@ object PlaybackStore {
         all.keys().asSequence().mapNotNull { id -> position(accountId, id, all.getJSONObject(id)) }.sortedBy { it.recordedAt }.toList()
     }
 
+    /** Where an episode was last left here, whether or not the PURSS has it: a download's saved details may be older. */
+    fun recent(ctx: Context, accountId: String, itemId: String): Position? = synchronized(lock) {
+        read(ctx, RECENT).optJSONObject(accountId)?.optJSONObject(itemId)?.let { position(accountId, itemId, it) }
+    }
+
+    private fun keepRecent(ctx: Context, accountId: String, itemId: String, value: JSONObject) {
+        val mine = read(ctx, RECENT).optJSONObject(accountId) ?: JSONObject()
+        mine.put(itemId, value)
+        val extra = mine.length() - RECENT_KEPT
+        if (extra > 0) mine.keys().asSequence().sortedBy { mine.getJSONObject(it).optString("recordedAt") }.take(extra).toList().forEach { mine.remove(it) }
+        write(ctx, RECENT, JSONObject().put(accountId, mine))
+    }
+
     fun allPositions(ctx: Context): List<Position> = synchronized(lock) {
         read(ctx, POSITIONS).keys().asSequence().toList().flatMap { positions(ctx, it) }
     }
@@ -74,8 +89,10 @@ object PlaybackStore {
     fun put(ctx: Context, p: Position) = synchronized(lock) {
         val all = read(ctx, POSITIONS)
         val mine = all.optJSONObject(p.accountId) ?: JSONObject()
-        mine.put(p.itemId, JSONObject().put("positionSeconds", p.seconds).put("durationSeconds", p.duration ?: JSONObject.NULL).put("recordedAt", p.recordedAt))
+        val value = JSONObject().put("positionSeconds", p.seconds).put("durationSeconds", p.duration ?: JSONObject.NULL).put("recordedAt", p.recordedAt)
+        mine.put(p.itemId, value)
         write(ctx, POSITIONS, all.put(p.accountId, mine))
+        keepRecent(ctx, p.accountId, p.itemId, value)
     }
 
     /** Remove a position only if it is still this one. */
@@ -109,14 +126,14 @@ object PlaybackStore {
         val o = read(ctx, LAST)
         val id = o.str("id") ?: return null
         val queue = o.optJSONArray("queue") ?: JSONArray()
-        Last(o.optString("accountId"), id, o.optString("title"), o.optString("sourceTitle"), o.str("imageUrl"),
+        Last(o.optString("accountId"), id, o.optString("title"), o.optString("sourceTitle"), o.str("imageUrl"), o.str("url"),
             (0 until queue.length()).map { queue.getString(it) }, o.num("position") ?: 0.0, o.num("duration"), o.optBoolean("playing"))
     }
 
     fun setLast(ctx: Context, l: Last?) = synchronized(lock) {
         write(ctx, LAST, l?.let {
             JSONObject().put("accountId", it.accountId).put("id", it.id).put("title", it.title).put("sourceTitle", it.sourceTitle)
-                .put("imageUrl", it.imageUrl ?: JSONObject.NULL).put("queue", JSONArray(it.queue)).put("position", it.position)
+                .put("imageUrl", it.imageUrl ?: JSONObject.NULL).put("url", it.url ?: JSONObject.NULL).put("queue", JSONArray(it.queue)).put("position", it.position)
                 .put("duration", it.duration ?: JSONObject.NULL).put("playing", it.playing)
         })
     }
@@ -129,7 +146,7 @@ object PlaybackStore {
      * them when it next starts and keeps them by its own rule); everything else goes.
      */
     fun wipe(ctx: Context, keepPositions: Boolean) = synchronized(lock) {
-        prefs(ctx).edit().apply { remove(MOVES); remove(LAST); if (!keepPositions) remove(POSITIONS) }.commit()
+        prefs(ctx).edit().apply { remove(MOVES); remove(LAST); remove(RECENT); if (!keepPositions) remove(POSITIONS) }.commit()
     }
 }
 

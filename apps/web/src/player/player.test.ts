@@ -676,3 +676,19 @@ test("the finished item is marked before the next one starts", async () => {
   assert.equal(order.at(-1), "next itm_2");
   assert.ok(order.indexOf("itm_1 finished") >= 0 && order.indexOf("itm_1 finished") < order.indexOf("next itm_2"));
 });
+
+test("a pause while the next item is being prepared stops it from starting", async () => {
+  let release = () => {};
+  const copies = new Promise<null>((r) => { release = () => r(null); });
+  let asked = 0;
+  const backend = new FakeBackend();
+  const player = new Player({ backend, savePosition: async () => {}, nextItem: async (id) => item({ id }), deviceCopy: () => (asked++ ? copies : Promise.resolve(null)) });
+  await player.open(item(), { queue: ["itm_2"] });
+  backend.set({ ...backend.state(), position: 600, playing: false, ended: true });
+  for (let i = 0; i < 8; i++) await tick();
+  assert.equal(asked, 2, "its download is being looked for");
+  player.pause();
+  release();
+  for (let i = 0; i < 8; i++) await tick();
+  assert.equal(player.getSnapshot().now?.itemId, "itm_1");
+});

@@ -68,7 +68,7 @@
         </service>
         <!-- A headset's or car's play button while the app isn't running. -->
         <receiver
-            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:name=".playback.PlayButton"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />

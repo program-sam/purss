@@ -223,8 +223,9 @@ export class AppPlayerBackend implements PlayerBackend {
     // A car or a headset started an episode while a video was open: it is what plays now.
     audio.subscribe(() => {
       if (this.#active === this.#audio || !kept?.now() || !audio.state().playing) return;
-      this.#video.unload();
+      // Not the active one any more when it is emptied, so its empty state isn't taken for where it was left.
       this.#active = this.#audio;
+      this.#video.unload();
     });
   }
 

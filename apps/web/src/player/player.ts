@@ -81,6 +81,7 @@ export class Player {
   /** What plays after the current item: the rest of the list it was started from. */
   #queue: string[] = [];
   #wasEnded = false;
+  #lastState: BackendState = IDLE_STATE;
   /** Bumped by what must stop the next item from starting: another item opened, a pause, the sleep timer, closing. */
   #advance = 0;
   #pending: LateStore<PendingPosition> | null = null;
@@ -125,9 +126,13 @@ export class Player {
     }
     if (this.#current?.itemId === now.itemId) return;
     this.#stopWorkflowSession();
+    // A video it took the place of is kept where it last was.
+    if (this.#current?.kind === "video") void this.#saveAs(this.#current.itemId, this.#lastState, true, false);
     this.#advance++;
     this.#queue = [];
     this.#error = null;
+    this.#lastSaved = null;
+    this.#wasPlaying = false;
     this.#current = { itemId: now.itemId, title: now.title, sourceTitle: now.sourceTitle, imageUrl: now.imageUrl, kind: "audio", from: now.from };
     if (now.rate !== this.#rate && (RATES as readonly number[]).includes(now.rate)) { this.#rate = now.rate; this.#deps.rateStore?.set(now.rate); }
     if (now.sleepAt !== this.#sleepAt) this.#setSleep(now.sleepAt);
@@ -150,6 +155,7 @@ export class Player {
     this.#checkSleep();
     this.#follow();
     const s = this.backend.state();
+    this.#lastState = s;
     this.#workflowSession?.tally.report(s, this.#playbackNow(), this.#rate);
     if (this.#current && s.failed && !this.#error) {
       this.#error = this.#current.from === "device"
@@ -184,22 +190,24 @@ export class Player {
       const item = await this.#deps.nextItem?.(id).catch(() => null);
       if (moved()) return;
       if (!item || item.media.kind !== kind || item.workflow === "finished" || item.workflow === "ignored") continue;
-      await this.open(item, { queue });
+      await this.open(item, { queue, next: true });
       return;
     }
+  }
+
+  async #runWorkflowCheck(): Promise<void> {
+    try { await this.#advanceWorkflow(); } finally { this.#workflowRunning = false; }
+    if (!this.#workflowCheckPending) return;
+    this.#workflowCheckPending = false;
+    this.#requestWorkflowCheck();
+    await this.#workflowRun;
   }
 
   #requestWorkflowCheck(): void {
     if (!this.#deps.setPlaybackWorkflow) return;
     if (this.#workflowRunning) { this.#workflowCheckPending = true; return; }
     this.#workflowRunning = true;
-    this.#workflowRun = this.#advanceWorkflow().finally(() => {
-      this.#workflowRunning = false;
-      if (!this.#workflowCheckPending) return;
-      this.#workflowCheckPending = false;
-      this.#requestWorkflowCheck();
-      return this.#workflowRun;
-    });
+    this.#workflowRun = this.#runWorkflowCheck();
   }
 
   /**
@@ -303,16 +311,18 @@ export class Player {
     return this.#current?.itemId === itemId;
   }
 
-  /** Load an item's media and play it from where it was left (on any device). `queue`: the items that play after it, in order. */
-  async open(item: PlayableItem, opts: { autoplay?: boolean; queue?: readonly string[] } = {}): Promise<void> {
+  /** Load an item's media and play it from where it was left (on any device). `queue`: the items that play after it, in order; `next`: it plays by itself after another, unless something stops that. */
+  async open(item: PlayableItem, opts: { autoplay?: boolean; queue?: readonly string[]; next?: boolean } = {}): Promise<void> {
     if (this.#current?.itemId === item.id) { if (opts.autoplay !== false) await this.backend.play(); return; }
-    this.#advance++;
+    const advance = ++this.#advance;
     this.#stopWorkflowSession();
     await this.flush();
+    const stopped = () => !!opts.next && advance !== this.#advance;
+    if (stopped()) return;
     const token = ++this.#opening;
     this.#queue = [...(opts.queue ?? [])];
     const local = (await this.#deps.deviceCopy?.(item.id).catch(() => null)) ?? null;
-    if (token !== this.#opening) return;
+    if (token !== this.#opening || stopped()) return;
     const from: NowPlaying["from"] = local ? "device" : "publisher";
     const url = local ?? item.media.url;
     this.#error = null;
@@ -402,21 +412,24 @@ export class Player {
   async #save(force: boolean, keepalive: boolean): Promise<void> {
     const cur = this.#current;
     if (!cur || this.#kept()) return;
-    const s = this.backend.state();
+    await this.#saveAs(cur.itemId, this.backend.state(), force, keepalive);
+  }
+
+  async #saveAs(itemId: string, s: BackendState, force: boolean, keepalive: boolean): Promise<void> {
     const position = s.ended && s.duration !== null ? s.duration : s.position;
     const now = this.#now();
     if (!shouldSave(this.#lastSaved, position, now, force)) return;
     this.#lastSaved = { at: now, position };
     // Kept on the device first, so the position survives a failed request, the app closing, or the page going away.
     const kept: PendingPosition = { positionSeconds: position, durationSeconds: s.duration, recordedAt: new Date(now).toISOString() };
-    this.#pending?.put(cur.itemId, kept);
+    this.#pending?.put(itemId, kept);
     try {
-      await this.#deps.savePosition(cur.itemId, position, s.duration, { keepalive });
-      this.#pending?.remove(cur.itemId, kept);
+      await this.#deps.savePosition(itemId, position, s.duration, { keepalive });
+      this.#pending?.remove(itemId, kept);
       // The connection works: send anything still waiting from before.
       if (this.hasPending()) void this.sendPending();
     } catch (err) {
-      if (this.#deps.worthRetrying && !this.#deps.worthRetrying(err)) this.#pending?.remove(cur.itemId, kept);
+      if (this.#deps.worthRetrying && !this.#deps.worthRetrying(err)) this.#pending?.remove(itemId, kept);
       // Offline or signed out: playback goes on; the position is sent when the connection is back, or by a later save.
       this.#lastSaved = { at: now, position: Number.NEGATIVE_INFINITY };
     }

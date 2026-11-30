@@ -41,18 +41,19 @@ const item = (over: Partial<PlayableItem> = {}): PlayableItem => ({ id: "itm_1",
 function make(f: ReturnType<typeof fake>) {
   const video = new Video();
   const saves: string[] = [];
+  const at: number[] = [];
   const moves: string[] = [];
   const asked: string[] = [];
   const kept: [string, string, PendingPosition][] = [];
   const sent: string[] = [];
   const player = new Player({
     backend: new AppPlayerBackend(new KeptAudioBackend(f.plugin), video),
-    savePosition: async (id) => { saves.push(id); },
+    savePosition: async (id, position) => { saves.push(id); at.push(position); },
     setPlaybackWorkflow: async (id, _f, to, p) => { moves.push(`${id} ${to}`); return { applied: true, workflowRevision: p.expectedWorkflowRevision + 1 }; },
     nextItem: async (id) => { asked.push(id); return item({ id }); },
     positionKept: (a, id, p) => { kept.push([a, id, p]); }, positionSent: (_a, id) => { sent.push(id); },
   });
-  return { player, video, saves, moves, asked, kept, sent };
+  return { player, video, saves, at, moves, asked, kept, sent };
 }
 
 test("audio is left to the app's player: it gets what comes after, and the page saves, moves and starts nothing", async () => {
@@ -93,8 +94,14 @@ test("a video plays in the page as before, and gives way to an episode started i
   await settle();
   await h.player.open(item({ id: "vid", media: { url: "https://x/v.mp4", kind: "video", type: "video/mp4", length: null } }));
   assert.equal(h.player.getSnapshot().now?.kind, "video");
+  h.video.s = { ...h.video.s, position: 120, duration: 600 };
+  for (const l of h.video.l) l();
+  h.video.s = { ...h.video.s, position: 127 };
+  for (const l of h.video.l) l();
   f.state(playing("itm_car"));
   assert.deepEqual([h.player.getSnapshot().now?.itemId, h.video.unloaded], ["itm_car", 1]);
+  await settle();
+  assert.deepEqual([h.saves.at(-1), h.at.at(-1)], ["vid", 127], "the video keeps the place it was left at");
 });
 
 test("positions it records reach the page's store until the server has them; a state chosen by hand is passed on", async () => {

@@ -9,6 +9,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.purss.device.DeviceStore
 import app.purss.device.Paths
+import app.purss.device.WidgetData
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -72,6 +73,7 @@ class PurssPlayerPlugin : Plugin() {
     fun load(call: PluginCall) {
         val id = call.getString("itemId")
         val url = call.getString("url")
+        val since = WidgetData.generation
         val account = Account.current(context)
         // The plugin's own rules, whatever the page asks: a publisher's file over https, or a download of this app.
         val local = url?.let { Uri.parse(it) }?.takeIf { it.scheme == "file" }?.path?.let { File(it).canonicalFile }
@@ -86,9 +88,9 @@ class PurssPlayerPlugin : Plugin() {
             workflow = call.getString("workflow") ?: "undecided", revision = 0, workflowRevision = call.getInt("workflowRevision") ?: 0,
             position = if (call.getBoolean("known", false) == true) startAt else null, duration = call.getDouble("duration"), positionAt = null,
         )
-        val loaded = PlaybackService.Loaded(account.accountId, episode, local != null, url, (0 until queue.length()).map { queue.optString(it) }.filter { Paths.isId(it) }.take(500), startAt)
+        val loaded = PlaybackService.Loaded(account.accountId, episode, local != null, url, (0 until queue.length()).map { queue.optString(it) }.filter { Paths.isId(it) }.take(500), startAt, since)
         val rate = call.getFloat("rate") ?: 1f
-        withService(call) { it.load(loaded, rate, call.getBoolean("autoplay", true) == true) }
+        withService(call) { if (loaded.current) it.load(loaded, rate, call.getBoolean("autoplay", true) == true) }
     }
 
     @PluginMethod fun play(call: PluginCall) = withRunning(call) { it.play() }

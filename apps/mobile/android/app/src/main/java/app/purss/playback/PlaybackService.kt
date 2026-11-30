@@ -22,6 +22,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaButtonReceiver
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -53,6 +54,13 @@ class PlaybackService : MediaLibraryService() {
         private const val FIND_NEXT_MS = 120_000L
         /** How much of a search is read for the car. */
         private const val SEARCH_KEPT = 50
+
+        /** Whether the last episode could play again from what is kept here. */
+        fun canGoOn(ctx: Context): Boolean {
+            val last = PlaybackStore.last(ctx) ?: return false
+            val account = Account.current(ctx)?.takeIf { it.accountId == last.accountId } ?: return false
+            return last.url != null || Episodes(ctx, account).downloaded(last.id) != null
+        }
 
         /** The running service; used on the main thread only. */
         var instance: PlaybackService? = null
@@ -86,11 +94,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** What is loaded: the episode, what comes after it, and its listening session. Carried as the media item's tag. */
-    class Loaded(val accountId: String, val episode: PlaybackLogic.Episode, val fromDevice: Boolean, val url: String, val queue: List<String>, startAt: Double) {
+    class Loaded(val accountId: String, val episode: PlaybackLogic.Episode, val fromDevice: Boolean, val url: String, val queue: List<String>, startAt: Double, val since: Long) {
         var saved: PlaybackLogic.Saved? = episode.position?.let { PlaybackLogic.Saved(System.currentTimeMillis(), startAt) }
         /** Once known. */
         var duration: Double? = episode.duration
         val startMs = (startAt * 1000).toLong()
+        /** Nothing of it is kept, and it isn't played, once the account it was loaded for is gone. */
+        val current get() = since == WidgetData.generation
         var session: Listening? = if (PlaybackLogic.canMove(episode.workflow)) Listening(accountId, episode) else null
     }
 
@@ -131,7 +141,8 @@ class PlaybackService : MediaLibraryService() {
     private val io = Executors.newSingleThreadExecutor()
     /** Bumped by what must stop the next episode from starting: another one loaded, a pause, the sleep timer. */
     private var advance = 0
-    private var advancing = false
+    /** The episode whose next one is being looked up. */
+    private var advancing: Loaded? = null
     private var sleepAt: Long? = null
     private val sleep = Runnable { sleepNow() }
     private var ticking = false
@@ -271,6 +282,8 @@ class PlaybackService : MediaLibraryService() {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYER_ERROR, Player.EVENT_POSITION_DISCONTINUITY)) {
+                // Chosen before the account went and ready only now.
+                if (current?.current == false) { drop(); return }
                 // Stopping saves straight away; while playing, now and then.
                 report(force = events.contains(Player.EVENT_IS_PLAYING_CHANGED) && !exo.isPlaying)
                 if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) Panels.redrawAll(this@PlaybackService)
@@ -308,6 +321,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun move(s: Listening, ended: Boolean) {
+        if (current?.current == false) return
         val due = s.due(ended) ?: return
         PlaybackStore.add(this, due)
         io.execute {
@@ -320,12 +334,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun save(loaded: Loaded, position: Double, duration: Double?, force: Boolean, playing: Boolean) {
+        if (!loaded.current) return
         val now = System.currentTimeMillis()
         val last = PlaybackStore.last(this)
         if (force || last == null || last.id != loaded.episode.id || now - lastShown >= PlaybackLogic.SAVE_EVERY_MS) {
             lastShown = now
             val e = loaded.episode
-            PlaybackStore.setLast(this, PlaybackStore.Last(loaded.accountId, e.id, e.title, e.sourceTitle, picture(e), loaded.queue, position, duration, playing))
+            PlaybackStore.setLast(this, PlaybackStore.Last(loaded.accountId, e.id, e.title, e.sourceTitle, picture(e), e.url?.takeIf { it.startsWith("https:", ignoreCase = true) }, loaded.queue, position, duration, playing))
         }
         if (!PlaybackLogic.shouldSave(loaded.saved, position, now, force)) return
         loaded.saved = PlaybackLogic.Saved(now, position)
@@ -343,8 +358,8 @@ class PlaybackService : MediaLibraryService() {
     /** At the end of an episode, the first one after it in its list that can play and that the person isn't done with. */
     private fun playNext() {
         val done = current ?: return
-        if (advancing || done.queue.isEmpty()) return
-        advancing = true
+        if (advancing === done || done.queue.isEmpty()) return
+        advancing = done
         val wanted = advance
         val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "purss:next")
         wake.setReferenceCounted(false)
@@ -353,8 +368,8 @@ class PlaybackService : MediaLibraryService() {
         io.execute {
             val next = try { signedIn { findNext(done.queue) { advance != wanted } } } catch (e: Exception) { null }
             main.post {
-                advancing = false
-                if (next != null && instance === this && advance == wanted && current === done && exo.playbackState == Player.STATE_ENDED) {
+                if (advancing === done) advancing = null
+                if (next != null && instance === this && advance == wanted && current === done && next.current && exo.playbackState == Player.STATE_ENDED) {
                     exo.setMediaItem(mediaItem(next), next.startMs)
                     exo.prepare()
                     exo.play()
@@ -365,6 +380,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun findNext(queue: List<String>, stopped: () -> Boolean): Loaded? {
+        val since = WidgetData.generation
         val account = Account.current(this) ?: return null
         val episodes = Episodes(this, account)
         val until = SystemClock.elapsedRealtime() + FIND_NEXT_MS
@@ -372,16 +388,16 @@ class PlaybackService : MediaLibraryService() {
             if (stopped() || SystemClock.elapsedRealtime() > until) return null
             val p = try { episodes.load(id) } catch (e: Episodes.Unavailable) { null } ?: continue
             if (p.file == null && !p.episode.playsNext || p.episode.workflow == "finished" || p.episode.workflow == "ignored") continue
-            return loaded(account, p, queue.drop(i + 1))
+            return loaded(account, p, queue.drop(i + 1), since)
         }
         return null
     }
 
     // ---- media items
 
-    private fun loaded(account: Account, p: Episodes.Playable, queue: List<String>): Loaded {
+    private fun loaded(account: Account, p: Episodes.Playable, queue: List<String>, since: Long): Loaded {
         val e = p.episode
-        return Loaded(account.accountId, withPicture(e), p.file != null, p.file?.let { Uri.fromFile(it).toString() } ?: e.url!!, queue, PlaybackLogic.resumePoint(e.position, e.duration))
+        return Loaded(account.accountId, withPicture(e), p.file != null, p.file?.let { Uri.fromFile(it).toString() } ?: e.url!!, queue, PlaybackLogic.resumePoint(e.position, e.duration), since)
     }
 
     /** An episode without a picture of its own has its show's. On the io thread. */
@@ -480,12 +496,13 @@ class PlaybackService : MediaLibraryService() {
 
     private fun chosen(mediaId: String): Loaded {
         val id = PlaybackLogic.itemOf(mediaId) ?: throw Episodes.Unavailable()
+        val since = WidgetData.generation
         val account = account()
         val name = PlaybackLogic.listOf(mediaId)
         // The car may show a list read before the service was last started.
         if (name in PlaybackLogic.LISTS && name !in lists) try { list(name) } catch (e: java.io.IOException) { /* it plays without what comes after */ }
         val p = Episodes(this, account).load(id) ?: throw Episodes.Unavailable()
-        return loaded(account, p, PlaybackLogic.after(id, lists[name] ?: emptyList()))
+        return loaded(account, p, PlaybackLogic.after(id, lists[name] ?: emptyList()), since)
     }
 
     /** "Play … on PURSS": the first episode found and the rest of what was found after it. Nothing named: go on where it was left. */
@@ -497,11 +514,12 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun goOn(): Loaded {
+        val since = WidgetData.generation
         val account = account()
         val last = PlaybackStore.last(this)?.takeIf { it.accountId == account.accountId }
         if (last != null) {
             val p = try { Episodes(this, account).load(last.id) } catch (e: Episodes.Unavailable) { null }
-            if (p != null && p.episode.workflow != "finished") return loaded(account, p, last.queue)
+            if (p != null && p.episode.workflow != "finished") return loaded(account, p, last.queue, since)
             findNext(last.queue) { false }?.let { return it }
         }
         for (name in listOf(PlaybackLogic.CONTINUE, PlaybackLogic.TO_LISTEN, PlaybackLogic.NEW, PlaybackLogic.DOWNLOADS)) {
@@ -509,6 +527,25 @@ class PlaybackService : MediaLibraryService() {
             found.firstOrNull { it.workflow != "finished" && it.workflow != "ignored" }?.let { return chosen(PlaybackLogic.mediaId(name, it.id)) }
         }
         throw Episodes.Unavailable()
+    }
+
+    /** The last episode as it is kept here: its download, or the publisher's file. Its state isn't known (`listenAgain`). */
+    private fun kept(last: PlaybackStore.Last): Loaded? {
+        val since = WidgetData.generation
+        val account = Account.current(this)?.takeIf { it.accountId == last.accountId } ?: return null
+        val file = Episodes(this, account).downloaded(last.id)
+        val url = file?.let { Uri.fromFile(it).toString() } ?: last.url ?: return null
+        val at = PlaybackStore.recent(this, account.accountId, last.id)
+        val episode = PlaybackLogic.Episode(last.id, last.title, last.sourceTitle, null, last.imageUrl, last.url, "unknown", 0, 0, at?.seconds ?: last.position, at?.duration ?: last.duration, null)
+        return Loaded(account.accountId, episode, file != null, url, last.queue, PlaybackLogic.resumePoint(episode.position, episode.duration), since)
+    }
+
+    /** Reads the state of an episode that plays from what was kept here, so that listening to it moves it as ever. */
+    private fun listenAgain(l: Loaded) {
+        io.execute {
+            val fresh = try { signedIn { Account.current(this)?.let { Episodes(this, it).load(l.episode.id) } } } catch (e: Exception) { null } ?: return@execute
+            main.post { if (l.session == null && l.current && PlaybackLogic.canMove(fresh.episode.workflow)) l.session = Listening(l.accountId, fresh.episode) }
+        }
     }
 
     private fun start(controller: MediaSession.ControllerInfo, work: () -> Loaded): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
@@ -526,6 +563,11 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val callback = object : MediaLibrarySession.Callback {
+        /** Media3 lets any app connect, see what plays and control it. The system's own controllers come through the platform session, which only what the system trusts can reach. */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            if (controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION || Callers.mayBrowse(this@PlaybackService, controller)) super.onConnect(session, controller)
+            else MediaSession.ConnectionResult.reject()
+
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
             if (!Callers.mayBrowse(this@PlaybackService, browser)) return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED))
             val extras = Bundle()
@@ -578,9 +620,13 @@ class PlaybackService : MediaLibraryService() {
 
         /** The play button of a headset, a car or the system while nothing is loaded: go on where it was left. */
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            if (isForPlayback) return onIo { signedIn { goOn() }.let { MediaSession.MediaItemsWithStartPosition(listOf(mediaItem(it)), 0, it.startMs) } }
-            // Only what it would be, from what is kept here.
+            // From what is kept here, without waiting for the network: the system gives a started service only seconds to play.
             val last = PlaybackStore.last(this@PlaybackService) ?: return Futures.immediateFailedFuture(UnsupportedOperationException())
+            if (isForPlayback) {
+                val l = kept(last) ?: return Futures.immediateFailedFuture(UnsupportedOperationException())
+                listenAgain(l)
+                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(mediaItem(l)), 0, l.startMs))
+            }
             val shown = MediaItem.Builder().setMediaId(PlaybackLogic.mediaId("episode", last.id)).setMediaMetadata(
                 MediaMetadata.Builder().setTitle(last.title).setArtist(last.sourceTitle).setArtworkUri(Artwork.uri(this@PlaybackService, last.imageUrl)).setIsPlayable(true).setIsBrowsable(false).build(),
             ).build()
@@ -605,4 +651,10 @@ class PlaybackService : MediaLibraryService() {
             else -> super.handleSeek(mediaItemIndex, positionMs, seekCommand)
         }
     }
+}
+
+/** A headset's or car's play button while the app isn't running: the service is started only for something it can play. */
+@OptIn(UnstableApi::class)
+class PlayButton : MediaButtonReceiver() {
+    override fun shouldStartForegroundService(context: Context, intent: Intent): Boolean = PlaybackService.canGoOn(context)
 }

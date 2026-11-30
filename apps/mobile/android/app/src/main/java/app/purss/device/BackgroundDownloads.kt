@@ -50,7 +50,6 @@ object BackgroundDownloads {
     /** Disconnected, or the token was refused: nothing of the account stays with the native side but, with `keepPositions`, the positions never sent. */
     fun forget(ctx: Context, downloadsToo: Boolean, keepPositions: Boolean = true) {
         cancel(ctx)
-        PlaybackService.forget(ctx, keepPositions)
         PageDownloads.forget(ctx)
         WidgetRefresh.cancel(ctx)
         BackgroundDownloadWorker.current?.cancel()
@@ -60,6 +59,8 @@ object BackgroundDownloads {
             if (downloadsToo) DeviceStore.downloadsRoot(ctx).deleteRecursively()
         }
         WidgetData.wipe(ctx)
+        // After the wipe, which is what ends whatever the player still had on its way.
+        PlaybackService.forget(ctx, keepPositions)
         Panels.redrawAll(ctx)
     }
 }
