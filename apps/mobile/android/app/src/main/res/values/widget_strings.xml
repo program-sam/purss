@@ -28,7 +28,6 @@
     <string name="widget_source_gone">You don\'t follow this source any more. Tap to choose another.</string>
     <string name="widget_play">Play %1$s</string>
     <string name="widget_pause">Pause %1$s</string>
-    <string name="widget_open">Open %1$s</string>
     <string name="widget_row">%1$s, %2$s</string>
     <string name="widget_playing">Playing</string>
     <string name="widget_paused">Paused</string>

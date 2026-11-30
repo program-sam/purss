@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import app.purss.playback.PlaybackService
 import java.io.File
 import java.io.IOException
 import java.util.Date
@@ -46,9 +47,10 @@ object BackgroundDownloads {
     /** Held while a finished item moves into the downloads folder and while forget() wipes, so neither sees half of the other. */
     val moving = Any()
 
-    /** Disconnected, or the token was refused: nothing of the account stays with the native side. */
-    fun forget(ctx: Context, downloadsToo: Boolean) {
+    /** Disconnected, or the token was refused: nothing of the account stays with the native side but, with `keepPositions`, the positions never sent. */
+    fun forget(ctx: Context, downloadsToo: Boolean, keepPositions: Boolean = true) {
         cancel(ctx)
+        PlaybackService.forget(ctx, keepPositions)
         PageDownloads.forget(ctx)
         WidgetRefresh.cancel(ctx)
         BackgroundDownloadWorker.current?.cancel()

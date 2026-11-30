@@ -14,12 +14,16 @@ import android.text.format.DateUtils
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import app.purss.playback.PlaybackService
+import app.purss.playback.PlaybackStore
 import androidx.media3.session.SessionToken
 import org.json.JSONObject
 import app.purss.MainActivity
 import app.purss.R
-import us.mediagrid.capacitorjs.plugins.nativeaudio.AudioPlayerService
 
 /**
  * The home-screen panels. Each kind is its own provider, so the launcher offers them separately:
@@ -269,7 +273,7 @@ object Panels {
         stored?.name?.let { v.setTextViewText(R.id.widget_heading, it) }
         v.setOnClickPendingIntent(R.id.widget_header, openList(ctx, key))
 
-        val episode = if (kind == "tolisten") drawEpisode(ctx, v, snapshot) else false
+        val episode = if (kind == "tolisten") drawEpisode(ctx, v) else false
         when {
             stored == null -> { message(ctx.getString(R.string.widget_loading)); return v }
             stored.state == "gone" -> {
@@ -307,13 +311,11 @@ object Panels {
     }
 
     /** The current or last played episode above the To listen list; false when there is none. */
-    private fun drawEpisode(ctx: Context, v: RemoteViews, snapshot: JSONObject): Boolean {
-        val ep = snapshot.optJSONObject("episode") ?: return false
-        val epId = ep.optString("id")
-        if (!Paths.isId(epId)) return false
-        val title = ep.optString("title")
-        val playing = ep.optBoolean("playing") && DeviceStore.pageAlive
-        val position = ep.optLong("positionSeconds")
+    private fun drawEpisode(ctx: Context, v: RemoteViews): Boolean {
+        val ep = PlaybackStore.last(ctx) ?: return false
+        val title = ep.title
+        val playing = ep.playing && PlaybackService.running
+        val position = ep.position.toLong()
         v.setViewVisibility(R.id.widget_line, View.VISIBLE)
         v.setViewVisibility(R.id.widget_episode, View.VISIBLE)
         v.setTextViewText(R.id.widget_episode_title, title)
@@ -322,50 +324,54 @@ object Panels {
             position > 0 -> ctx.getString(R.string.widget_paused_at, clock(position))
             else -> ctx.getString(R.string.widget_paused)
         }
-        v.setTextViewText(R.id.widget_episode_status, listOf(ep.optString("sourceTitle"), status).filter { it.isNotEmpty() }.joinToString(" · "))
-        v.setOnClickPendingIntent(R.id.widget_episode_text, openItem(ctx, epId))
+        v.setTextViewText(R.id.widget_episode_status, listOf(ep.sourceTitle, status).filter { it.isNotEmpty() }.joinToString(" · "))
+        v.setOnClickPendingIntent(R.id.widget_episode_text, openItem(ctx, ep.id))
         v.setImageViewResource(R.id.widget_play, if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
-        // Play/pause goes to the app's running player; when the app isn't running (or has nothing loaded) it opens the episode.
-        val live = DeviceStore.pageAlive && ep.optBoolean("loaded")
-        v.setOnClickPendingIntent(R.id.widget_play, if (live) toggle(ctx) else openItem(ctx, epId))
-        v.setContentDescription(R.id.widget_play, ctx.getString(if (!live) R.string.widget_open else if (playing) R.string.widget_pause else R.string.widget_play, title))
+        v.setOnClickPendingIntent(R.id.widget_play, toggle(ctx))
+        v.setContentDescription(R.id.widget_play, ctx.getString(if (playing) R.string.widget_pause else R.string.widget_play, title))
         return true
     }
 }
 
-/** The To listen panel's play/pause: a command to the app's Media3 session (the audio plugin's service), as the system's media controls send. */
+/** The To listen panel's play/pause: a command to the app's player, which starts and goes on where it was left when it isn't running. */
 class WidgetPlayback : BroadcastReceiver() {
     companion object {
         const val TOGGLE = "app.purss.widget.TOGGLE"
+        /** Less than a receiver may take. */
+        private const val WAIT_MS = 8_000L
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != TOGGLE) return
-        if (!DeviceStore.pageAlive) {
-            // The app stopped since the panel was drawn: draw it again, with the episode opening the app.
-            Panels.redrawAll(context)
-            return
-        }
         // A receiver's own context may not bind to services; the application's may.
         val app = context.applicationContext
         val pending = goAsync()
         val future = try {
-            MediaController.Builder(app, SessionToken(app, ComponentName(app, AudioPlayerService::class.java))).buildAsync()
+            MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
         } catch (e: Exception) {
             pending.finish()
             Panels.redrawAll(app)
             return
         }
+        val main = Handler(Looper.getMainLooper())
         future.addListener({
-            try {
-                val controller = future.get()
-                if (controller.isPlaying) controller.pause() else controller.play()
-                controller.release()
-            } catch (e: Exception) {
+            var over = false
+            fun finish() {
+                if (over) return
+                over = true
+                MediaController.releaseFuture(future)
                 Panels.redrawAll(app)
-            } finally {
                 pending.finish()
             }
+            try {
+                val controller = future.get()
+                if (controller.isPlaying) { controller.pause(); finish() } else {
+                    // Held until it plays: a service nothing is bound to and that doesn't play yet would be stopped.
+                    controller.addListener(object : Player.Listener { override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) finish() } })
+                    controller.play()
+                    main.postDelayed({ finish() }, WAIT_MS)
+                }
+            } catch (e: Exception) { finish() }
         }, ContextCompat.getMainExecutor(app))
     }
 }

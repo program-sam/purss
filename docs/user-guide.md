@@ -327,6 +327,12 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
   instead (swipe, the arrows, or the arrow keys once you've clicked it), and *Show the post here*
   loads Instagram's embed under it, for a reel's video. *Open on Instagram* opens the post on Instagram.
 - **Pictures:** an episode shows its own picture, or the show's when it has none (in lists, on cards and in the player, and on the system's media controls in a browser; the mobile app's lock screen shows only a picture the publisher's own site serves).
+- **In the car (Android Auto):** PURSS is in Android Auto's app list with *Continue listening*, *To listen*, *New episodes*
+  and *Downloads* (podcasts and other audio). Downloads play without a connection. At the end of an episode the next of its list
+  plays. Say "Play … on PURSS" for an episode or a podcast, or just "Play PURSS" to go on where you were. Positions and states
+  are kept as in the app, also when only the car opened it. An app that didn't come from Google Play needs *Unknown sources*
+  on in Android Auto's developer settings. There is no Apple CarPlay list; a car's own buttons work over Bluetooth on both.
+- **Swiping the Android app away** while an episode plays lets it play on; pause it from the notification, the car or a headset.
 - **Picking up where you stopped:** the position is kept on the server, so another device offers
   *Listen from 12:34*. A position reached without a connection is kept on the device and sent once
   it is back; whichever position was reached last wins. Within 15 seconds of the end, it starts from the beginning next time.

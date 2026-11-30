@@ -30,7 +30,6 @@ enum NativeTranslations {
         static let sourceGone = "You don't follow this source any more. Tap to choose another."
         static func play(title: any CustomStringConvertible) -> String { "Play \(title)" }
         static func pause(title: any CustomStringConvertible) -> String { "Pause \(title)" }
-        static func `open`(title: any CustomStringConvertible) -> String { "Open \(title)" }
         static func row(title: any CustomStringConvertible, meta: any CustomStringConvertible) -> String { "\(title), \(meta)" }
         static let playing = "Playing"
         static let paused = "Paused"

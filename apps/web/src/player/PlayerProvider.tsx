@@ -44,6 +44,12 @@ export function PlayerProvider({ children, backend }: { children: ReactNode; bac
       const art = qc.getQueryData<Bootstrap>(keys.bootstrap)?.sources.find((s) => s.id === item.sourceId)?.iconUrl ?? null;
       return { id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: itemPicture(item, art), media: item.media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision };
     },
+    // Positions the Android app's player keeps by itself: what an open item shows follows them, and one not sent yet is kept here as well.
+    positionKept: (accountId, itemId, p) => {
+      lateStore<PendingPosition>("playback", accountId).put(itemId, p);
+      qc.setQueryData<ItemDetail>(keys.item(itemId), (old) => (old ? { ...old, playback: { positionSeconds: p.positionSeconds, durationSeconds: p.durationSeconds, updatedAt: p.recordedAt } } : old));
+    },
+    positionSent: (accountId, itemId, p) => lateStore<PendingPosition>("playback", accountId).remove(itemId, p),
     worthRetrying,
     ...(platform.downloads ? { deviceCopy: platform.downloads.playable.bind(platform.downloads) } : {}),
     rateStore: {

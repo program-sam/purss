@@ -38,6 +38,17 @@ export const native = {
     audio: {
       playerServiceDescription: "Plays audio from your PURSS in the background.",
     },
+    // What a car shows (Android Auto) and the player's buttons.
+    car: {
+      continueListening: "Continue listening",
+      toListen: "To listen",
+      newEpisodes: "New episodes",
+      downloads: "Downloads",
+      skipBack: "Back 15 seconds",
+      skipForward: "Forward 30 seconds",
+      notConnected: "Open PURSS on your phone to connect it.",
+      unreachable: "Your PURSS couldn't be reached. Try again later.",
+    },
     push: {
       channelName: "PURSS notifications",
       channelDescription: "New items and other news from your PURSS, as you chose in its notification settings.",
@@ -109,7 +120,6 @@ export const native = {
     sourceGone: "You don't follow this source any more. Tap to choose another.",
     play: "Play {title}",
     pause: "Pause {title}",
-    open: "Open {title}",
     row: "{title}, {meta}",
     playing: "Playing",
     paused: "Paused",

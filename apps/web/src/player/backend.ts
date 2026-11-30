@@ -1,3 +1,5 @@
+import type { WorkflowState } from "@purss/domain";
+
 /**
  * The platform boundary of the in-app player. Everything that actually plays a URL and
  * reports where it is lives behind this interface; the controller (player.ts), the Media Session
@@ -17,7 +19,24 @@ export type PlaybackSource = {
   artist?: string;
   /** An https image for those controls. */
   artwork?: string | null;
+  /** What a backend that keeps the place by itself needs to do so. */
+  item?: BackendItem;
 };
+
+/** An item as a backend that keeps the place plays it, and what plays after it. */
+export type BackendItem = {
+  itemId: string;
+  /** The picture as the app shows it: an https address, or the show's icon. */
+  imageUrl: string | null;
+  /** The item had a position, so starting there is not a new one. */
+  known: boolean;
+  workflow: WorkflowState;
+  workflowRevision: number;
+  queue: readonly string[];
+};
+
+/** What a backend that keeps the place plays, whoever started it (the page, a car, a headset). */
+export type BackendNow = { itemId: string; title: string; sourceTitle: string; imageUrl: string | null; from: "publisher" | "device"; rate: number; sleepAt: number | null };
 
 export type BackendState = {
   /** Seconds from the start. */
@@ -50,4 +69,20 @@ export interface PlayerBackend {
   subscribe(listener: () => void): () => void;
   /** Stop and forget the source. */
   unload(): void;
+  /**
+   * Only for a backend that keeps the place by itself: positions, the moves to In progress and Finished, and what plays next go on
+   * without the page, for audio. The controller then leaves them to it.
+   */
+  readonly keeper?: BackendKeeper;
 }
+
+export type BackendKeeper = {
+  /** Null when nothing is loaded in it, or it isn't the part that plays now. */
+  now(): BackendNow | null;
+  /** The sleep timer, which runs out without the page too. */
+  setSleep(at: number | null): void;
+  /** The person chose an item's state by hand. */
+  workflowChosen(itemId: string): void;
+  /** Positions it records, and whether the server has them. Returns an unsubscribe. */
+  onPosition(listener: (p: { accountId: string; itemId: string; positionSeconds: number; durationSeconds: number | null; recordedAt: string }, sent: boolean) => void): () => void;
+};

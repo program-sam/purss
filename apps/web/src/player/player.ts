@@ -53,6 +53,9 @@ export type PlayerDeps = {
   deviceCopy?: (itemId: string) => Promise<string | null>;
   /** An item of the queue as it is now, for playing it next; null when it has nothing to play. */
   nextItem?: (itemId: string) => Promise<PlayableItem | null>;
+  /** A backend that keeps the place recorded a position, and later: the server has it. Of any account of this device. */
+  positionKept?: (accountId: string, itemId: string, p: PendingPosition) => void;
+  positionSent?: (accountId: string, itemId: string, p: PendingPosition) => void;
   /** Speed is a choice for this device. */
   rateStore?: { get(): number | null; set(rate: number): void };
   /** Moves an item's workflow for the player: shown at once, kept on this device and sent like any state change, without a message. `applied` is false when the person or another device changed the workflow first. */
@@ -99,6 +102,35 @@ export class Player {
     this.#rate = stored !== null && (RATES as readonly number[]).includes(stored) ? stored : 1;
     this.#snapshot = { now: null, state: IDLE_STATE, rate: this.#rate, error: null, sleepAt: null };
     deps.backend.subscribe(() => this.#onBackend());
+    const keeper = deps.backend.keeper;
+    keeper?.onPosition((p, sent) => {
+      const position: PendingPosition = { positionSeconds: p.positionSeconds, durationSeconds: p.durationSeconds, recordedAt: p.recordedAt };
+      if (sent) deps.positionSent?.(p.accountId, p.itemId, position);
+      else deps.positionKept?.(p.accountId, p.itemId, position);
+    });
+    if (keeper) onManualWorkflowChange((itemId) => keeper.workflowChosen(itemId));
+  }
+
+  /** Whether the backend keeps the place of what plays now by itself. */
+  #kept(): boolean { return !!this.#current && this.backend.keeper?.now()?.itemId === this.#current.itemId; }
+
+  /** What the backend plays was not started here (a car, a headset, the next of a list, or before the page was): it is what plays now. */
+  #follow(): void {
+    const keeper = this.backend.keeper;
+    if (!keeper) return;
+    const now = keeper.now();
+    if (!now) {
+      if (this.#current?.kind === "audio") { this.#current = null; this.#error = null; }
+      return;
+    }
+    if (this.#current?.itemId === now.itemId) return;
+    this.#stopWorkflowSession();
+    this.#advance++;
+    this.#queue = [];
+    this.#error = null;
+    this.#current = { itemId: now.itemId, title: now.title, sourceTitle: now.sourceTitle, imageUrl: now.imageUrl, kind: "audio", from: now.from };
+    if (now.rate !== this.#rate && (RATES as readonly number[]).includes(now.rate)) { this.#rate = now.rate; this.#deps.rateStore?.set(now.rate); }
+    if (now.sleepAt !== this.#sleepAt) this.#setSleep(now.sleepAt);
   }
 
   getSnapshot = (): PlayerSnapshot => this.#snapshot;
@@ -116,6 +148,7 @@ export class Player {
   #onBackend(): void {
     // Timers may run late in the background, so every report from the backend also checks the sleep timer.
     this.#checkSleep();
+    this.#follow();
     const s = this.backend.state();
     this.#workflowSession?.tally.report(s, this.#playbackNow(), this.#rate);
     if (this.#current && s.failed && !this.#error) {
@@ -132,7 +165,7 @@ export class Player {
     this.#emit();
     const ended = s.ended && !this.#wasEnded;
     this.#wasEnded = s.ended;
-    if (ended) void this.#playNext();
+    if (ended && !this.#kept()) void this.#playNext();
   }
 
   /**
@@ -212,6 +245,7 @@ export class Player {
 
   #startWorkflowSession(item: PlayableItem): void {
     this.#stopWorkflowSession();
+    if (item.media.kind === "audio" && this.backend.keeper) return;
     if (!this.#deps.setPlaybackWorkflow || !canPlaybackMove(item.workflow)) return;
     const session: WorkflowSession = {
       itemId: item.id, sessionId: newPlaybackSessionId(), workflow: item.workflow,
@@ -299,7 +333,10 @@ export class Player {
     // The apps' own players fetch the picture themselves, with no session: only a publisher's https picture can reach them (the show's art
     // as this app serves it is for the page and its media controls, see `playerArtwork`).
     const artwork = item.imageUrl && /^https:\/\//.test(item.imageUrl) ? item.imageUrl : null;
-    this.backend.load({ url, kind: item.media.kind, type: item.media.type, title: item.title, artist: item.sourceTitle, artwork }, { startAt, rate: this.#rate, autoplay: opts.autoplay !== false });
+    this.backend.load({
+      url, kind: item.media.kind, type: item.media.type, title: item.title, artist: item.sourceTitle, artwork,
+      item: { itemId: item.id, imageUrl: item.imageUrl, known: !!playback, workflow: item.workflow, workflowRevision: item.workflowRevision, queue: this.#queue },
+    }, { startAt, rate: this.#rate, autoplay: opts.autoplay !== false });
     this.#emit();
   }
 
@@ -323,11 +360,15 @@ export class Player {
    * It carries over to the next episode and ends when the player closes.
    */
   setSleepTimer(minutes: number | null): void {
-    if (this.#sleepTimer) clearTimeout(this.#sleepTimer);
-    this.#sleepTimer = null;
-    this.#sleepAt = minutes === null ? null : this.#now() + minutes * 60_000;
-    if (minutes !== null) this.#sleepTimer = setTimeout(() => this.#checkSleep(), minutes * 60_000);
+    this.#setSleep(minutes === null ? null : this.#now() + minutes * 60_000);
+    this.backend.keeper?.setSleep(this.#sleepAt);
     this.#emit();
+  }
+
+  #setSleep(at: number | null): void {
+    if (this.#sleepTimer) clearTimeout(this.#sleepTimer);
+    this.#sleepTimer = at === null ? null : setTimeout(() => this.#checkSleep(), Math.max(0, at - this.#now()));
+    this.#sleepAt = at;
   }
 
   #checkSleep(): void {
@@ -360,7 +401,7 @@ export class Player {
 
   async #save(force: boolean, keepalive: boolean): Promise<void> {
     const cur = this.#current;
-    if (!cur) return;
+    if (!cur || this.#kept()) return;
     const s = this.backend.state();
     const position = s.ended && s.duration !== null ? s.duration : s.position;
     const now = this.#now();

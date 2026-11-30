@@ -21,9 +21,6 @@ object DeviceStore {
     /** The app's screen is showing: the open app downloads by itself, so the background job keeps out of its way. */
     @Volatile var appVisible = false
 
-    /** The page in this process has written the widget's snapshot, so its player can take play/pause. */
-    @Volatile var pageAlive = false
-
     private fun prefs(ctx: Context): SharedPreferences = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** The downloads folder the page reads through @capacitor/filesystem (`downloads/` in Directory.LibraryNoCloud). */
