@@ -27,7 +27,7 @@ class Episodes(private val ctx: Context, private val account: Account) {
         val episode = fresh ?: file?.let { saved(itemId) } ?: throw Unavailable()
         if (file == null && episode.url == null) return null
         // A position recorded here after the one in the details is the newer one.
-        val mine = PlaybackStore.recent(ctx, account.accountId, itemId)
+        val mine = PlaybackStore.newest(ctx, account.accountId, itemId)
         val newer = mine != null && (episode.positionAt == null || mine.recordedAt > episode.positionAt)
         return Playable(if (newer) episode.copy(position = mine!!.seconds, duration = mine.duration ?: episode.duration, positionAt = mine.recordedAt) else episode, file)
     }
@@ -60,7 +60,7 @@ class Episodes(private val ctx: Context, private val account: Account) {
     fun downloaded(itemId: String): File? =
         File(root(), itemId).listFiles()?.firstOrNull { it.isFile && Regex("^media(\\.[a-z0-9]{2,4})?$").matches(it.name) }
 
-    private fun saved(itemId: String): Episode? = try { PlaybackLogic.parseDetail(File(root(), "$itemId/item.json").readText()) } catch (e: IOException) { null }
+    fun saved(itemId: String): Episode? = try { PlaybackLogic.parseDetail(File(root(), "$itemId/item.json").readText()) } catch (e: IOException) { null }
 
     private fun downloads(): List<Episode> = (root().listFiles() ?: emptyArray())
         .filter { it.isDirectory && downloaded(it.name) != null }

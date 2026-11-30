@@ -691,4 +691,9 @@ test("a pause while the next item is being prepared stops it from starting", asy
   release();
   for (let i = 0; i < 8; i++) await tick();
   assert.equal(player.getSnapshot().now?.itemId, "itm_1");
+  // Played to its end again, the same next one starts.
+  backend.set({ ...backend.state(), ended: false, playing: true, position: 590 });
+  backend.set({ ...backend.state(), ended: true, playing: false, position: 600 });
+  for (let i = 0; i < 8; i++) await tick();
+  assert.equal(player.getSnapshot().now?.itemId, "itm_2");
 });

@@ -184,7 +184,7 @@ export class Player {
     const moved = () => advance !== this.#advance || !this.backend.state().ended;
     // The finished item's last change of state is sent first: opening another item ends its session.
     await this.#workflowRun;
-    const queue = this.#queue;
+    const queue = [...this.#queue];
     while (!moved() && queue.length) {
       const id = queue.shift()!;
       const item = await this.#deps.nextItem?.(id).catch(() => null);
@@ -320,7 +320,6 @@ export class Player {
     const stopped = () => !!opts.next && advance !== this.#advance;
     if (stopped()) return;
     const token = ++this.#opening;
-    this.#queue = [...(opts.queue ?? [])];
     const local = (await this.#deps.deviceCopy?.(item.id).catch(() => null)) ?? null;
     if (token !== this.#opening || stopped()) return;
     const from: NowPlaying["from"] = local ? "device" : "publisher";
@@ -332,6 +331,7 @@ export class Player {
       this.#emit();
       return;
     }
+    this.#queue = [...(opts.queue ?? [])];
     this.#current = { itemId: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: item.imageUrl, kind: item.media.kind, from };
     this.#startWorkflowSession(item);
     const playback = this.positionFor(item.id, item.playback);

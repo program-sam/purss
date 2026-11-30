@@ -14,6 +14,8 @@ class PlaybackLogicTest {
         assertEquals(0.0, PlaybackLogic.resumePoint(4.0, 600.0), 0.0)
         assertEquals(0.0, PlaybackLogic.resumePoint(590.0, 600.0), 0.0)
         assertEquals(98.0, PlaybackLogic.resumePoint(100.0, null), 0.0)
+        assertTrue(PlaybackLogic.ended(590.0, 600.0))
+        assertFalse(PlaybackLogic.ended(580.0, 600.0) || PlaybackLogic.ended(590.0, null) || PlaybackLogic.ended(null, 600.0))
         assertEquals(480.0, PlaybackLogic.finishPoint(600.0)!!, 0.0)
         assertEquals(3420.0, PlaybackLogic.finishPoint(3600.0)!!, 1e-9)
         assertEquals(60.0, PlaybackLogic.finishPoint(120.0)!!, 0.0)

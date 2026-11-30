@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import androidx.core.app.NotificationManagerCompat
 import androidx.media3.session.MediaSession
 import java.security.MessageDigest
 
@@ -30,6 +31,18 @@ object Callers {
         return packages.any { name ->
             pm.checkSignatures("android", name) == PackageManager.SIGNATURE_MATCH || CAR_APPS[name]?.let { known -> digests(pm, name).any { it in known } } == true
         }
+    }
+
+    /**
+     * Who may connect to the player: who may read the lists, and what the person or the system lets see and control any app's media
+     * (a watch's app, Bluetooth). Before Android 9 the system's own controllers come without a uid; an app that binds always has one.
+     */
+    fun mayConnect(ctx: Context, controller: MediaSession.ControllerInfo): Boolean {
+        if (controller.uid < 0 || mayBrowse(ctx, controller)) return true
+        val listeners = NotificationManagerCompat.getEnabledListenerPackages(ctx)
+        return ctx.packageManager.getPackagesForUid(controller.uid)?.any {
+            it in listeners || ctx.packageManager.checkPermission("android.permission.MEDIA_CONTENT_CONTROL", it) == PackageManager.PERMISSION_GRANTED
+        } == true
     }
 
     private fun digests(pm: PackageManager, name: String): List<String> = try {
