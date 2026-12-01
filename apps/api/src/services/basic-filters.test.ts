@@ -301,6 +301,23 @@ test("a post left out of what Jev was asked, because of a Basic filter that is t
   assert.ok(app.db.get("SELECT 1 FROM notifications WHERE kind = 'arrivals'"));
 });
 
+test("a post left out of a Smart re-check, because of a Basic filter that is then turned off, is still given back by it", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Sponsored"), fresh("feed/1", "Tabloid"));
+  runJudging(app, () => 0);
+  saveFilter(app, p, { sourceId: source }, { keep: "everything", drop: null, whenUnsure: "keep", enabled: true });
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  const { requests } = judgeInput(app, app.db.get<{ account_id: string; payload: string }>("SELECT account_id, payload FROM jobs WHERE id = ?", job.id)!);
+  assert.deepEqual(requests.map((r) => r.state.title), ["Tabloid"]);
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")], enabled: false });
+  completeLeasedJob(app, job.id, job.leaseId, { route: "server", model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: requests.map((r) => ({ itemId: r.itemId, inputTokens: 1, answers: Object.fromEntries(Object.keys(r.questions).map((k) => [k, 1])) })) });
+  assert.deepEqual(runJudging(app, () => 1).asked, ["Sponsored"]);
+  assert.deepEqual(states(app), { Sponsored: "undecided", Tabloid: "undecided" });
+});
+
 test("a post a changed Basic filter drops while Jev can't be asked is not announced", async (t) => {
   const { app, p, source } = setup(t);
   await withKey(app);

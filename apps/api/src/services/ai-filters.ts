@@ -184,7 +184,7 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
       continue;
     }
     // Left out of what Jev was asked, because of a Basic filter that has since been changed or turned off.
-    if (!result.verdicts.some((v) => v.itemId === itemId) && item.workflow === "undecided") {
+    if (!result.verdicts.some((v) => v.itemId === itemId) && (item.workflow === "undecided" || applying.some((f) => droppedBefore(app, f, itemId)))) {
       unasked.push(itemId);
       continue;
     }
