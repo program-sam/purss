@@ -28,23 +28,32 @@ function page(res: ServerResponse, status: number, title: string, body: string):
 
 /**
  * The fields of a bounded HTML form: urlencoded (a browser's form, a mail program's one-click POST) or multipart. Any other kind of body (JSON,
- * plain text, a JSON string) has no fields, so a request that isn't a form can't ask for anything.
+ * plain text, a JSON string) has no fields, so a request that isn't a form can't ask for anything. A multipart body is read only when its
+ * framing is exact: it opens with the delimiter line, every part is a header block holding just a form-data Content-Disposition with a name and
+ * then its value, and it ends with the closing delimiter as a line of its own (one line break may follow, nothing else). Anything else, a part
+ * that is not a field, text after the closing line, a closing line in the middle, rejects the whole form: it has no fields at all.
  */
 function formFields(contentType: string, body: unknown): URLSearchParams {
   const kind = contentType.split(";")[0]!.trim().toLowerCase();
   if (typeof body !== "string") return new URLSearchParams();
   if (kind === "application/x-www-form-urlencoded") return new URLSearchParams(body);
-  const out = new URLSearchParams();
+  const none = new URLSearchParams();
   const boundary = kind === "multipart/form-data" ? /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType) : null;
-  if (!boundary) return out;
-  const line = `--${boundary[1] ?? boundary[2]}`;
+  if (!boundary) return none;
+  const delimiter = `\r\n--${boundary[1] ?? boundary[2]}`;
   const text = `\r\n${body}`;
-  const end = text.indexOf(`\r\n${line}--`);
-  if (end < 0) return out; // cut short: not a form
-  for (const part of text.slice(0, end).split(`\r\n${line}\r\n`).slice(1)) {
+  const closing = text.endsWith(`${delimiter}--`) ? 0 : text.endsWith(`${delimiter}--\r\n`) ? 2 : -1;
+  if (closing < 0) return none; // cut short, or something after the closing line
+  const inner = text.slice(0, text.length - delimiter.length - 2 - closing);
+  if (inner.includes(`${delimiter}--`)) return none; // a closing line in the middle
+  if (inner === "") return new URLSearchParams();
+  if (!inner.startsWith(`${delimiter}\r\n`)) return none; // text before the first delimiter
+  const out = new URLSearchParams();
+  for (const part of inner.slice(delimiter.length + 2).split(`${delimiter}\r\n`)) {
     const at = part.indexOf("\r\n\r\n");
-    const name = at < 0 ? null : /^Content-Disposition:\s*form-data;\s*name="([^"]*)"\s*$/im.exec(part.slice(0, at));
-    if (name) out.append(name[1]!, part.slice(at + 4));
+    const name = at < 0 ? null : /^Content-Disposition:\s*form-data;\s*name="([^"]*)"\s*$/i.exec(part.slice(0, at));
+    if (!name) return none;
+    out.append(name[1]!, part.slice(at + 4));
   }
   return out;
 }
