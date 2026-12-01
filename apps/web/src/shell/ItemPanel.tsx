@@ -17,7 +17,7 @@ import { ACTIVE_STATES, KIND_LABELS, workflowLabel } from "../lib/constants.ts";
 import { statusButton } from "../lib/status-label.ts";
 import { prepareArticleHtml, showStoredPictures } from "../lib/article-html.ts";
 import { dateTime, dayTime, shortDate } from "../lib/format.ts";
-import { displayAuthors, isTimeBased, itemDate, itemExcerpt, lengthText, originalLink, publishedApart, safeHref, shownPicture } from "../lib/items.ts";
+import { displayAuthors, isTimeBased, itemDate, itemExcerpt, lengthText, offeredLink, originalLink, publishedApart, safeHref, shownPicture } from "../lib/items.ts";
 import { splitLinks } from "../lib/links.ts";
 import { useNav } from "../nav.ts";
 import { usePending, usePendingMark } from "../outbox/hooks.ts";
@@ -105,10 +105,10 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   const embed = item.media ? null : embedFor(item.url);
   const postPicture = shownPicture(item.imageUrl);
   const gallery = detail?.gallery ?? [];
-  // The item's page; when its link is only the audio or video file, the show's website, or nothing (that file is Listen or Watch).
-  const original = originalLink(item, source, detail?.enclosures);
-  const href = original?.href ?? null;
-  const play = original?.of === "item" ? videoLink(item) : null;
+  // The item's page; for a podcast's episode, or when the link is only the audio or video file, the show's website or nothing.
+  const offered = offeredLink(item, source, detail?.enclosures);
+  const href = offered?.href ?? null;
+  const play = offered?.of === "item" ? videoLink(item) : null;
   const pending = usePending(item.id);
   const seen = useSeenNotice(item.id);
   const markPending = usePendingMark(item.id);
@@ -169,8 +169,6 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   useReadingProgress(bodyRef, { itemId, ready: !!html && !media, contentKey: html, saved: item.progress, save: (id, progress) => void actions.saveProgress(id, progress) });
   const collections = detail?.collections ?? [];
   const tz = ws.prefs.timezone;
-  const audio = detail?.enclosures.find((e) => e.type?.startsWith("audio/"));
-  const audioHref = safeHref(audio?.url);
   const lenTxt = lengthText(item);
   const published = publishedApart(item);
   const kept = item.basketIds.length > 0;
@@ -289,8 +287,7 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
           <button type="button" className={`mbtn${kept ? " kept-on" : ""}`} aria-haspopup="menu" onClick={(e) => menus.openKeep(item, e.currentTarget)}>
             <Icon name="bookmark" />{kept ? <><span className="kin">{t.keptInLabel}</span><span className="k" dir="auto">{keptName}</span></> : app.words.keep}<Icon name="chev" size="sm" />
           </button>
-          {href ? <a className={`mbtn${item.media || detail?.captures.some((c) => c.level === "fulltext" || c.level === "browser") || html && html.length > 1500 ? "" : " go"}`} href={href} target="_blank" rel="noopener noreferrer" data-inapp="">{embed ? t.openOn(embed.platform) : original?.of === "show" ? app.words.openTheShowSWebsite : video && play ? play.label : app.words.openOriginal}{originalHere ? null : <NewTab />}<Icon name="ext" size="sm" /></a> : null}
-          {audioHref ? <a className="mbtn" href={audioHref} target="_blank" rel="noopener noreferrer">{t.openAudio}<NewTab /><Icon name="ext" size="sm" /></a> : null}
+          {href ? <a className={`mbtn${item.media || detail?.captures.some((c) => c.level === "fulltext" || c.level === "browser") || html && html.length > 1500 ? "" : " go"}`} href={href} target="_blank" rel="noopener noreferrer" data-inapp="">{embed ? t.openOn(embed.platform) : offered?.of === "show" ? app.words.openTheShowSWebsite : video && play ? play.label : app.words.openOriginal}{originalHere ? null : <NewTab />}<Icon name="ext" size="sm" /></a> : null}
         </div>
         {kept ? <ItemReminder itemId={item.id} /> : null}
         {markPending ? <p className="fine p-pend" role="status"><Icon name="clock" size="sm" />{t.notSent}</p> : null}
@@ -324,7 +321,7 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
             <ul className="caps" aria-label="What was kept">
               {detail.captures.map((c) => (
                 <li key={c.id} className="cap"><Icon name={c.level === "failed" ? "alert" : c.level === "pending" ? "clock" : "check"} size="sm" /><span>{c.label}{c.level === "browser" ? t.capturedOn(shortDate(c.createdAt, Date.now(), tz)) : ""}{c.note ? `. ${c.note}` : ""}<small> · <time dateTime={c.createdAt}>{dateTime(c.createdAt, tz)}</time></small>
-                  {(c.level === "failed" || c.level === "partial") && href ? <>{" "}<button type="button" className="link" onClick={() => void retryCapture()}>{app.words.tryAgain}</button></> : null}</span></li>
+                  {(c.level === "failed" || c.level === "partial") && originalLink(item, source, detail.enclosures) ? <>{" "}<button type="button" className="link" onClick={() => void retryCapture()}>{app.words.tryAgain}</button></> : null}</span></li>
               ))}
             </ul>
           ) : null}

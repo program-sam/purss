@@ -7,7 +7,7 @@ import type { MenuEntry } from "@purss/ui";
 import { useCachedItem } from "../api/use-item.ts";
 import { workflowLabel } from "../lib/constants.ts";
 import { copyLinkEntries } from "../lib/copy-link.ts";
-import { originalLink } from "../lib/items.ts";
+import { offeredLink } from "../lib/items.ts";
 import { platform } from "../platform/index.ts";
 import { useItemActions } from "./actions.ts";
 import { useOverlays } from "./overlays.tsx";
@@ -59,10 +59,10 @@ export function useItemMenus() {
     copy: (text, message) => void copy(text, message),
   }), [copy]);
 
-  /** "Open original": the item's own page, or its show's website when its link is only the audio or video file; nothing when there is neither. */
+  /** "Open original" or "Open the show's website", by the same rule as the panel's button; nothing when there is neither. */
   const originalEntries = useCallback((item: ItemDTO): MenuEntry[] => {
-    const original = originalLink(item, item.sourceId ? sourceById.get(item.sourceId) : null);
-    return original ? [{ label: original.of === "show" ? app.words.openTheShowSWebsite : app.words.openOriginal, icon: "ext", onSelect: () => platform.openExternal(original.href) }] : [];
+    const offered = offeredLink(item, item.sourceId ? sourceById.get(item.sourceId) : null);
+    return offered ? [{ label: offered.of === "show" ? app.words.openTheShowSWebsite : app.words.openOriginal, icon: "ext", onSelect: () => platform.openExternal(offered.href) }] : [];
   }, [sourceById]);
 
   const common = useCallback((item: ItemDTO, anchor: HTMLElement, basketId: string | null): MenuEntry[] => {

@@ -6,8 +6,8 @@
 // the server or, in a browser, to this device, and playing moves an episode to In progress and Finished by itself, quietly,
 // and only for real playing: jumping to the end is not finishing. Media folders left by an earlier version are removed at start.
 // An episode with no picture of its own plays with the show's art in the player (not initials).
-// Listen leads the episode's panel; "Open original" is the episode's page and never the audio file itself: an episode whose
-// link is only its file offers the show's website or nothing, in the panel and in the row's menu, and its byline has no e-mail address.
+// Listen leads the episode's panel; a podcast's episode has no "Open original" and no link to its audio file, with or without a page
+// of its own: it offers the show's website or nothing, in the panel and in the row's menu, and its byline has no e-mail address.
 // A private source's episode whose link is its file (an address with no file name, carrying a token) is judged the same way.
 // Run: node tests/acceptance/media.ts (after npm run build)
 import assert from "node:assert/strict";
@@ -51,7 +51,6 @@ const step = (s: string) => console.log(`✓ ${s}`);
 // The words people read come from the catalogues, so rewording one cannot break this journey. What stays written out here is
 // what the app keeps in code: the labels only screen readers announce (the player's buttons and slider, a row's "Actions for").
 const mediaCopy = app.player.media;
-const panelCopy = app.shell.itemPanel;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A name that starts with the catalogue's words. */
 const startsWith = (s: string) => new RegExp(`^${escapeRe(s)}`);
@@ -202,27 +201,32 @@ async function main(): Promise<void> {
     assert.deepEqual(media, { url: FORECAST, kind: "audio", type: "audio/wav", length: WAV.length }, "the item reports the publisher's file and nothing about a server copy");
     step("the reader offers to play the publisher's file and nothing to save or download it");
 
-    // Listen leads the panel, ahead of the State and Keep row, and is the only primary button; an episode with a page of its own keeps "Open original" for it.
+    // Listen leads the panel, ahead of the State and Keep row, and is the only primary button; an episode with a page of its own offers the show's website, as any other.
     const panelBox = async (selector: string) => (await page.locator(`aside.panel ${selector}`).first().boundingBox())!;
     assert.ok((await panelBox(".media-box")).y < (await panelBox(".p-acts")).y, "Listen comes before the State and Keep row");
     assert.equal(await page.locator("aside.panel .p-acts .mbtn.go").count(), 0, "no other button is made the primary one beside Listen");
-    assert.match((await page.getByRole("link", { name: startsWith(app.words.openOriginal) }).getAttribute("href"))!, /^https:\/\/example\.org\/post\/\d+$/, "an episode with a page opens that page as its original");
-    assert.equal(await page.getByRole("link", { name: startsWith(app.words.openTheShowSWebsite) }).count(), 0, "the show's website is only for an episode with no page");
-    step("Listen leads the panel and an episode with a page keeps Open original for it");
+    assert.equal(await page.locator("aside.panel .p-acts a").count(), 1, "the show's website is the only link beside State and Keep");
+    assert.equal(await page.getByRole("link", { name: startsWith(app.words.openTheShowSWebsite) }).getAttribute("href"), SHOW_SITE, "an episode with a page opens the show's website");
+    await page.goto(`${origin}/app/s/${sourceId}`);
+    await page.locator("main .irow", { hasText: "Night shipping forecast" }).first().getByRole("button", { name: /^Actions for/ }).click();
+    await page.getByRole("menuitem", { name: app.words.openTheShowSWebsite }).waitFor();
+    assert.equal(await page.getByRole("menuitem", { name: app.words.openOriginal }).count(), 0, "the row's menu has no original either");
+    assert.equal(await page.getByRole("menuitem", { name: app.lib.copyLink.original }).count(), 1, "the episode's page can still be copied to share");
+    await page.keyboard.press("Escape");
+    step("Listen leads the panel, and an episode with a page offers the show's website and its page only to copy");
 
-    // An episode whose link is its audio file: no original, one link to the file, the show's website instead, a clean byline.
+    // An episode whose link is its audio file: no original, no link to the file, the show's website instead, a clean byline.
     await openEpisode(page, sourceId, "Tide tables, read aloud");
     const panel = page.locator("aside.panel");
     assert.equal(await panel.getByRole("link", { name: startsWith(app.words.openOriginal) }).count(), 0, "the audio file is not offered as the original");
-    assert.equal(await panel.locator(`a[href="${TIDES}"]`).count(), 1, "the audio file has one link, Open the audio");
-    await panel.getByRole("link", { name: startsWith(panelCopy.openAudio) }).waitFor();
+    assert.equal(await panel.locator(`a[href="${TIDES}"]`).count(), 0, "the audio file has no link");
     const site = panel.getByRole("link", { name: startsWith(app.words.openTheShowSWebsite) });
     assert.equal(await site.getAttribute("href"), SHOW_SITE, "the show's website opens instead");
     assert.equal(await panel.locator(".p-acts .mbtn.go").count(), 0, "the website is not the primary button");
     assert.ok((await panelBox(".media-box")).y < (await panelBox(".p-acts")).y, "Listen comes before the State and Keep row");
     await panel.getByRole("button", { name: mediaCopy.listen, exact: true }).waitFor();
     assert.equal((await panel.locator(".p-by").textContent())?.trim(), "Slow Radio, Mara Venn", "the byline has the names without the e-mail address");
-    step("an episode whose link is its audio file offers Listen, Open the audio, the show's website and a name-only byline");
+    step("an episode whose link is its audio file offers Listen, the show's website and a name-only byline");
 
     // The row's menu follows the same rule.
     await page.goto(`${origin}/app/s/${sourceId}`);
@@ -239,7 +243,7 @@ async function main(): Promise<void> {
     // A show with no website, and an author that is only an address: no original at all and no byline.
     await openEpisode(page, quietId, "Static on the shortwave");
     assert.equal(await panel.getByRole("link", { name: new RegExp(`${startsWith(app.words.openOriginal).source}|${startsWith(app.words.openTheShowSWebsite).source}`) }).count(), 0, "no page and no website: no original button");
-    assert.equal(await panel.locator(`a[href="${STATIC}"]`).count(), 1, "the file is still one click away, as Open the audio");
+    assert.equal(await panel.locator(`a[href="${STATIC}"]`).count(), 0, "the file has no link, only Listen");
     assert.equal(await panel.locator(".p-by").count(), 0, "an address with no name leaves no byline");
     await panel.getByRole("button", { name: mediaCopy.listen, exact: true }).waitFor();
     step("an episode with neither a page nor a website has no original button, and a bare address is no byline");

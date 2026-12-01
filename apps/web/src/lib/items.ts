@@ -1,7 +1,7 @@
 import { app } from "@purss/translations/app";
 import { linkIsMediaFile, sameAddress } from "@purss/domain";
 import { deviceStateFilterKeeps } from "@purss/domain/workflow";
-import type { ItemDTO } from "@purss/domain";
+import type { ItemDTO, SourceDTO } from "@purss/domain";
 import type { ListFilter } from "./constants.ts";
 import { cleanVideoExcerpt } from "./feed-text.ts";
 import { clock } from "./format.ts";
@@ -114,7 +114,7 @@ export function safeHref(url: string | null | undefined): string | null {
 type Enclosed = { url: string; type: string | null };
 
 /**
- * Where "Open original" goes. An item's own link, unless that link is its audio or video file (the same address as
+ * An item's original. Its own link, unless that link is its audio or video file (the same address as
  * one of its enclosures, or an address that ends in a media file name): many podcast feeds have no page for an episode
  * and PURSS's engine then gives the file as the link. The file opens with Listen or Watch, so such an item offers its
  * show's website (`of: "show"`) when the source has one that is not its feed, and otherwise nothing. The server says
@@ -130,9 +130,28 @@ export function originalLink(
   if (!own && !item.linkIsMedia) return null;
   const files: Enclosed[] = [...(item.media ? [item.media] : []), ...enclosures];
   if (own && !item.linkIsMedia && !linkIsMediaFile(own, files)) return { href: own, of: "item" };
+  return showSite(source);
+}
+
+/** The website a source's feed names, unless that is only the feed itself. */
+function showSite(source?: { siteUrl: string | null; feedUrl: string | null } | null): { href: string; of: "show" } | null {
   const site = safeHref(source?.siteUrl);
   const feed = safeHref(source?.feedUrl);
   return site && !(feed && sameAddress(site, feed)) ? { href: site, of: "show" } : null;
+}
+
+/**
+ * What the panel and the item menus offer to open. A podcast's episode plays here, and its own page is mostly its host's
+ * player, so it offers its show's website or nothing; every other item offers its original. An article a news feed
+ * sends with a narration is also of the kind podcast, and keeps its original.
+ */
+export function offeredLink(
+  item: Pick<ItemDTO, "url" | "media" | "linkIsMedia" | "kind">,
+  source?: Pick<SourceDTO, "kind" | "siteUrl" | "feedUrl"> | null,
+  enclosures: readonly Enclosed[] = [],
+): { href: string; of: "item" | "show" } | null {
+  const episode = item.kind === "podcast" && !!item.media && (!source || source.kind === "podcast" || source.kind === "private");
+  return episode ? showSite(source) : originalLink(item, source, enclosures);
 }
 
 /** Show images only from https origins (the page's policy allows nothing else). */
