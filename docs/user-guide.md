@@ -296,14 +296,12 @@ seconds, change the speed (0.8× to 2×, remembered on this device), set a sleep
 press plays or pauses, a double press (or a car's or headset's next button) skips forward 30 seconds,
 and the previous button skips back 15. In the mobile app, unplugging headphones or disconnecting from a car pauses it.
 
-- **Listen or Watch comes first** in the item's panel, above State and Keep, and is the item's main button. **Open original**
-  opens the item's own page. Many podcast feeds have no page for an episode and send only the audio file as its link;
-  that file is never offered as the original (Listen plays it, and **Open the audio** opens the file itself). Such an
-  episode offers **Open the show's website** instead when the feed names one (a feed that names only itself doesn't count),
-  and no original button otherwise. The item's other menus follow the same rule: the row's **…** menu and the
-  panel's **More** menu show **Open the show's website** or nothing, and **Copy link to the original** is left out, as an
-  episode with no page has no page to send. A source marked private is judged the same way, though PURSS never shows its files' addresses
-  (they can carry a secret): the server says only whether the link is the file. Other items, and episodes whose feed gives each one a page, are unchanged.
+- **Listen or Watch comes first** in the item's panel, above State and Keep, and is the item's main button. A podcast's episode
+  has no **Open original**: it offers **Open the show's website** when the feed names one (a feed that names only itself doesn't
+  count), and nothing otherwise. The row's **…** menu follows the same rule. **Copy link to the original** still copies the
+  episode's own page, to send to someone. Many podcast feeds have no page for an episode and send only the audio file as its
+  link; that file is never offered as the original, and such an episode has no page to copy. A source marked private is judged the same way, though PURSS never shows its files' addresses
+  (they can carry a secret): the server says only whether the link is the file. Other items keep **Open original**, and so does an article that a news feed sends with a narration.
 - **Names:** a podcast's byline shows the names its feed gives, without the e-mail address feeds write beside them
   ("podcast@radiofrance.com (Radio France)" shows as "Radio France"); an address with no name shows no byline, and a name
   given twice shows once. Only what is shown changes: the feed's own line stays stored, search reads it, and your export

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ItemDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
-import { belongsInList, displayAuthors, isNewerCopy, isTimeBased, isYouTube, itemDate, itemExcerpt, itemPicture, lengthText, matchesFilter, newMarkerCleared, originalLink, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
+import { belongsInList, displayAuthors, isNewerCopy, isTimeBased, isYouTube, itemDate, itemExcerpt, itemPicture, lengthText, matchesFilter, newMarkerCleared, offeredLink, originalLink, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
 import { workflowLabel } from "./constants.ts";
 
 const base: ItemDTO = {
@@ -150,7 +150,7 @@ const FILE = "https://pdst.fm/e/traffic.megaphone.fm/GLT2156782927.mp3";
 const episode: Pick<ItemDTO, "url" | "media"> = { url: FILE, media: { url: FILE, kind: "audio", type: "audio/mpeg", length: 4_000_000 } };
 const show = { siteUrl: "https://www.example-show.org/", feedUrl: "https://feeds.megaphone.fm/GLT8847082992" };
 
-test("Open original is the item's own page, and the page is never an audio or video file", () => {
+test("an item's original is its own page, and the page is never an audio or video file", () => {
   assert.deepEqual(originalLink(base), { href: "https://example.com/a", of: "item" });
   // A podcast whose feed gives each episode a page (Off Menu, Design Matters): that page, whether or not the show has a website.
   const paged = { url: "https://shows.acast.com/offmenu/episodes/sara-cox", media: { url: "https://sphinx.acast.com/ep.mp3", kind: "audio" as const, type: "audio/mpeg", length: null } };
@@ -207,6 +207,23 @@ test("a private episode whose file link the server withholds still falls back to
   assert.deepEqual(originalLink(withheld, { siteUrl: "https://members.example/", feedUrl: "https://members.example/feed" }), { href: "https://members.example/", of: "show" });
   assert.equal(originalLink(withheld, { siteUrl: null, feedUrl: null }), null, "no website, no button");
   assert.equal(originalLink({ url: null, media: null, linkIsMedia: false }, { siteUrl: "https://members.example/", feedUrl: null }), null, "an item with no link at all has no original");
+});
+
+test("a podcast's episode offers its show's website or nothing, never its own page; other items offer their original", () => {
+  const page = "https://rss.com/podcasts/weirdmedievalguys/1010091";
+  const paged = { kind: "podcast" as const, url: page, media: { url: "https://media.example/ep.mp3", kind: "audio" as const, type: "audio/mpeg", length: null } };
+  const site = { href: "https://www.example-show.org/", of: "show" };
+  assert.deepEqual(offeredLink(paged, { ...show, kind: "podcast" }), site);
+  assert.deepEqual(offeredLink(paged, { siteUrl: show.siteUrl, feedUrl: null, kind: "private" }), site);
+  assert.equal(offeredLink(paged, { ...show, siteUrl: null, kind: "podcast" }), null, "no website, no button");
+  assert.equal(offeredLink(paged, { siteUrl: show.feedUrl, feedUrl: show.feedUrl, kind: "podcast" }), null, "a feed that names itself has no website");
+  assert.equal(offeredLink(paged), null, "a show that is no longer followed");
+  assert.deepEqual(offeredLink({ ...paged, url: FILE }, { ...show, kind: "podcast" }), site, "an episode without a page");
+  // Nothing to listen to here, an article with a narration, and a video keep their page.
+  const own = { href: page, of: "item" };
+  assert.deepEqual(offeredLink({ ...paged, media: null }, { ...show, kind: "podcast" }), own);
+  assert.deepEqual(offeredLink(paged, { ...show, kind: "feed" }), own);
+  assert.deepEqual(offeredLink({ ...paged, kind: "video" }, { ...show, kind: "podcast" }), own);
 });
 
 test("an item's picture shows from https or as its kept copy on this server, nothing else", () => {

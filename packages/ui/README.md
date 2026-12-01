@@ -42,7 +42,7 @@ each one. The component map is in [architecture](../../docs/architecture.md#comp
   turn down, never a debt meter or a fake count of unseen items; New is distinct from the Undecided state, and
   opening a view or clearing a highlight never silently finishes or ignores an item or marks it seen. Nothing plays or embeds a
   third party on its own: playback and platform embeds start only when pressed.
-- **Missing metadata is shown as missing, not invented**, and attribution stays: *Open original* is always there.
+- **Missing metadata is shown as missing, not invented**, and attribution stays: *Open original* is always there (for a podcast's episode, the show's website when its feed names one).
 - **Reduced motion is respected.** Animation sits inside `@media (prefers-reduced-motion: no-preference)` (or is switched
   off under `reduce`), and the e-ink display has no motion at all.
 - **Light and dark come from semantic tokens** (`src/tokens.css`) rather than literal colours, and a skin changes only

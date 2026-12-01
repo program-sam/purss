@@ -118,11 +118,13 @@ only Odysee is embedded there and the rest open on the platform's site. PeerTube
 its own origin. In the apps the page policy's `frame-src` lists exactly these players' origins; in a browser it allows
 web pages for originals that allow PURSS to frame them (see below).
 
-**An episode's original.** Listen or Watch leads the item's panel, above State and Keep. *Open original* is the item's own
-page and never the audio or video file: a link that is the same address as one of the item's enclosures, or ends in a
+**An episode's original.** Listen or Watch leads the item's panel, above State and Keep. A podcast's episode
+(`offeredLink`: kind podcast, with a file to play, from a podcast or private source or one no longer followed) has no
+*Open original*, only *Open the show's website*; its page is still what *Copy link to the original* copies. An article a news feed sends with a
+narration keeps *Open original*, which is the item's own page and never the audio or video file: a link that is the same address as one of the item's enclosures, or ends in a
 media file name, is not a page (the server decides, `ItemDTO.linkIsMedia`, from the enclosures as the feed sent them, so
-a private source never offers its file address). Such an episode offers *Open the show's website* (the source's
-`siteUrl`, unless it is the feed's own address) and nothing when there is none.
+a private source never offers its file address). Such an item offers *Open the show's website* too. That is the source's
+`siteUrl`, unless it is the feed's own address; with none there is no button. Nothing links to the file itself.
 
 The server keeps no media file: if the publisher removes one, only a device download may remain. Playback
 positions are not part of the JSON export.
