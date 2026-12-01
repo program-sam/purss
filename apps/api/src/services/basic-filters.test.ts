@@ -21,6 +21,7 @@ import { parseArchive } from "./archive-format.ts";
 import { applyImport, stageImport, streamExport } from "./portability.ts";
 import { listSources } from "./sources.ts";
 import { changeState, keepItem } from "./state.ts";
+import { setPreferences } from "./preferences.ts";
 import { sourceStats } from "./statistics.ts";
 import { applySyncBatch } from "./sync.ts";
 
@@ -266,6 +267,38 @@ test("a post a Basic filter has come to drop is not sent to Jev, and not announc
   runJudging(app);
   assert.equal(states(app).Sponsored, "ignored");
   assert.equal(app.db.get("SELECT 1 FROM notifications WHERE kind = 'arrivals'"), undefined);
+});
+
+test("when a Smart job fails, what is announced is a post that stays, never one a Basic filter has come to drop", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  app.db.run("UPDATE sources SET notify = 'on' WHERE id = ?", source);
+  setPreferences(app, p.accountId, { notifications: { previews: true } });
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Tide Tables", { crawledAt: new Date(Date.now() - 60_000).toISOString() }), fresh("feed/1", "Sponsored"));
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  failLeasedJob(app, job.id, job.leaseId, { error: "refused", retryable: false });
+  const told = app.db.all<{ body: string | null; item_id: string | null }>("SELECT body, item_id FROM notifications WHERE kind = 'arrivals'");
+  assert.equal(told.length, 1);
+  assert.ok(told[0]!.item_id === null || told[0]!.item_id === post(app, "Tide Tables").id);
+  assert.ok(!(told[0]!.body ?? "").includes("Sponsored"));
+});
+
+test("a post left out of what Jev was asked, because of a Basic filter that is then turned off, is asked about and announced", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  app.db.run("UPDATE sources SET notify = 'on' WHERE id = ?", source);
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Sponsored"));
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  assert.equal(judgeInput(app, app.db.get<{ account_id: string; payload: string }>("SELECT account_id, payload FROM jobs WHERE id = ?", job.id)!).requests.length, 0);
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")], enabled: false });
+  completeLeasedJob(app, job.id, job.leaseId, { route: "server", model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: [] });
+  assert.deepEqual(runJudging(app, () => 1).asked, ["Sponsored"]);
+  assert.equal(states(app).Sponsored, "undecided");
+  assert.ok(app.db.get("SELECT 1 FROM notifications WHERE kind = 'arrivals'"));
 });
 
 test("a post a changed Basic filter drops while Jev can't be asked is not announced", async (t) => {

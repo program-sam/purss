@@ -158,6 +158,7 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
   // No key to ask with: the posts stay as they are and are announced as a sync would have.
   const unjudged = result.route === null || result.keyRejected === true;
   let changed = false;
+  const unasked: string[] = [];
   for (const itemId of itemIds) {
     if (unfinished.includes(itemId) && !result.keyRejected) continue;
     const item = filteredItem(app, owner, itemId);
@@ -182,6 +183,11 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
       if (fresh) keep(item.source_id, itemId);
       continue;
     }
+    // Left out of what Jev was asked, because of a Basic filter that has since been changed or turned off.
+    if (!result.verdicts.some((v) => v.itemId === itemId) && item.workflow === "undecided") {
+      unasked.push(itemId);
+      continue;
+    }
     // Decided once every filter that applies has answered as it is now; a filter changed meanwhile has queued its own re-check.
     if (current.length < applying.length) continue;
     const dropping = current.some((x) => x.dropped === 1);
@@ -189,6 +195,7 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
     if (applyFilters(app, owner, item, dropping, loosened.has(itemId) || basic?.loosened === true)) changed = true;
     else if (!dropping && fresh) keep(item.source_id, itemId);
   }
+  queueJudging(app, owner, unasked, { announce });
   // The preview title is one of the posts that stayed, never one a later job may still drop.
   if (announce && kept.size) notifyArrivals(app, owner.accountId, [...kept.entries()], undefined, keptIds);
   if (changed) emit(app, owner.accountId, { type: "items", sourceIds: [], count: 0 });
@@ -203,9 +210,10 @@ export function failJudging(app: App, { announce, itemIds }: JobPayload<"filter.
     // One a Basic filter drops is about to be marked Ignored by its re-check.
     .filter((r) => !judgeBasic(app, { accountId: r.account_id }, r)?.dropping);
   for (const accountId of new Set(rows.map((r) => r.account_id))) {
+    const mine = rows.filter((r) => r.account_id === accountId);
     const kept = new Map<string, number>();
-    for (const r of rows) if (r.account_id === accountId) kept.set(r.source_id, (kept.get(r.source_id) ?? 0) + 1);
-    notifyArrivals(app, accountId, [...kept.entries()]);
+    for (const r of mine) kept.set(r.source_id, (kept.get(r.source_id) ?? 0) + 1);
+    notifyArrivals(app, accountId, [...kept.entries()], undefined, mine.map((r) => r.id));
   }
 }
 

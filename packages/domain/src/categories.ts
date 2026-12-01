@@ -4,7 +4,7 @@
  */
 
 /** A text without its case. By way of capitals: "ı" and "ß" then compare as the "I" and "SS" they are written with there, and "ẞ" as "ß". */
-export const foldCase = (text: string): string => text.toLowerCase().toUpperCase().toLowerCase();
+const foldCase = (text: string): string => text.toLowerCase().toUpperCase().toLowerCase();
 
 /** A value as it is compared: case, Unicode form and runs of spaces don't count. */
 export function caselessKey(value: string): string {
