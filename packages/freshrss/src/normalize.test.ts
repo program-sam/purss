@@ -127,3 +127,13 @@ test("an episode's own cover is its picture, and its text is the same with and w
   const other = '<figure class="enclosure"><p class="enclosure-content"><img class="enclosure-thumbnail" src="https://x.example/t.jpg" alt="" /></p></figure>';
   assert.equal(normalizeItem({ ...base, summary: { content: text + other } }).entry.contentHtml, text + other, "the publisher's own thumbnail stays as the engine wrote it");
 });
+
+test("an entry's categories are the publisher's, without the engine's states and labels, decoded and whole", () => {
+  const categories = (given: string[]) => normalizeItem({ ...base, categories: given }).entry.categories;
+  assert.deepEqual(categories(["user/-/state/com.google/reading-list", "user/-/label/My folder", "Climate", "Hazards &amp; Disasters", "  two   words ", "Climate", ""]), ["Climate", "Hazards & Disasters", "two words"]);
+  assert.deepEqual(categories(["Geology", "Earth&amp;", "039;s mantle", "R＆D"]), ["Geology", "Earth's mantle", "R&D"], "an apostrophe the engine split at its number sign");
+  assert.deepEqual(categories(["Q&amp;", "Answers"]), ["Q&", "Answers"]);
+  assert.equal(categories(Array.from({ length: 50 }, (_, i) => `c${i}`))!.length, 30);
+  assert.deepEqual(normalizeItem(base).entry.categories, []);
+  assert.notEqual(normalizeItem({ ...base, categories: ["a"] }).contentDigest, normalizeItem(base).contentDigest, "new categories are not taken for a batch already sent");
+});

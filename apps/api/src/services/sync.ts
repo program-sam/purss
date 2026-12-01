@@ -5,11 +5,12 @@ import { emit } from "../app.ts";
 import { HttpError, nowIso } from "../http.ts";
 import { markPaused, StorageFull } from "./storage.ts";
 import { detectKind, findDoi, toText } from "./content.ts";
-import { insertItem, updateItem } from "./item-store.ts";
+import { insertItem, setCategories, updateItem } from "./item-store.ts";
 import { linkKey } from "./url-key.ts";
 import { notifyArrivals } from "./notifications.ts";
 import { fullTextAvailable, queueAutoCapture } from "./captures.ts";
 import { queueNewPosts } from "./ai-filters.ts";
+import { arrivalFilter } from "./basic-filters.ts";
 
 type EngineUser = { id: string; account_id: string; engine_identity: string | null };
 
@@ -32,6 +33,7 @@ export function applySyncBatch(app: App, engineUserId: string, batch: SyncBatch)
   const newArrivals = new Map<string, number>();
   // New posts, for Smart filters.
   const freshPosts: { itemId: string; sourceId: string }[] = [];
+  const filteredOut = arrivalFilter(app, { accountId: eu.account_id });
   const now = nowIso();
 
   try {
@@ -85,18 +87,20 @@ export function applySyncBatch(app: App, engineUserId: string, batch: SyncBatch)
       const guidMatch = matchByGuid(app, eu.account_id, source.id, entry) ?? matchUnmapped(app, eu, source.id, entry) ?? matchSameLink(app, eu.account_id, source.id, entry);
       if (guidMatch) {
         addMapping(app, eu, guidMatch, entry);
+        if (entry.categories) setCategories(app, guidMatch, entry.categories);
         result.duplicates++;
         continue;
       }
       const { isNew, ignored } = arrivalOf(source, entry);
       const created = createFromEntry(app, eu, source, entry, isNew, ignored, listedAtOf(source, entry));
       addMapping(app, eu, created, entry);
-      // A copy is made by itself only for what the person will see: a source's backlog (a source followed from now) arrives Ignored and
-      // stays as it came, and a copy of it is made when the person keeps it or asks for one.
-      if (!ignored && source.full_text && fullTextAvailable(source)) queueAutoCapture(app, { accountId: eu.account_id, itemId: created, url: app.db.get<{ url: string | null }>("SELECT url FROM items WHERE id = ?", created)!.url });
+      const filtered = isNew && filteredOut(created, source.id);
+      // A copy is made by itself only for what the person will see: a source's backlog (a source followed from now) arrives Ignored, and
+      // so does a post a Basic filter drops. A copy of one is made when the person keeps it or asks for one.
+      if (!ignored && !filtered && source.full_text && fullTextAvailable(source)) queueAutoCapture(app, { accountId: eu.account_id, itemId: created, url: app.db.get<{ url: string | null }>("SELECT url FROM items WHERE id = ?", created)!.url });
       result.accepted++;
       touchedSources.set(source.id, (touchedSources.get(source.id) ?? 0) + 1);
-      if (isNew) {
+      if (isNew && !filtered) {
         newArrivals.set(source.id, (newArrivals.get(source.id) ?? 0) + 1);
         freshPosts.push({ itemId: created, sourceId: source.id });
       }
@@ -262,6 +266,7 @@ function createFromEntry(app: App, eu: EngineUser, source: { id: string; kind: s
     listedAt,
     enclosures: entry.enclosures,
     contentOmitted: entry.contentOmitted === true,
+    categories: entry.categories,
     isNew,
     ignored,
     reason: "feed item",

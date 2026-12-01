@@ -13,6 +13,8 @@ export * from "./distribution.ts";
 export * from "./paths.ts";
 export * from "./ai-limits.ts";
 export * from "./ai-filters.ts";
+export * from "./categories.ts";
+export * from "./basic-filters.ts";
 export * from "./downloads.ts";
 export * from "./quiet-hours.ts";
 export * from "./news.ts";

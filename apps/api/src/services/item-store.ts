@@ -41,6 +41,8 @@ export type NewItem = {
   enclosures: { url: string; type: string | null; length?: number | null }[];
   /** The feed's full text was too large to send; the item holds its summary only. */
   contentOmitted?: boolean;
+  /** The categories the feed gave it, as it wrote them. */
+  categories?: string[];
   isNew: boolean;
   /** Backlog of a source followed from now: stored as Ignored, so it is hidden from lists and left out of Home and the counts, and search still finds it. */
   ignored?: boolean;
@@ -51,6 +53,8 @@ export type NewItem = {
 export type ItemRevision = {
   title: string; url: string | null; author: string | null; summaryHtml: string | null; contentHtml: string | null; imageUrl: string | null;
   enclosures: { url: string; type: string | null; length?: number | null }[]; publishedAt: string | null; contentOmitted?: boolean;
+  /** Left out when what delivered the edit doesn't know them. */
+  categories?: string[];
 };
 
 /** A version an archive import brings back, its text already sanitised and hashed (see `prepareVersion`). */
@@ -66,7 +70,7 @@ export type RestoredCapture = {
 export type RestoredItem = {
   id: string; number: number | null; accountId: string; sourceId: string;
   kind: string; title: string; url: string | null; author: string | null; imageUrl: string | null; durationSeconds: number | null; doi: string | null; curatorNote: string | null;
-  publishedAt: string | null; discoveredAt: string; listedAt: string; createdAt: string; enclosures: { url: string; type: string | null; length: number | null }[];
+  publishedAt: string | null; discoveredAt: string; listedAt: string; createdAt: string; enclosures: { url: string; type: string | null; length: number | null }[]; categories: string[];
   versions: RestoredVersion[]; currentVersionId: string;
   state: { workflow: WorkflowState; isNew: boolean; progress: number; openedAt: string | null };
   /** What the item's small "state" record is measured at in the ledger; 0 when the state is the default and no record is kept. */
@@ -180,16 +184,23 @@ export function versionBytes(v: { title: string; url: string | null; author: str
 type ItemColumns = {
   id: string; number: number | null; accountId: string; sourceId: string | null; kind: string; title: string; url: string | null; author: string | null; excerpt: string | null; imageUrl: string | null;
   durationSeconds: number | null; readMinutes: number | null; doi: string | null; curatorNote: string | null; publishedAt: string | null; discoveredAt: string; listedAt: string;
-  currentVersionId: string; enclosures: unknown[]; createdAt: string; updatedAt: string;
+  currentVersionId: string; enclosures: unknown[]; categories: string[]; createdAt: string; updatedAt: string;
 };
+
+const storedCategories = (categories: readonly string[]): string | null => (categories.length ? JSON.stringify(categories) : null);
+
+/** Set the categories an item's feed gives it. They are no part of its text, so they make no version and count no space. */
+export function setCategories(app: App, itemId: string, categories: readonly string[]): void {
+  app.db.run("UPDATE items SET categories = ? WHERE id = ? AND categories IS NOT ?", storedCategories(categories), itemId, storedCategories(categories));
+}
 
 function writeItem(app: App, c: ItemColumns): number {
   return app.db.run(
     `INSERT INTO items (id, number, account_id, source_id, source_title, kind, title, url, url_key, link_key, author, excerpt, image_url, duration_seconds,
-       read_minutes, doi, curator_note, published_at, discovered_at, listed_at, current_version_id, enclosures, created_at, updated_at)
-     VALUES (?, ?, ?, ?, COALESCE((SELECT title FROM sources WHERE id = ?), ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       read_minutes, doi, curator_note, published_at, discovered_at, listed_at, current_version_id, enclosures, categories, created_at, updated_at)
+     VALUES (?, ?, ?, ?, COALESCE((SELECT title FROM sources WHERE id = ?), ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     c.id, c.number, c.accountId, c.sourceId, c.sourceId, c.kind, c.title, c.url, urlKey(c.url), c.url ? linkKey(c.url) : null, c.author, c.excerpt, c.imageUrl, c.durationSeconds,
-    c.readMinutes, c.doi, c.curatorNote, c.publishedAt, c.discoveredAt, c.listedAt, c.currentVersionId, JSON.stringify(c.enclosures.slice(0, 10)), c.createdAt, c.updatedAt,
+    c.readMinutes, c.doi, c.curatorNote, c.publishedAt, c.discoveredAt, c.listedAt, c.currentVersionId, JSON.stringify(c.enclosures.slice(0, 10)), storedCategories(c.categories), c.createdAt, c.updatedAt,
   ).lastInsertRowid;
 }
 
@@ -249,7 +260,7 @@ export function insertItem(app: App, n: NewItem): { id: string; versionId: strin
   const seq = writeItem(app, {
     id, number: null, accountId: n.accountId, sourceId: n.sourceId, kind: n.kind, title, url: n.url, author: n.author, excerpt: d.excerpt,
     imageUrl: n.imageUrl ?? firstImage(contentHtml ?? summaryHtml), durationSeconds: n.durationSeconds, readMinutes: d.readMinutes, doi: n.doi, curatorNote: n.curatorNote,
-    publishedAt: n.publishedAt, discoveredAt: n.discoveredAt, listedAt: n.listedAt ?? n.publishedAt ?? n.discoveredAt, currentVersionId: versionId, enclosures: n.enclosures, createdAt: now, updatedAt: now,
+    publishedAt: n.publishedAt, discoveredAt: n.discoveredAt, listedAt: n.listedAt ?? n.publishedAt ?? n.discoveredAt, currentVersionId: versionId, enclosures: n.enclosures, categories: n.categories ?? [], createdAt: now, updatedAt: now,
   });
   writeVersion(app, { id: versionId, itemId: id, accountId: n.accountId, title, url: n.url, summaryHtml, contentHtml, hash: contentHash(title, n.url, summaryHtml, contentHtml), contentOmitted: n.contentOmitted === true, createdAt: now });
   writeState(app, { itemId: id, accountId: n.accountId, sourceId: n.sourceId, workflow: n.ignored ? "ignored" : "undecided", isNew: n.isNew, progress: 0, openedAt: null, at: now });
@@ -274,7 +285,7 @@ export function restoreItem(app: App, r: RestoredItem): number {
   const seq = writeItem(app, {
     id: r.id, number: r.number, accountId: r.accountId, sourceId: r.sourceId, kind: r.kind, title: r.title, url: r.url, author: r.author, excerpt: d.excerpt,
     imageUrl: r.imageUrl, durationSeconds: r.durationSeconds, readMinutes: d.readMinutes, doi: r.doi, curatorNote: r.curatorNote, publishedAt: r.publishedAt,
-    discoveredAt: r.discoveredAt, listedAt: r.listedAt, currentVersionId: r.currentVersionId, enclosures: r.enclosures, createdAt: r.createdAt, updatedAt: now,
+    discoveredAt: r.discoveredAt, listedAt: r.listedAt, currentVersionId: r.currentVersionId, enclosures: r.enclosures, categories: r.categories, createdAt: r.createdAt, updatedAt: now,
   });
   for (const v of r.versions) restoreVersion(app, r.accountId, r.id, r.sourceId, v);
   writeState(app, { itemId: r.id, accountId: r.accountId, sourceId: r.sourceId, ...r.state, at: now });
@@ -308,6 +319,7 @@ export function updateItem(app: App, accountId: string, itemId: string, entry: I
   const cur = app.db.get<{ seq: number; current_version_id: string; content_hash: string; source_id: string | null; kind: string }>(
     "SELECT i.seq, i.current_version_id, v.content_hash, i.source_id, i.kind FROM items i JOIN item_versions v ON v.id = i.current_version_id WHERE i.id = ?", itemId);
   if (!cur) return false;
+  if (entry.categories) setCategories(app, itemId, entry.categories);
   // An update whose text was too large to send must not replace text the item already has: that stays as it is.
   const held = entry.contentOmitted
     ? app.db.get<{ summary_html: string | null; content_html: string | null; content_omitted: number }>("SELECT summary_html, content_html, content_omitted FROM item_versions WHERE id = ?", cur.current_version_id)

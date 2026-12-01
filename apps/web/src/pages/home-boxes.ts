@@ -15,7 +15,7 @@ export function otherSourcesBox(loose: readonly SourceDTO[]): CollectionDTO {
     id: OTHER_BOX_ID, name: app.words.otherSources, emoji: null, mode: "sources", view: "list", position: Number.MAX_SAFE_INTEGER, showOnHome: true,
     sourceIds: loose.map((s) => s.id), query: null,
     newCount: loose.reduce((n, s) => n + s.newCount, 0), itemCount: loose.reduce((n, s) => n + s.itemCount, 0),
-    aiFiltered: false,
+    aiFiltered: false, basicFiltered: false,
   };
 }
 

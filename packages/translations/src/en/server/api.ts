@@ -307,15 +307,18 @@ export default {
       lastAdministrator: "This is the last active administrator.",
       thatInvitation: "That invitation",
     },
-    aiFilters: {
-      onlySourcesCollection: "Only a collection of sources can have a Smart filter.",
+    filters: {
+      onlySourcesCollection: "Only a collection of sources can have a filter.",
       thatFilter: "That filter",
+      noPostsToTry: "There are no posts here yet to try the filter on.",
+      nothingToFilter: "Add at least one condition.",
+    },
+    aiFilters: {
       unavailableHosted: "Smart filters aren't available yet.",
       notSetUp: "This installation hasn't set up Smart filters yet. Ask its administrator.",
       allowanceUsedHosted: "You've used this week's Smart filter allowance. It renews at 00:00 UTC each Monday.",
       allowanceUsedSelfHosted: "You've used this week's Smart filter allowance. Contact the administrator to change your limits.",
       includedInPro: "Smart filters are included in the Pro plan. Move to Pro to try a filter.",
-      noPostsToTry: "There are no posts here yet to try the filter on.",
       providerRejectedKey: "The AI provider didn't accept this installation's key. Ask its administrator to replace it.",
       providerBusy: "The AI provider is busy. Try again in a moment.",
       providerUnreachable: "The AI provider couldn't be reached. Try again in a moment.",

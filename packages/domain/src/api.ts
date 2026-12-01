@@ -99,6 +99,7 @@ export type SourceDTO = {
   privacyChangeable: boolean;
   /** The source's own Smart filter is on; a collection's filter is marked on the collection. */
   aiFiltered: boolean;
+  basicFiltered: boolean;
 };
 export type CollectionDTO = {
   id: string;
@@ -114,6 +115,7 @@ export type CollectionDTO = {
   itemCount: number;
   /** The collection's Smart filter is on, judging the posts of all its sources. */
   aiFiltered: boolean;
+  basicFiltered: boolean;
 };
 export type BasketDTO = {
   id: string;

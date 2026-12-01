@@ -305,8 +305,8 @@ test("a collection's filter covers its sources and goes with the collection; pre
   assert.equal((await b.api("PUT", `/api/collections/${query.id}/ai-filter`, { keep: "sediment" })).status, 400, "a query collection has no sources to filter");
 
   deleteCollection(b.app, b.owner, col.id);
-  assert.equal(b.app.db.get("SELECT 1 FROM ai_filters WHERE collection_id = ?", col.id), undefined);
-  assert.equal(b.app.db.get("SELECT 1 FROM ai_filter_verdicts WHERE account_id = ?", b.owner.accountId), undefined);
+  assert.equal(b.app.db.get("SELECT 1 FROM filters WHERE collection_id = ?", col.id), undefined);
+  assert.equal(b.app.db.get("SELECT 1 FROM filter_verdicts WHERE account_id = ?", b.owner.accountId), undefined);
   assert.equal(post(b.app, b.owner.accountId, "Gossip two").workflow, "ignored", "what it did stays; the person changes it back in Ignored");
 });
 
@@ -449,5 +449,5 @@ test("the posts a source already had when it was followed from now arrive Ignore
   const judged = b.jev.seen.map((s) => s.body.state.title);
   assert.ok(!judged.some((title) => /long ago/.test(title)), `the backlog was not judged: ${judged.join(", ")}`);
   assert.deepEqual([post(b.app, b.owner.accountId, "Sediment cores, long ago").workflow, post(b.app, b.owner.accountId, "Hiring, long ago").workflow], ["ignored", "ignored"]);
-  assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_filter_verdicts v JOIN items i ON i.id = v.item_id WHERE i.title LIKE '%long ago'")!.n, 0);
+  assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM filter_verdicts v JOIN items i ON i.id = v.item_id WHERE i.title LIKE '%long ago'")!.n, 0);
 });

@@ -46,7 +46,7 @@ export type SharePreview = {
 };
 
 export type ImportResult = {
-  created: { sources: number; collections: number; baskets: number; items: number; keptPins: number; captures: number; shares: number; annotations: number; reminders: number };
+  created: { sources: number; collections: number; baskets: number; items: number; keptPins: number; captures: number; shares: number; annotations: number; reminders: number; filters: number };
   alreadyPresent: { items: number; sources: number };
   following: number;
   reconnectRequired: number;

@@ -82,6 +82,23 @@ function unescapeHtml(v: string): string {
   return v.replace(/&(?:amp|quot|#0?39|lt|gt);/g, (m) => ESCAPED[m] ?? m);
 }
 
+const CATEGORIES_MAX = 30;
+/** The end of a character reference (`&#039;`) whose start the engine took for another category: it splits an entry's categories at "#". */
+const SPLIT_REFERENCE = /^(?:\d{1,6}|x[0-9a-f]{1,6});/i;
+
+/** The categories the publisher gave an entry. The stream lists them among the engine's own states and labels (`user/…`). */
+function categoriesOf(raw: readonly unknown[] | undefined): string[] {
+  const given: string[] = [];
+  for (const c of raw ?? []) {
+    if (typeof c !== "string" || c.startsWith("user/")) continue;
+    const before = given.at(-1);
+    if (before !== undefined && /&(?:amp;)?$/.test(before) && SPLIT_REFERENCE.test(c)) given[given.length - 1] = `${before.replace(/&(?:amp;)?$/, "&")}#${c}`;
+    else given.push(c);
+  }
+  const names = given.map((c) => clamp(unescapeHtml(restoreEscapedText(c)).replace(/\s+/g, " ").trim(), 100)).filter(Boolean);
+  return [...new Set(names)].slice(0, CATEGORIES_MAX);
+}
+
 function isHttpUrl(v: string | null | undefined): v is string {
   return typeof v === "string" && /^https?:\/\//i.test(v);
 }
@@ -129,10 +146,11 @@ export function normalizeItem(raw: RawStreamItem): NormalizedItem {
     contentHtml: clampOrNull(content, 2_000_000),
     imageUrl,
     enclosures,
+    categories: categoriesOf(raw.categories),
   };
   // The contract is authoritative: a mismatch here is a bug in this mapping, never something to forward.
   const parsed = syncEntrySchema.safeParse(entry);
   if (!parsed.success) throw new EngineError("protocol", "A normalised entry did not satisfy the sync contract.");
-  const contentDigest = JSON.stringify([entry.title, entry.url, entry.author, entry.contentHtml, entry.imageUrl, entry.enclosures]);
+  const contentDigest = JSON.stringify([entry.title, entry.url, entry.author, entry.contentHtml, entry.imageUrl, entry.enclosures, entry.categories]);
   return { entry: parsed.data, crawlUsec: raw.timestampUsec, contentDigest };
 }

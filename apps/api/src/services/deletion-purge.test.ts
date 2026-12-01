@@ -55,9 +55,9 @@ function populate(app: App, m: Member, owner: Member): string[] {
   const reading = createCollection(app, p, { name: "Reading", emoji: null, mode: "sources", sourceIds: [lib.publicSource], query: null, view: "list" });
   // Smart filters: a filter on a source and one on a collection, an answer and a week's usage.
   const sourceFilter = newId("aif");
-  app.db.run("INSERT INTO ai_filters (id, account_id, source_id, keep_text, created_at, updated_at) VALUES (?, ?, ?, 'Keep posts about sediment', ?, ?)", sourceFilter, m.accountId, lib.publicSource, nowIso(), nowIso());
-  app.db.run("INSERT INTO ai_filters (id, account_id, collection_id, keep_text, created_at, updated_at) VALUES (?, ?, ?, 'Keep long reads', ?, ?)", newId("aif"), m.accountId, reading.id, nowIso(), nowIso());
-  app.db.run("INSERT INTO ai_filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, judged_at) VALUES (?, ?, ?, 1, 0.9, 0, ?)", sourceFilter, lib.itemIds[0]!, m.accountId, nowIso());
+  app.db.run("INSERT INTO filters (id, kind, account_id, source_id, keep_text, created_at, updated_at) VALUES (?, 'smart', ?, ?, 'Keep posts about sediment', ?, ?)", sourceFilter, m.accountId, lib.publicSource, nowIso(), nowIso());
+  app.db.run("INSERT INTO filters (id, kind, account_id, collection_id, keep_text, created_at, updated_at) VALUES (?, 'smart', ?, ?, 'Keep long reads', ?, ?)", newId("aif"), m.accountId, reading.id, nowIso(), nowIso());
+  app.db.run("INSERT INTO filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, judged_at) VALUES (?, ?, ?, 1, 0.9, 0, ?)", sourceFilter, lib.itemIds[0]!, m.accountId, nowIso());
   app.db.run("INSERT INTO ai_usage (account_id, week, input_tokens, requests) VALUES (?, '2026-W46', 300, 1)", m.accountId);
   const revision = app.db.get<{ revision: number }>("SELECT revision FROM item_state WHERE item_id = ?", lib.itemIds[1])!.revision;
   changeState(app, p, lib.itemIds[1], { workflow: "toread", expectedRevision: revision }); // state, state log, undo token

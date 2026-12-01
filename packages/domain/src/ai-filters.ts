@@ -27,6 +27,9 @@ export type AiFilterRule = z.infer<typeof aiFilterRuleSchema>;
 export const aiFilterScopeSchema = z.union([z.object({ sourceId: z.string() }).strict(), z.object({ collectionId: z.string() }).strict()]);
 export type AiFilterScope = z.infer<typeof aiFilterScopeSchema>;
 
+/** The two kinds of filter; a source or collection has at most one of each. */
+export type FilterKind = "smart" | "basic";
+
 export const aiFilterSaveSchema = aiFilterRuleSchema.extend({ enabled: z.boolean().default(true) });
 
 export type AiFilterDTO = AiFilterRule & {
