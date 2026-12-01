@@ -15,7 +15,7 @@ import { server } from "@purss/translations/server";
  * its copies within a tick; an older one when a list or the item view first shows it. A cover that is the show's art again counts
  * as none. The copies belong to the item, are not counted in storage and not exported, and are forgotten some time after they were
  * made unless the episode is kept or still to be listened to: they are made again when it is shown again. A private source's
- * pictures are never fetched by the server: its episodes show the publisher's picture, as any item does.
+ * episodes have theirs like any other: private means that not everyone may have the source, and a copy is only ever the account's own.
  */
 
 /** An episode older than this gets its copies when it is first shown, not as soon as its picture is known. */
@@ -35,8 +35,8 @@ export function queueCovers(app: App, itemIds: readonly string[], opts: { arrive
     app.db.tx(() => {
       const rows = app.db.all<CoverRow>(
         `SELECT i.id, i.account_id, i.image_url, c.state, c.url, c.checked_at, (SELECT bytes FROM source_icons si WHERE si.source_id = i.source_id) AS icon
-           FROM items i JOIN item_state st ON st.item_id = i.id LEFT JOIN sources s ON s.id = i.source_id LEFT JOIN item_covers c ON c.item_id = i.id
-          WHERE i.id IN (${itemIds.map(() => "?").join(",")}) AND i.kind = 'podcast' AND i.image_url LIKE 'http%' AND length(i.image_url) <= 2048 AND COALESCE(s.is_private, 0) = 0
+           FROM items i JOIN item_state st ON st.item_id = i.id LEFT JOIN item_covers c ON c.item_id = i.id
+          WHERE i.id IN (${itemIds.map(() => "?").join(",")}) AND i.kind = 'podcast' AND i.image_url LIKE 'http%' AND length(i.image_url) <= 2048
             ${opts.arrived ? "AND st.workflow <> 'ignored' AND i.discovered_at >= ?" : ""}`,
         ...itemIds, ...(opts.arrived ? [addSeconds(-EAGER_SECONDS)] : []));
       const order = new Map(itemIds.map((id, at) => [id, at]));
@@ -70,10 +70,9 @@ const coverResultSchema = z.union([
 
 /** Store the worker's answer, if it is about the picture the item still has. Bytes that aren't small WebPs are dropped, never stored or served. */
 export function completeCover(app: App, payload: { itemId: string; url: string }, raw: unknown): void {
-  const item = app.db.get<{ account_id: string; source_id: string | null; is_private: number | null }>(
-    "SELECT i.account_id, i.source_id, s.is_private FROM items i LEFT JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.image_url = ?", payload.itemId, payload.url);
-  // Its picture may have changed (the new one has its own job), or its source been made private, while this one was fetched.
-  if (!item || item.is_private) return;
+  const item = app.db.get<{ account_id: string; source_id: string | null }>("SELECT account_id, source_id FROM items WHERE id = ? AND image_url = ?", payload.itemId, payload.url);
+  // Its picture may have changed while this one was fetched (the new one has its own job).
+  if (!item) return;
   const parsed = coverResultSchema.safeParse(raw);
   const found = parsed.success && parsed.data.found ? { small: Buffer.from(parsed.data.small, "base64"), large: Buffer.from(parsed.data.large, "base64") } : null;
   if (found && isStoredCover(found.small) && isStoredCover(found.large)) store(app, payload, item.account_id, "stored", found);
@@ -118,8 +117,8 @@ export function purgeCovers(app: App): void {
 
 export function readCover(app: App, p: Principal, itemId: string, size: "small" | "large", version: string): { bytes: Uint8Array; digest: string } {
   const row = app.db.get<{ bytes: Uint8Array | null; digest: string }>(
-    `SELECT c.${size} AS bytes, c.digest FROM item_covers c JOIN items i ON i.id = c.item_id AND i.image_url = c.url LEFT JOIN sources s ON s.id = i.source_id
-      WHERE c.item_id = ? AND c.account_id = ? AND c.state = 'stored' AND substr(c.digest, 1, 16) = ? AND COALESCE(s.is_private, 0) = 0`, itemId, p.accountId, version);
+    `SELECT c.${size} AS bytes, c.digest FROM item_covers c JOIN items i ON i.id = c.item_id AND i.image_url = c.url
+      WHERE c.item_id = ? AND c.account_id = ? AND c.state = 'stored' AND substr(c.digest, 1, 16) = ?`, itemId, p.accountId, version);
   if (!row?.bytes) throw notFound(server.api.images.thatPicture);
   return { bytes: row.bytes, digest: `${size === "large" ? "l" : "s"}${row.digest}` };
 }

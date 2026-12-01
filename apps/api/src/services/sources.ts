@@ -452,7 +452,7 @@ export async function setSourcePrivacy(app: App, p: Principal, id: string, makeP
           app.db.run("UPDATE jobs SET status = 'cancelled', lease_id = NULL, updated_at = ? WHERE kind = 'capture.fulltext' AND status IN ('queued', 'leased') AND json_extract(payload, '$.captureId') = ?", nowIso(), c.id);
         }
         // A worker holding one loses its lease: its result is refused, and the job doesn't come back after a crash.
-        app.db.run(`UPDATE jobs SET status = 'cancelled', lease_id = NULL, updated_at = ? WHERE kind IN ('capture.images', 'item.cover') AND status IN ('queued', 'leased')
+        app.db.run(`UPDATE jobs SET status = 'cancelled', lease_id = NULL, updated_at = ? WHERE kind = 'capture.images' AND status IN ('queued', 'leased')
           AND json_extract(payload, '$.itemId') IN (SELECT id FROM items WHERE source_id = ?)`, nowIso(), id);
         // Item titles already shown in its notifications are not shown again.
         app.db.run("UPDATE notifications SET body = NULL WHERE source_id = ? AND kind = 'arrivals'", id);

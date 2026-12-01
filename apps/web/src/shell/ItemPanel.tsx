@@ -272,8 +272,8 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
         {item.kind === "post" && !gallery.length && postPicture && !(html ?? "").includes(postPicture) ? <img className="p-pic" src={postPicture} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : null}
         {/* One element with and without a cover, so a cover that arrives while the item is open moves neither focus nor scroll. */}
         <div className={bannered ? "p-head has-cover" : "p-head"}>
-          {bannered ? <span className="cover-bg" aria-hidden="true">{coverSmall ? <img src={coverSmall} alt="" referrerPolicy="no-referrer" /> : null}</span> : null}
-          {bannered ? <img className="cover" src={coverSrc} alt="" decoding="async" referrerPolicy="no-referrer" onError={() => setCoverBroken(coverSrc)} /> : null}
+          {bannered ? <span className="cover-bg" aria-hidden="true">{coverSmall ? <img src={coverSmall} alt="" /> : null}</span> : null}
+          {bannered ? <img className="cover" src={coverSrc} alt="" decoding="async" onError={() => setCoverBroken(coverSrc)} /> : null}
           <div className="p-heading">
             {renaming ? <RenameTitle itemId={item.id} title={item.title} onDone={() => setRenaming(false)} /> : <h2 className="p-title" ref={titleRef} tabIndex={-1} dir="auto">{item.title}</h2>}
             {item.author ? <p className="p-by" dir="auto">{displayAuthors(item.author)}</p> : null}

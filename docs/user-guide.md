@@ -300,7 +300,7 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
   itself, and in lists, cards and the player. PURSS keeps two small copies of the cover (WebP), made when the episode
   arrives or, for an older one, when it is first shown, which takes a few seconds; until then, and for an episode without a
   cover or whose cover is only the show's art again, the show's art stands in lists and the item has no banner. A private
-  source's covers are not fetched by PURSS: the item shows the publisher's own picture.
+  source's episodes show theirs the same way.
 - **Listen or Watch comes first** in the item's panel, above State and Keep, and is the item's main button. A podcast's episode
   has no **Open original**: it offers **Open the show's website** when the feed names one (a feed that names only itself doesn't
   count), and nothing otherwise. The row's **…** menu follows the same rule. **Copy link to the original** still copies the

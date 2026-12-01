@@ -244,8 +244,6 @@ test("an episode shows the cover this PURSS serves, and in a list never the publ
   assert.equal(itemPicture(waiting, art), art, "the show's art until there is a copy");
   assert.equal(bannerCover(waiting), null);
   assert.equal(playablePicture(waiting, art), "https://cdn.example/ep.png", "the apps' own players take the publisher's picture");
-  const priv = { kind: "podcast", imageUrl: "https://cdn.example/ep.png" };
-  assert.deepEqual(bannerCover(priv), { src: priv.imageUrl, small: priv.imageUrl }, "a private source's episode: the publisher's own");
-  assert.equal(bannerCover({ kind: "video", imageUrl: "https://cdn.example/v.png" }), null);
+  assert.equal(bannerCover({}), null, "anything but a podcast");
   for (const bad of ["https://evil.example/cover?v=1", "//evil.example/api/items/x/cover?v=1", "/api/items/itm_1/cover", "/api/items/itm_1/cover?v=1&x=2"]) assert.equal(ownCover({ coverUrl: bad }), null, bad);
 });

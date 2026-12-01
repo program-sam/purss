@@ -435,8 +435,8 @@ itself makes no new version of the item. An `item.cover` job has the worker fetc
 512 px); the API checks they are small WebPs and stores them in `item_covers` with the address they were made from, or that the
 picture is the show's art again, or no usable cover. Copies are asked for when an episode that isn't Ignored arrives (discovered
 in the last 30 days), and otherwise when a list or the item is read. Cover jobs are leased after every other kind and two at a
-time, an opened episode's first. `GET /api/items/:id/cover?v=<digest>[&size=large]` serves them to the owning account; a private
-source's pictures are never fetched. They are re-derivable: not exported, not counted, forgotten after 90 days unless the episode
+time, an opened episode's first. `GET /api/items/:id/cover?v=<digest>[&size=large]` serves them to the owning account only, a private
+source's episodes' as well. They are re-derivable: not exported, not counted, forgotten after 90 days unless the episode
 is kept, To listen or In progress.
 
 **Storage ledger.** Usage is the sum of measured, live stored objects (item versions, readable copies,

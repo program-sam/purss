@@ -129,7 +129,8 @@ redirects.
 
 **Private feed links.** A source whose address is a secret (a members' feed with a key in it) is
 stored as a file under `secrets/source-urls/`, never in the database, in job payloads, in exports,
-in logs or in a shared page. The secret link itself is never used for an icon or a directory lookup.
+in logs or in a shared page. The secret link itself is never used for an icon or a directory lookup. An episode's cover is
+fetched from the address its feed gives, a private source's too, and its copies are served to that account alone.
 FreshRSS holds the address, since it must fetch it. Whether an address looks private is a heuristic
 that only warns; the per-source private flag, set when the source is followed, decides.
 

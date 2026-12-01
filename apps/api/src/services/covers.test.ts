@@ -117,27 +117,29 @@ test("what isn't a small WebP is never stored, and an answer about another pictu
   assert.equal(s.app.db.get("SELECT 1 FROM item_covers"), undefined);
 });
 
-test("a private source's pictures are never fetched, and a backlog's and an old episode's only when shown", async (t) => {
-  const priv = setup(t, { isPrivate: true });
-  priv.sync(episode());
-  assert.equal("coverUrl" in priv.only(), false);
-  queueShownCovers(priv.app, [{ ...priv.only(), coverUrl: null }]);
-  assert.equal(jobs(priv.app).length, 0);
+test("a private source's episode has its cover like any other, also when its source becomes private meanwhile", async (t) => {
+  const s = setup(t, { isPrivate: true });
+  s.sync(episode());
+  answer(s.app, await found());
+  const item = s.only();
+  assert.ok(item.coverUrl);
+  assert.equal(readable(s.app, s.p, item.id), true);
+  assert.equal(readable(s.app, makeOwner(s.app, { admin: false }), item.id), false, "only its own account's");
 
+  const open = setup(t);
+  open.sync(episode());
+  const under = lease(open.app);
+  await setSourcePrivacy(open.app, open.p, open.sourceId, true);
+  assert.equal(completeLeasedJob(open.app, under.id, under.leaseId, await found()), true);
+  assert.ok(open.only().coverUrl);
+});
+
+test("a backlog's and an old episode's cover is asked for only when shown", (t) => {
   const s = setup(t);
   s.sync(episode({ crawledAt: addSeconds(-60 * 86_400), publishedAt: addSeconds(-60 * 86_400) }));
   assert.equal(jobs(s.app).length, 0);
   queueShownCovers(s.app, [s.only()]);
   assert.equal(jobs(s.app).length, 1);
-  // Made private meanwhile: what waits or is under way is dropped, a late answer is not stored, and a copy stored earlier is not served.
-  const id = s.only().id;
-  const under = lease(s.app);
-  await setSourcePrivacy(s.app, s.p, s.sourceId, true);
-  assert.equal(completeLeasedJob(s.app, under.id, under.leaseId, await found()), false);
-  completeCover(s.app, { itemId: id, url: COVER }, await found());
-  assert.equal(s.app.db.get("SELECT 1 FROM item_covers"), undefined);
-  s.app.db.run("INSERT INTO item_covers (item_id, account_id, url, state, small, large, digest, checked_at) VALUES (?, ?, ?, 'stored', x'00', x'00', 'd', ?)", id, s.p.accountId, COVER, nowIso());
-  assert.equal(readable(s.app, s.p, id), false);
 });
 
 test("a few covers are handed out at a time, after everything else: an opened episode first, then a shown list from its top", (t) => {

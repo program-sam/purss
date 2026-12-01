@@ -194,13 +194,10 @@ export function ownCover(item: { coverUrl?: string | null }, size: "small" | "la
   return size === "large" ? `${item.coverUrl}&size=large` : item.coverUrl;
 }
 
-/** The cover above an episode, and a small copy of it for the blurred backdrop: this PURSS's copies, or for a private source the publisher's own picture. */
-export function bannerCover(item: { kind: string; imageUrl: string | null; coverUrl?: string | null }): { src: string; small: string } | null {
-  if (item.kind !== "podcast") return null;
+/** The cover above an episode, and a small copy of it for the blurred backdrop. */
+export function bannerCover(item: { coverUrl?: string | null }): { src: string; small: string } | null {
   const small = ownCover(item);
-  if (small) return { src: ownCover(item, "large")!, small };
-  const own = item.coverUrl === undefined ? safeImage(item.imageUrl) : null;
-  return own ? { src: own, small: own } : null;
+  return small ? { src: ownCover(item, "large")!, small } : null;
 }
 
 /** The picture a player outside the page shows (the system's controls, the car): they take a publisher's https picture or the show's art. */

@@ -53,7 +53,7 @@ export function toDTO(r: ItemRow, kept?: KeptDisplay): ItemDTO {
     excerpt: excerptBeyondTitle(r.title, displayExcerpt(r.excerpt)), imageUrl: shownImage(r), durationSeconds: r.duration_seconds, readMinutes: r.read_minutes, doi: r.doi,
     publishedAt: r.published_at, discoveredAt: r.discovered_at, listedAt: r.listed_at, workflow: r.workflow, revision: r.revision, workflowRevision: r.workflow_revision, playbackWorkflowSessionId: r.playback_workflow_session, stateVersion: r.state_version, isNew: r.is_new === 1,
     progress: r.progress, opened: r.opened_at !== null, basketIds: r.basket_ids ? r.basket_ids.split(",") : [], curatorNote: r.curator_note,
-    ...(r.kind === "podcast" && r.is_private !== 1 ? { coverUrl: r.cover?.startsWith("stored:") ? coverUrl(r.id, r.cover.slice(7)) : null } : {}),
+    ...(r.kind === "podcast" ? { coverUrl: r.cover?.startsWith("stored:") ? coverUrl(r.id, r.cover.slice(7)) : null } : {}),
     media: itemMedia(r.enclosures),
     linkIsMedia,
     annotatedAt: r.annotated_at,
