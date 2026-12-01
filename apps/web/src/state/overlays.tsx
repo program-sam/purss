@@ -1,4 +1,4 @@
-import type { ShareTarget } from "@purss/domain";
+import type { PublicationTarget } from "@purss/domain";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
@@ -26,7 +26,7 @@ export type Overlay =
   | { kind: "ai-filter"; sourceId?: string; collectionId?: string }
   | { kind: "keep-in"; itemIds: string[] }
   | { kind: "delete-items"; itemIds: string[] }
-  | { kind: "share"; target: ShareTarget; targetId: string; name: string };
+  | { kind: "publish"; target: PublicationTarget; targetId: string; name: string };
 
 type Ctx = { overlay: Overlay | null; open: (o: Overlay) => void; close: () => void };
 const OverlayCtx = createContext<Ctx | null>(null);

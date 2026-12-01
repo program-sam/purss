@@ -5,7 +5,7 @@ import { escapeHtml, hasCredentialShape, httpUrlOrNull } from "./text-safety.ts"
 import { server } from "@purss/translations/server";
 
 /*
- * The pages anyone can open without signing in: shared baskets and collections, their report form, and the
+ * The pages anyone can open without signing in: published baskets and collections, their report form, and the
  * follow page that a "Follow" button on any site points at. Server-rendered, no scripts, no
  * external resources, one stylesheet.
  */
@@ -70,7 +70,7 @@ export const followTarget = publicLink;
 
 /**
  * The page behind a "Follow in PURSS" button: follow here, or take the address to another reader.
- * `name` is what is being followed when it is known (a shared page on this installation); else the feed's host.
+ * `name` is what is being followed when it is known (a published page on this installation); else the feed's host.
  */
 export function renderFollowPage(app: App, feed: string, known: { name: string; by: string; atom: boolean } | null = null): string {
   const add = `${appUrl("/")}?dialog=add&url=${encodeURIComponent(feed)}`;
@@ -84,7 +84,7 @@ export function renderFollowPage(app: App, feed: string, known: { name: string; 
     // Feed readers given this page's address find the feed from here, as they would on the site itself.
     // Its format is known only for this installation's own (Atom) feeds; others are announced as RSS, which readers treat as "a feed".
     head: `<link rel="alternate" type="${known?.atom ? "application/atom+xml" : "application/rss+xml"}" title="${escapeHtml(name)}" href="${escapeHtml(feed)}">\n`,
-    body: server.api.publicPages.followBody(escapeHtml(name), known ? server.api.publicPages.sharedBy(escapeHtml(known.by)) : "", PRODUCT_NAME, escapeHtml(feed), escapeHtml(add), home ? server.api.publicPages.newToProduct(PRODUCT_NAME, escapeHtml(home)) : ""),
+    body: server.api.publicPages.followBody(escapeHtml(name), known ? server.api.publicPages.publishedBy(escapeHtml(known.by)) : "", PRODUCT_NAME, escapeHtml(feed), escapeHtml(add), home ? server.api.publicPages.newToProduct(PRODUCT_NAME, escapeHtml(home)) : ""),
   });
 }
 

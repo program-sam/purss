@@ -470,7 +470,7 @@ export default {
         title: (title: string) => `Unfollow ${title}?`,
         unfollow: "Unfollow",
         hint: "You'll get no new items, and the source leaves your collections. Kept items stay in their baskets. Items with your highlights or notes stay findable. All other items disappear from your lists and search.",
-        deleteHint: "Frees storage. This can't be undone. Kept items, shared items and items with your highlights or notes are never deleted.",
+        deleteHint: "Frees storage. This can't be undone. Kept items, items with public notes and items with your highlights or notes are never deleted.",
         alsoDelete: "Also delete the items you haven't kept",
         followAgain: "You can follow it again later by pasting its link in Add source.",
       },

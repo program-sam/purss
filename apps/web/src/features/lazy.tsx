@@ -10,21 +10,21 @@ function Loading() {
 const wrap = (node: ReactNode) => <Suspense fallback={<Loading />}>{node}</Suspense>;
 
 const Data = lazy(() => import("./data/DataPage.tsx").then((m) => ({ default: m.DataPage })));
-const Sharing = lazy(() => import("./sharing/SharingPage.tsx").then((m) => ({ default: m.SharingPage })));
+const Publications = lazy(() => import("./publishing/PublicationsPage.tsx").then((m) => ({ default: m.PublicationsPage })));
 const Review = lazy(() => import("./review/ReviewPage.tsx").then((m) => ({ default: m.ReviewPage })));
 const Discover = lazy(() => import("./discover/DiscoverPage.tsx").then((m) => ({ default: m.DiscoverPage })));
 const DiscoverCategory = lazy(() => import("./discover/DiscoverPage.tsx").then((m) => ({ default: m.CatalogueCategoryPage })));
 const Admin = lazy(() => import("./admin/AdminPage.tsx").then((m) => ({ default: m.AdminPage })));
-const Share = lazy(() => import("./sharing/ShareDialog.tsx").then((m) => ({ default: m.ShareDialog })));
+const Publish = lazy(() => import("./publishing/PublishDialog.tsx").then((m) => ({ default: m.PublishDialog })));
 const OpmlFile = lazy(() => import("./data/OpmlDialog.tsx").then((m) => ({ default: m.OpenedOpmlFile })));
 
 export const DataPageRoute = () => wrap(<Data />);
-export const SharingPageRoute = () => wrap(<Sharing />);
+export const PublicationsPageRoute = () => wrap(<Publications />);
 export const ReviewPageRoute = () => wrap(<Review />);
 export const DiscoverPageRoute = () => wrap(<Discover />);
 export const discoverCategoryRoute = (id: CatalogueCategory) => () => wrap(<DiscoverCategory id={id} />);
 export const AdminPageRoute = () => wrap(<Admin />);
-/** The Share popup of a basket or collection, opened from its page or from Sharing. */
-export const ShareRoute = (p: { kind: "basket" | "collection"; id: string; name: string; onClose: () => void }) => <Suspense fallback={null}><Share {...p} /></Suspense>;
+/** The Publish popup of a basket or collection, opened from its page or from the Published pages page. */
+export const PublishRoute = (p: { kind: "basket" | "collection"; id: string; name: string; onClose: () => void }) => <Suspense fallback={null}><Publish {...p} /></Suspense>;
 /** An OPML file opened with the desktop app. */
 export const OpmlFileRoute = (p: { name: string; text: string; onClose: () => void }) => <Suspense fallback={null}><OpmlFile {...p} /></Suspense>;

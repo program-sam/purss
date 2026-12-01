@@ -5,7 +5,7 @@ import { featurePages } from "./features/pages.tsx";
 
 /**
  * Registration point for pages that live inside the PURSS shell but are built separately:
- * data export and import (/settings/data), sharing (/sharing),
+ * data export and import (/settings/data), published pages (/published),
  * engine review (/review) and administration (/admin), listed in features/pages.tsx. A page appears
  * here only when it is real, so the UI never links to a route that renders nothing.
  *
@@ -13,7 +13,7 @@ import { featurePages } from "./features/pages.tsx";
  * before the router is created). The shell supplies the header, sidebar, item panel and popups;
  * the page supplies the content of `<main>`.
  *
- * - `path`      absolute path, e.g. "/sharing"
+ * - `path`      absolute path, e.g. "/published"
  * - `title`     breadcrumb and document title
  * - `parent`    optional breadcrumb parent: { label, to }
  * - `nav`       optional entry in the sidebar footer; omit for pages reached from elsewhere

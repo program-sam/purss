@@ -6,7 +6,7 @@ import { workflowLabel } from "../lib/constants.ts";
 import { timeAgo } from "../lib/format.ts";
 import { itemDate, itemExcerpt, itemPicture } from "../lib/items.ts";
 import { memo, useId, useState } from "react";
-import { CopyTag, NewDot, KeptTag, NoteLine, PendingMark, SharedBy, WfTag, useFace, useItemLabel } from "./item-bits.tsx";
+import { CopyTag, NewDot, KeptTag, NoteLine, PendingMark, PublishedBy, WfTag, useFace, useItemLabel } from "./item-bits.tsx";
 import { DownloadedTag } from "../downloads/DownloadedTag.tsx";
 import { DownloadRing, progressFraction } from "../downloads/DownloadRing.tsx";
 import { useDownload } from "../downloads/hooks.ts";
@@ -114,7 +114,7 @@ export const ItemRow = memo(function ItemRow({ item, bare = false }: { item: Ite
           <span className="title" dir="auto">{item.title}</span>
           {excerpt ? <span className="ex" id={excerptId} dir="auto">{excerpt}</span> : null}
           {c.basket ? <NoteLine item={item} id={noteId} /> : null}
-          <span className="row-s"><span className="sn" dir="auto">{face.name}</span><time className="when" dateTime={itemDate(item)}>{when}</time><SharedBy curator={face.curator} /><WfTag workflow={item.workflow} kind={item.kind} />{c.basket ? <CopyTag item={item} /> : <KeptTag item={item} />}<PendingMark id={item.id} /><DownloadedTag itemId={item.id} /></span>
+          <span className="row-s"><span className="sn" dir="auto">{face.name}</span><time className="when" dateTime={itemDate(item)}>{when}</time><PublishedBy curator={face.curator} /><WfTag workflow={item.workflow} kind={item.kind} />{c.basket ? <CopyTag item={item} /> : <KeptTag item={item} />}<PendingMark id={item.id} /><DownloadedTag itemId={item.id} /></span>
         </span>
         <RowThumb item={item} sourceIconUrl={face.iconUrl} />
       </button>

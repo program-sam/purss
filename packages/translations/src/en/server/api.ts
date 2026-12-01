@@ -335,7 +335,7 @@ export default {
       secretAddressesLeftOut: "Addresses that carry a password or access key are left out of item links and media.",
       temporaryDataNotExported: "Readable-text captures that were still in progress, and temporary data (undo history, pending confirmations, discovery previews, notifications), are not exported.",
       onlySavedIncluded: "Only text and links that were actually saved are included. Pages, images, audio and video that were never captured are not, and may no longer exist at their original address.",
-      sharingExported: "Sharing settings and public notes are exported; importing them never shares anything.",
+      publishingExported: "Publishing settings and public notes are exported; importing them never publishes anything.",
       notExport: "That file isn't a PURSS export.",
       noReadableVersion: "That export file has no readable version.",
       newerVersion: "That export was made by a newer version of PURSS. Update this installation before importing it.",
@@ -365,8 +365,8 @@ export default {
       nameInUse: (table: string, name: string) => `You already have a ${table === "baskets" ? "basket" : "collection"} called “${name}”. Pick another name.`,
       onlyFilterCollections: "Only filter collections have a filter.",
       notGroupingSources: "This collection doesn't group sources.",
-      takenDownHosted: "PURSS took this shared page down after a report, so it can't be deleted until the report is reviewed.",
-      takenDownAdministrator: "An administrator took this shared page down after a report, so it can't be deleted until they restore the page.",
+      takenDownHosted: "PURSS took this published page down after a report, so it can't be deleted until the report is reviewed.",
+      takenDownAdministrator: "An administrator took this published page down after a report, so it can't be deleted until they restore the page.",
       reviewConfirm: "Please review what will happen and confirm again.",
       reviewDeleteConfirm: "Please review what will be deleted and confirm again.",
     },
@@ -527,7 +527,7 @@ export default {
       itemsOrphaned: (count: number) => `${count} ${count === 1 ? "item refers" : "items refer"} to a source that isn't in the file and will be filed under “Saved links”.`,
       pinsAlreadyHere: (count: number) => `${count} ${count === 1 ? "basket pin is" : "basket pins are"} already in your PURSS and won't be repeated.`,
       annotationsOverLimit: (count: number, max: number) => `${count} ${count === 1 ? "highlight or note wasn't" : "highlights or notes weren't"} added because ${count === 1 ? "its item already has" : "their items already have"} the most an item can hold (${max}).`,
-      sharingSwitchedOff: "Sharing settings come in switched off. Nothing is shared until you review it and share again.",
+      publishingSwitchedOff: "Publishing settings come in switched off. Nothing is published until you review it and publish it.",
       settingsKept: "Your current settings were kept; the settings in the file were not applied.",
       importTooLarge: "That export has more in it than PURSS can import at once.",
       notJsonExport: "That file isn't a PURSS export (it isn't valid JSON).",
@@ -541,9 +541,9 @@ export default {
     },
     publicPages: {
       followTitle: (name: string) => `Follow ${name}`,
-      followBody: (name: string, shared: string, product: string, feed: string, add: string, newHere: string) => `<header>
+      followBody: (name: string, byline: string, product: string, feed: string, add: string, newHere: string) => `<header>
     <h1>Follow ${name}</h1>
-    ${shared}<p class="about">Get its new posts in your ${product}, next to everything else you follow. You see a preview before anything is followed.</p>
+    ${byline}<p class="about">Get its new posts in your ${product}, next to everything else you follow. You see a preview before anything is followed.</p>
     </header>
     <main id="main">
     <div class="card">
@@ -556,7 +556,7 @@ export default {
     ${newHere}
     </div>
     </main>`,
-      sharedBy: (by: string) => `<p class="by">Shared by ${by}</p>\n`,
+      publishedBy: (by: string) => `<p class="by">Published by ${by}</p>\n`,
       newToProduct: (product: string, home: string) => `<p style="margin:.6rem 0 0">New to this? ${product} is a calm place to follow blogs, news, YouTube channels and podcasts, without an algorithm. <a href="${home}">See how it works</a>.</p>`,
       followErrorTitle: "This follow link doesn't work",
       followErrorBody: "<header><h1>This follow link doesn't work</h1></header><main id=\"main\"><p>It should carry a web address starting with http:// or https://. Ask whoever made the link to check it.</p></main>",
@@ -584,20 +584,20 @@ export default {
       onThisDayMany: (count: number) => `On this day: ${count} things you kept`,
       thatReminder: "That reminder",
     },
-    shares: {
-      statementIntro: "Sharing makes this page and its feed readable by anyone who has the link, with no sign-in, and it keeps showing what you add from now on. ",
+    publications: {
+      statementIntro: "Publishing makes this page and its feed readable by anyone who has the link, with no sign-in, and it keeps showing what you add from now on. ",
       statementListed: "You chose to let search engines list it, so people can also find it by searching. ",
       statementNotListed: "Search engines are asked not to index it, but that is a request, not access control. ",
-      statementOutro: "You can pause or stop sharing at any time, but copies that people or feed readers have already fetched, cached or kept can't be recalled.",
+      statementOutro: "You can pause or stop publishing at any time, but copies that people or feed readers have already fetched, cached or kept can't be recalled.",
       listingStatement: "Search engines may list this page from their next visit, so people can find it by searching. Turning it off later asks them to drop it, but they decide when.",
       revocationNotice: "The page and feed no longer show. Copies that were already fetched, cached or kept by others can't be recalled.",
-      takenDownHosted: "PURSS took this page down after a report, so it can't be shared again. The reason is shown above.",
-      takenDownAdministrator: "An administrator took this page down after a report, so it can't be shared again. The reason is shown above.",
-      plusOnly: "Sharing a basket or collection as a public page is part of Plus.",
-      rulesUnreadable: "This filter collection's rules can't be read, so it can't be shared.",
-      usesReadingState: "This filter collection uses your reading state (such as To read, New, opened or saved text), so sharing it would show what you read. Change its rules to share it.",
-      thatSharedPage: "That shared page",
-      thatItemOnPage: "That item on this shared page",
+      takenDownHosted: "PURSS took this page down after a report, so it can't be published again. The reason is shown above.",
+      takenDownAdministrator: "An administrator took this page down after a report, so it can't be published again. The reason is shown above.",
+      plusOnly: "Publishing a basket or collection as a public page is part of Plus.",
+      rulesUnreadable: "This filter collection's rules can't be read, so it can't be published.",
+      usesReadingState: "This filter collection uses your reading state (such as To read, New, opened or saved text), so publishing it would show what you read. Change its rules to publish it.",
+      thatPublishedPage: "That published page",
+      thatItemOnPage: "That item on this published page",
       notePublic: "This page is public, so the note shows on it and in its feed now.",
       basketShows: (name: string) => `Everything you keep in “${name}” shows on the page, including what you add later.`,
       collectionUsesBaskets: "This collection's rules use your baskets, so the page shows which items you keep.",
@@ -606,17 +606,17 @@ export default {
       publicNotesShow: (notes: number) => `${notes === 1 ? "1 public note" : `${notes} public notes`} you wrote for this page will show, with the name you chose.`,
       noLongerExists: "This basket or collection no longer exists.",
       reviewVisitors: "Please review what visitors will see and confirm again.",
-      settingsChanged: "The sharing settings changed since you reviewed them. Please review again.",
+      settingsChanged: "The publishing settings changed since you reviewed them. Please review again.",
       onlyPublicPaused: "Only a public page can be paused.",
       takenDownStaysOffHosted: "PURSS took this page down after a report. It stays switched off until the report is reviewed.",
       takenDownStaysOffAdministrator: "An administrator took this page down; it stays switched off until they restore it.",
       stopped: "Stopped.",
       nothingHereYet: "<p class=\"empty\">Nothing here yet.</p>",
-      pageTitle: (title: string, curator: string) => `${title} · shared by ${curator}`,
-      madeWith: (home: string, name: string) => `Made with <a href="${home}">${name}</a>: share your own baskets and collections as a page and a feed. · `,
+      pageTitle: (title: string, curator: string) => `${title} · published by ${curator}`,
+      madeWith: (home: string, name: string) => `Made with <a href="${home}">${name}</a>: publish your own baskets and collections as a page and a feed. · `,
       pageBody: (title: string, curator: string, description: string, follow: string, feed: string, list: string, home: string, report: string) => `<header>
     <h1>${title}</h1>
-    <p class="by">Shared by ${curator}</p>
+    <p class="by">Published by ${curator}</p>
     ${description}
     <div class="acts"><a class="btn primary sm" href="${follow}" title="Get what ${curator} adds next, in your PURSS or any feed reader">Follow</a><a class="feed" href="${feed}">Feed</a></div>
     </header>
@@ -624,23 +624,23 @@ export default {
     ${list}
     </main>
     <footer>
-    <p>These are links shared by ${curator}. The articles belong to their authors and sites.</p>
+    <p>These are links published by ${curator}. The articles belong to their authors and sites.</p>
     <p>${home}<a href="${report}">Report this page</a></p>
     </footer>`,
       tooManyRequests: "Too many requests. Please wait a minute and try again.",
       chooseWhatsWrong: "Please choose what's wrong with the page.",
       sayMore: "Please say a little more about what's wrong (at least a few words).",
       tooManyReports: "You've sent several reports in a short time. Please try again in an hour.",
-      reportedTitle: (title: string) => `A shared page was reported: ${title}`,
+      reportedTitle: (title: string) => `A published page was reported: ${title}`,
       reportedBody: (reason: string) => `${reason}. Review it in Administration → Reports.`,
       thatReportedPage: "That reported page",
       writeReason: "Write the reason the owner will see.",
       alreadyTakenDown: "That page is already taken down.",
-      takenDownTitle: (title: string) => `Your shared page “${title}” was taken down`,
-      takenDownBody: (mode: string, text: string) => `${mode === "hosted" ? "PURSS took its page and feed down after a report" : "An administrator took its page and feed down after a report"}: ${text} You can still change it, but not share it again until the report is reviewed.`,
+      takenDownTitle: (title: string) => `Your published page “${title}” was taken down`,
+      takenDownBody: (mode: string, text: string) => `${mode === "hosted" ? "PURSS took its page and feed down after a report" : "An administrator took its page and feed down after a report"}: ${text} You can still change it, but not publish it again until the report is reviewed.`,
       notTakenDown: "That page isn't taken down.",
-      canShareAgainTitle: (title: string) => `Your shared page “${title}” can be shared again`,
-      canShareAgainBody: (mode: string) => `${mode === "hosted" ? "PURSS lifted the takedown" : "An administrator lifted the takedown"}. It is still paused: review it and share it again when you're ready.`,
+      canPublishAgainTitle: (title: string) => `Your published page “${title}” can be published again`,
+      canPublishAgainBody: (mode: string) => `${mode === "hosted" ? "PURSS lifted the takedown" : "An administrator lifted the takedown"}. It is still paused: review it and publish it again when you're ready.`,
       thatOpenReport: "That open report",
     },
     sources: {
@@ -697,14 +697,14 @@ export default {
       homeListsSelect: "Home's lists can't be selected as a whole.",
       staleNote: (days: number, retention: number) => `New items last arrived ${days} day${days === 1 ? "" : "s"} ago. Everything you have is still here, but the engine drops entries it hasn't passed on after ${retention} days, so a longer gap can't be filled in later.`,
     },
-    sharingRoute: {
+    publicationsRoute: {
       privateFeedLink: "This address has a key or token in it, so it looks like a private feed. A Follow button would show it to everyone; use the site's public feed address instead.",
       enterFeedAddress: "Enter a full feed address starting with https:// or http://.",
-      notFoundPage: "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex, nofollow\"><title>Not found</title><style>body{font:16px/1.55 system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1c2431}@media (prefers-color-scheme:dark){body{background:#181c22;color:#e8edf4}}</style></head><body><h1>Not found</h1><p>This page doesn't exist, or it isn't shared right now.</p></body></html>",
+      notFoundPage: "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex, nofollow\"><title>Not found</title><style>body{font:16px/1.55 system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1c2431}@media (prefers-color-scheme:dark){body{background:#181c22;color:#e8edf4}}</style></head><body><h1>Not found</h1><p>This page doesn't exist, or it isn't published right now.</p></body></html>",
       reportTitle: (title: string) => `Report ${title}`,
       reportFormBody: (title: string, curator: string, error: string, action: string, reasons: string, details: string, contact: string, slug: string) => `<header>
     <h1>Report this page</h1>
-    <p class="about">“${title}”, shared by ${curator}. Your report goes to the people who run this site, who can take down pages that break the law or the terms of use.</p>
+    <p class="about">“${title}”, published by ${curator}. Your report goes to the people who run this site, who can take down pages that break the law or the terms of use.</p>
     </header>
     <main id="main">
     ${error}

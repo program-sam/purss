@@ -16,7 +16,7 @@ import { unfollowSource } from "./sources.ts";
 import { searchItems } from "./search.ts";
 import { homeOverview } from "./home.ts";
 import { collectionStats, sourceStats } from "./statistics.ts";
-import { projection, saveShare } from "./shares.ts";
+import { projection, savePublication } from "./publications.ts";
 
 /*
  * What a list, a collection's count, a search and Home show is decided in one place (item-view.ts). These tests ask the interface
@@ -276,14 +276,14 @@ test("a readable copy that failed counts as failed in the bell's list and in a c
   assert.deepEqual(inCollection("pending"), idsOf(expected.pending), "a collection's rule: the copy is on its way");
 });
 
-test("a shared page leaves out what only the person's own notes keep in their list, and is in the order of the dates it shows", (t) => {
+test("a published page leaves out what only the person's own notes keep in their list, and is in the order of the dates it shows", (t) => {
   const w = build();
   t.after(w.cleanup);
   // Highlights and notes are private: an unfollowed source's item that only they keep in the owner's list is not on the public page.
-  saveShare(w.app, w.p, "collection", w.collections.everything, { curatorName: "Mara", description: null, listed: false });
-  const share = w.app.db.get<{ id: string; target_kind: "collection"; target_id: string; account_id: string }>("SELECT id, target_kind, target_id, account_id FROM shares")!;
+  savePublication(w.app, w.p, "collection", w.collections.everything, { curatorName: "Mara", description: null, listed: false });
+  const publication = w.app.db.get<{ id: string; target_kind: "collection"; target_id: string; account_id: string }>("SELECT id, target_kind, target_id, account_id FROM publications")!;
   const owned = new Set(rowsOf(w, { scope: `collection:${w.collections.everything}`, filter: "all" }));
-  const page = projection(w.app, share, 100_000)!.map((i) => i.itemId);
+  const page = projection(w.app, publication, 100_000)!.map((i) => i.itemId);
   const notesOnly = w.items.filter((i) => owned.has(i.id) && i.source !== null && !w.followed.has(i.source) && i.source !== w.sources.hand && i.annotated && !i.kept).map((i) => i.id);
   assert.ok(notesOnly.length > 0, "the owner's list shows some");
   assert.deepEqual(page.filter((id) => notesOnly.includes(id)), [], "the public page shows none");
@@ -291,7 +291,7 @@ test("a shared page leaves out what only the person's own notes keep in their li
   // The page's order is that of the publication dates it shows; the owner's list goes by when the items arrived.
   const newest = w.app.db.get<{ id: string }>(`SELECT id FROM items WHERE id IN (SELECT value FROM json_each(?)) ORDER BY published_at DESC LIMIT 1`, JSON.stringify(page))!.id;
   w.app.db.run("UPDATE items SET listed_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", newest);
-  assert.equal(projection(w.app, share, 100_000)![0]!.itemId, newest);
+  assert.equal(projection(w.app, publication, 100_000)![0]!.itemId, newest);
   assert.equal(rowsOf(w, { scope: `collection:${w.collections.everything}`, filter: "all" }).at(-1), newest);
 });
 

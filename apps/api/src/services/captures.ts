@@ -19,7 +19,7 @@ export const CAPTURE_RESERVE_BYTES = 1_500_000;
 /** Seconds between the automatic captures of one PURSS, so a burst of new items doesn't hammer their sites. */
 export const AUTO_CAPTURE_SPACING_SECONDS = 4;
 
-/** Full articles apply to ordinary feeds, followed shared pages included; never to private, video, podcast or hand-kept sources. */
+/** Full articles apply to ordinary feeds, followed published pages included; never to private, video, podcast or hand-kept sources. */
 export function fullTextAvailable(source: { kind: string; is_private: number; builtin?: string | null }): boolean {
   // The news source's posts are whole already; their page is this server's.
   return source.is_private === 0 && !source.builtin && (source.kind === "feed" || source.kind === "publication");

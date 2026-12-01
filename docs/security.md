@@ -129,7 +129,7 @@ redirects.
 
 **Private feed links.** A source whose address is a secret (a members' feed with a key in it) is
 stored as a file under `secrets/source-urls/`, never in the database, in job payloads, in exports,
-in logs or in a shared page. The secret link itself is never used for an icon or a directory lookup. An episode's cover is
+in logs or in a published page. The secret link itself is never used for an icon or a directory lookup. An episode's cover is
 fetched from the address its feed gives, a private source's too, and its copies are served to that account alone.
 FreshRSS holds the address, since it must fetch it. Whether an address looks private is a heuristic
 that only warns; the per-source private flag, set when the source is followed, decides.
@@ -269,7 +269,7 @@ account can't sign in and its sessions, apps and codes end at once (assistants s
 resume with the account).
 
 The Administration area has fixed, audited operations: health, jobs (retry or cancel), accounts
-(display name, email address, status, storage use, limits), invitations, reports about shared pages,
+(display name, email address, status, storage use, limits), invitations, reports about published pages,
 Smart filter and assistant switches, the installation's news and the audit log. It shows no item
 titles, reading history, notes, tokens or sign-in details; the one trace of what accounts follow is
 the bridge log's list of failing public sources (a Telegram channel name, for instance), kept with no
@@ -281,7 +281,7 @@ visitors saw it in a sandboxed frame with its links disabled.
 **Audit log.** Each event has a time, the acting account (none for a visitor or a host-level command),
 an action, a target, an outcome and an optional detail. It covers sign-ins and failures, changes to
 sign-in methods, password and address changes, app connections and revocations, assistant tokens and
-grants, invitations, administrator changes, exports and imports, sharing, reports and takedowns,
+grants, invitations, administrator changes, exports and imports, publishing, reports and takedowns,
 account deletion, and administrator CLI commands (`cli_*`). It holds no content, secrets or IP addresses;
 addresses are masked and error texts are redacted. PURSS never deletes audit events, and they keep
 the bare account id after an account is deleted.
@@ -383,7 +383,7 @@ and a person turns it on for their account. [Assistants](assistants.md) has the 
 this is the security model.
 
 - **Who it acts as.** The token's account, never an administrator and never a recent sign-in. The
-  tools can't delete anything permanently, share, export, change sign-in methods or administer
+  tools can't delete anything permanently, publish, export, change sign-in methods or administer
   ([what is not offered](assistants.md#what-is-not-offered)).
   Cookies are ignored at `/mcp`, and a request with another web origin is refused (DNS rebinding).
 - **Personal access tokens.** `purss_mcp_` plus 32 random bytes, stored as a SHA-256 hash, at most 20
@@ -448,13 +448,13 @@ names a remote address, and the command handler refuses every web view but the m
 `http` and `https` pages on hosts other than `localhost`, and keeps its storage in memory only, so
 sites start signed out and nothing outlives the app. Downloads go to the default browser.
 
-**Public pages and feeds.** A basket or collection is private until the person who made it chooses Share. The
+**Public pages and feeds.** A basket or collection is private until the person who made it chooses Publish. The
 review shows the exact page and what becomes public before anything is published.
 
 - Visitors see each item's title, link, a short plain-text summary, source name and date, and the
   person's public note. Never reading state, annotations, readable copies or anything else of the account.
   Items of private sources and links that carry a key never show, and filter collections whose rules
-  read reading state can't be shared.
+  read reading state can't be published.
 - The address is the title plus 12 random letters (60 bits). An unlisted page is not access control.
   Pages ask search engines not to index them unless the person chose listing, which asks for its own
   confirmation. Item links are `nofollow`.
@@ -467,8 +467,11 @@ review shows the exact page and what becomes public before anything is published
   5 reports an hour per address and 50 open per page, past which reports are thanked but not stored.
   Every administrator gets one bell notification per page a day.
 - An administrator reviews the page as visitors saw it. Taking it down needs a recent sign-in and a
-  reason, pauses it at once, closes its open reports and tells the person who shared it, who keeps the basket but can't
-  share it again until an administrator restores it. Each step is audited.
+  reason, pauses it at once, closes its open reports and tells the person who published it, who keeps the basket but can't
+  publish it again until an administrator restores it. Each step is audited. The audit log
+  names these actions `share_create`, `share_publish`, `share_pause`, `share_stop`, `share_report`,
+  `share_report_dismiss`, `share_takedown` and `share_restore`: it is never rewritten, so rows
+  already in it keep the ids they were stored under.
 
 ## Email
 
@@ -539,7 +542,7 @@ On the official hosted service (`PURSS_MODE=hosted`):
 
 - **Discovery** (hosted only) suggests sources that people who share follow together. Only accounts
   with sharing on (`discoveryShare`, on unless switched off) count, and an account that doesn't share
-  gets no suggestions. Private sources, manual sources and shared collections never count. A source
+  gets no suggestions. Private sources, manual sources and followed published pages never count. A source
   enters the aggregate only when at least 10 accounts follow it and a pair when 10 follow both; the
   tables hold counts with no account, counts never leave the server, and a suggested
   title and site must each be used by at least 10 followers.

@@ -203,7 +203,7 @@ function statsPage(t: "c" | "s") {
 }
 
 /**
- * Pages registered in plugins.ts (storage, data, sharing, admin) are mounted here under the shell.
+ * Pages registered in plugins.ts (storage, data, published pages, admin) are mounted here under the shell.
  * Reading the registry when the tree is built means a page registered before startup gets its route.
  */
 function pluginRoutes() {

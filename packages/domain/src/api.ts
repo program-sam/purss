@@ -89,7 +89,7 @@ export type SourceDTO = {
   initials: string;
   /** Same-origin address of the source's own icon; null shows the initials tile. */
   iconUrl: string | null;
-  curator: string | null; // someone's shared page
+  curator: string | null; // someone's published page
   notify: "default" | "on" | "muted";
   /** Each new item's page is fetched and a readable copy saved. */
   fullText: boolean;
@@ -565,12 +565,12 @@ export type ReminderDTO = { id: string; itemId: string; title: string; sourceTit
 export const reminderActionSchema = z.object({ action: z.enum(["hide", "snooze"]) });
 export const discoverDismissSchema = z.object({ key: z.string().min(1).max(2048) });
 
-// ---------- sharing a basket or collection ----------
-export type ShareTarget = "basket" | "collection";
-export type ShareDTO = {
+// ---------- publishing a basket or collection ----------
+export type PublicationTarget = "basket" | "collection";
+export type PublicationDTO = {
   id: string;
   slug: string;
-  targetKind: ShareTarget;
+  targetKind: PublicationTarget;
   targetId: string;
   /** The basket's or collection's name, which is the page's title. */
   title: string;
@@ -579,28 +579,28 @@ export type ShareDTO = {
   status: "draft" | "published" | "paused";
   publicUrl: string;
   feedUrl: string;
-  /** This installation's page for following the feed (`/follow?url=…`), to share or put behind a button. */
+  /** This installation's page for following the feed (`/follow?url=…`), to give out or put behind a button. */
   followUrl: string;
   publishedAt: string | null;
   /** Search engines may index the page. */
   listed: boolean;
-  /** An administrator took the page down after a report; it can't be shared again until restored. */
+  /** An administrator took the page down after a report; it can't be published again until restored. */
   takenDown: { at: string; reason: string } | null;
   noteCount: number;
-  /** Why visitors can't see it even if published: the basket or collection is gone, its filter rules now use reading state, or the plan no longer includes sharing. */
+  /** Why visitors can't see it even if published: the basket or collection is gone, its filter rules now use reading state, or the plan no longer includes publishing. */
   problem: "gone" | "rules" | "plan" | null;
 };
-export const shareSettingsSchema = z.object({
+export const publicationSettingsSchema = z.object({
   curatorName: z.string().trim().min(1).max(60),
   description: z.string().trim().max(500).nullable().default(null),
   listed: z.boolean().default(false),
   /** Confirms letting search engines list a page that is already public. */
   confirmListed: z.boolean().optional(),
 });
-/** The person's public note on one item of a shared page; null or empty removes it. */
-export const shareNoteSchema = z.object({ note: z.string().trim().max(500).nullable() });
-/** An item a shared page shows now, with the public note on it. `ownLink`: saved by the person, not from a feed. */
-export type ShareItemDTO = { itemId: string; title: string; sourceTitle: string | null; publishedAt: string | null; note: string | null; ownLink: boolean };
+/** The person's public note on one item of a published page; null or empty removes it. */
+export const publicationNoteSchema = z.object({ note: z.string().trim().max(500).nullable() });
+/** An item a published page shows now, with the public note on it. `ownLink`: saved by the person, not from a feed. */
+export type PublicationItemDTO = { itemId: string; title: string; sourceTitle: string | null; publishedAt: string | null; note: string | null; ownLink: boolean };
 
 // ---------- export / import ----------
 /** `overPlan` explains why the account's plan has no room for the sources or collections it would add; null when it has. */

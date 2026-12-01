@@ -10,7 +10,7 @@ import { server } from "@purss/translations/server";
 /*
  * Private statistics for one source or one collection: plain counts and dates over the items the
  * signed-in account holds. Nothing here interprets the numbers, and nothing is reachable from
- * the public share pages. Every query is scoped through the principal like the item lists, and
+ * the published pages. Every query is scoped through the principal like the item lists, and
  * a collection is read through the same scope clause the list page uses, so a filter collection
  * is computed over the items that match its filter.
  *

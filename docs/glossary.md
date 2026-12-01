@@ -40,6 +40,8 @@ platform APIs.
 | **Basket** | A hand-gathered set of kept items | `basket` | folder |
 | **Keep** | Preserve an item in a basket | `kept` | bookmark, save |
 | **Kept links** | Links a person kept by hand, and the export of them | `keptLinks` | saved links |
+| **Publish** | Make a basket or collection a public page and feed that anyone can read and follow | `publish`, `publication` | share |
+| **Published page** | The public page and Atom feed of a basket or collection, at `/p/<slug>` | `publication`, table `publications`, ids `shr_…`, `/api/publications` | shared page, share |
 | **List** | The compact view layout | `list` | a Home section, a source |
 | **State filter** | The chips that narrow a list by state | `all`, `all_with_ignored`, `new`, a workflow state | bare "filter" |
 | **Smart filter** | The AI filter on a source or collection | `filters`, kind `smart` | bare "filter" |

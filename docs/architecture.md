@@ -50,7 +50,7 @@ the whole system again. The names are the [glossary](glossary.md)'s.
 | Desktop app | `apps/desktop` | The web app's build in a Tauri native shell for Windows, macOS and Linux, connected to an installation the same way |
 | Browser extension | `apps/extension` | Popup, right-click menu, address-bar search and browser-assisted capture in the person's browser; talks only to the installation it is connected to, with a device token |
 | Public site | `apps/site` | Static public site, served by the API at `/` in hosted mode; self-hosted, `/` opens the app |
-| API | `apps/api` | Sessions, authorization, product database, search, storage ledger, job queue, share pages, maintenance tick |
+| API | `apps/api` | Sessions, authorization, product database, search, storage ledger, job queue, published pages, maintenance tick |
 | Worker | `apps/worker` | Leases jobs over the internal listener; talks to the engine; runs readable-text capture, kept-picture, source-icon and episode-cover fetches and Smart-filter judging; never opens the database |
 | Engine | `infra/engine` (FreshRSS), `packages/freshrss` (its adapter) | FreshRSS fetches feeds on a schedule and holds recent entries, a bounded buffer and not a library; the adapter is the GReader client, sync walk, fixed admin commands and local engine lifecycle |
 | Bridge | `infra/compose.yaml` (`bridge`), `scripts/bridge.ts` | RSS-Bridge turns the public pages of a few services without feeds (Telegram, Bandcamp, SoundCloud, Twitch, Mixcloud, Rutube, Apple Music, Instagram, MangaDex, VK Video), and a list of posts found on a page that has no feed (XPathBridge, [Page lists](sources.md#page-lists)), into feeds; pinned upstream image, only the listed bridges enabled |
@@ -126,9 +126,9 @@ addresses, not GUIDs.
 
 ## Data model
 
-One SQLite file, `product.db`, written only by the API. `apps/api/src/db/migrations/001_schema.sql` is
-today's database; a later change adds `002` onward. The files are applied in order whenever the database is
-opened, each in its own transaction and recorded in `schema_migrations`.
+One SQLite file, `product.db`, written only by the API. Its schema is the numbered files in
+`apps/api/src/db/migrations/`: `001_schema.sql` creates the tables and each later file changes them. The files are
+applied in order whenever the database is opened, each in its own transaction and recorded in `schema_migrations`.
 
 | Area | Main tables | Holds |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ opened, each in its own transaction and recorded in `schema_migrations`.
 | Items | `items`, `item_versions`, `item_state`, `state_log`, `captures`, `item_images`, `item_covers`, `annotations`, `playback_positions`, `item_reminders`, `reminders` | An item (kind, link, `url_key`, `link_key`, date, categories, current version), its immutable versions, its workflow state and progress, workflow history, readable copies, kept pictures, small copies of episodes' covers, the person's highlights and notes, playback position, reminders |
 | Search | `items_fts`, `annotations_fts`, `search_index_state` | Full-text indexes over items and the person's notes, and how far a rebuild got |
 | Organising | `baskets`, `basket_items`, `collections`, `collection_sources`, `preferences`, `undo_tokens`, `confirm_tokens`, `import_stages` | Baskets and their pins (each names the version it keeps), collections and their query trees, preferences, 15-minute undo records, preview tokens for confirmed actions, staged imports |
-| Sharing | `shares`, `share_notes`, `share_reports` | Public pages of baskets and collections, the person's public notes, reports about a page |
+| Publishing | `publications`, `publication_notes`, `publication_reports` | Public pages of baskets and collections, the person's public notes, reports about a page |
 | Storage ledger | `storage_accounts`, `stored_objects`, `usage_events`, `reservations` | Allowance and used bytes per account, each measured stored object, its byte history, reservations held by jobs in flight |
 | Work | `jobs` | Durable background work with leases, attempts and idempotency keys |
 | Notifications and mail | `notifications`, `notification_state`, `mail_queue`, `mail_log` | The bell, digests, queued and logged outgoing messages |
@@ -188,7 +188,7 @@ What holds however the walk is interrupted:
 
 ## Query contract
 
-Lists, filter collections, shared pages and assistants read items through one typed model
+Lists, filter collections, published pages and assistants read items through one typed model
 (`packages/domain/src/query.ts`, compiled in `apps/api/src/services/item-view.ts`).
 
 - **A filter collection stores a query tree, never SQL or a pattern.** (A collection's `mode` is `filter`, or `sources` for a
@@ -409,7 +409,7 @@ detached. Annotations pin nothing; each live one is a small "Other" record in th
 the control headroom. Search covers them through `annotations_fts`. Rule-based deletion (unfollowing with
 *Also delete the items you haven't kept*) skips annotated items, which stay visible after their source is
 unfollowed; an explicit permanent delete names them and removes their annotations with the item.
-They are exported and imported, never shared, and the MCP `get_item` tool returns them labelled as
+They are exported and imported, never published, and the MCP `get_item` tool returns them labelled as
 the person's own text. Limits: a comment or note up to 10,000 characters, a passage 5,000, 64 characters
 of context on each side, 500 live annotations per item and 96 kB per request; a write over a limit is refused
 and the web app's outbox keeps it as failed with the reason.
@@ -445,7 +445,7 @@ pass) and never evicts kept content. Deleting an item releases its objects and i
 inserts an `account_deletions` row, `pending` for 7 days, in one transaction that also signs the
 account out everywhere (`signOutEverywhere(…, "everything")`: sessions, connected apps' device
 tokens, connection and OAuth codes, assistant tokens and OAuth grants, unused email links),
-pauses its shared pages and puts its running jobs back in the queue with their attempt
+pauses its published pages and puts its running jobs back in the queue with their attempt
 refunded. An account is *usable* only when it is active and has no such row; sessions, device
 tokens, assistant tokens, OAuth access and refresh tokens, job leasing,
 heartbeats and results,
@@ -491,14 +491,14 @@ kept item) are kept in a second cache of the account's (`purss-pictures:`), serv
 with the offline copies; the pack saves every source's icon, the covers of the items it saves and the stored pictures of the kept ones,
 and lets go of the rest. Publishers' own images in an article are not saved.
 
-**Sharing.** A basket or a collection can be shared as a public page and an Atom feed (`shares`,
-`share_notes`; `apps/api/src/services/shares.ts`). The page is a live projection of what the owner's own list
+**Publishing.** A basket or a collection can be published as a public page and an Atom feed (`publications`,
+`publication_notes`; `apps/api/src/services/publications.ts`). The page is a live projection of what the owner's own list
 of it shows, built on each request: per item only the title, link, a short plain-text summary, the source
 name and date and the owner's public note, never reading state, private notes, highlights or readable copies,
 and never items of private sources or links that carry a key. A filter collection whose rules read reading
-state cannot be shared. The public listener serves `/p/<slug>`, `/p/<slug>/feed.atom` and a report form for
+state cannot be published. The public listener serves `/p/<slug>`, `/p/<slug>/feed.atom` and a report form for
 published pages only, rate-limited per address; the slug is the title followed by 12 random letters. On
-hosted installations sharing is part of Plus, and an administrator can take a reported page down, which
+hosted installations publishing is part of Plus, and an administrator can take a reported page down, which
 pauses it until restored. Every page has one address: a
 `GET` or `HEAD` of a page path with a trailing or doubled slash (`/p/<slug>/`, `/signin/`) is
 redirected (301) to it; `/api` answers only at its exact paths.

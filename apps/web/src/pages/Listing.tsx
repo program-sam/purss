@@ -123,7 +123,7 @@ function Head({ place, newHere, onClearNew }: { place: ListPlace; newHere: numbe
             {c.mode === "filter" ? <span>{describeQuery(c.query, { source: (id) => ws.sourceById.get(id)?.title ?? t.aSource })}</span> : null}
             {fresh}
             <button type="button" className="plink" onClick={() => nav.goPath(statsPathFor({ t: "c", id: c.id }))}><Icon name="chart" size="sm" />{app.words.statistics}</button>
-            <button type="button" className="plink" aria-haspopup="dialog" onClick={() => overlays.open({ kind: "share", target: "collection", targetId: c.id, name: c.name })}><Icon name="link" size="sm" />{app.words.share}</button>
+            <button type="button" className="plink" aria-haspopup="dialog" onClick={() => overlays.open({ kind: "publish", target: "collection", targetId: c.id, name: c.name })}><Icon name="link" size="sm" />{app.words.publish}</button>
           </div>
           {tools}
         </div>
@@ -207,7 +207,7 @@ function Head({ place, newHere, onClearNew }: { place: ListPlace; newHere: numbe
             <h1 dir="auto">{s.title}</h1>
             <div className="psub">
               <span className="tag">{s.kind === "youtube" ? <Icon name="play" /> : <span className="rss"><Icon name="rss" /></span>}{s.origin}</span>
-              {s.curator ? <span>{t.sharedBy(s.curator)}</span> : null}
+              {s.curator ? <span>{t.publishedBy(s.curator)}</span> : null}
               {s.lastItemAt ? <span>{t.latest(timeAgo(s.lastItemAt, Date.now(), ws.prefs.timezone))}</span> : null}
               {collections.length ? <span>{t.inCollections}<Names names={collections.map((c) => c!.name)} /></span> : null}
               {fresh}
@@ -246,7 +246,7 @@ function Head({ place, newHere, onClearNew }: { place: ListPlace; newHere: numbe
   return (
     <div className="phead">
       <h1 dir="auto">{b.name}</h1>
-      <div className="psub"><span>{plural(b.itemCount, app.words.item)}</span>{fresh}<button type="button" className="plink" aria-haspopup="dialog" onClick={() => overlays.open({ kind: "share", target: "basket", targetId: b.id, name: b.name })}><Icon name="link" size="sm" />{app.words.share}</button></div>
+      <div className="psub"><span>{plural(b.itemCount, app.words.item)}</span>{fresh}<button type="button" className="plink" aria-haspopup="dialog" onClick={() => overlays.open({ kind: "publish", target: "basket", targetId: b.id, name: b.name })}><Icon name="link" size="sm" />{app.words.publish}</button></div>
       <p className="fine">{t.basketNote(b.captureMode === "text")}</p>
       {tools}
     </div>

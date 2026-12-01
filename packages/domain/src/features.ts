@@ -1,9 +1,9 @@
 import { common } from "@purss/translations/common";
-import type { ShareDTO } from "./api.ts";
+import type { PublicationDTO } from "./api.ts";
 import type { WorkflowState } from "./workflow.ts";
 import type { PlanUsage, Plan } from "./plans.ts";
 
-/* Response shapes of the feature routes (sharing, portability,
+/* Response shapes of the feature routes (publishing, portability,
    reconciliation, admin). The API services import these, so both sides agree. */
 
 export type PageItem = { publicId: string; title: string; url: string; summary: string | null; note: string | null; sourceTitle: string | null; publishedAt: string | null; addedAt: string };
@@ -19,8 +19,8 @@ export const REPORT_REASON_LABELS: Readonly<Record<ReportReason, string>> = {
   other: common.reportReasons.other,
 };
 
-/** A visitor's report about a shared page, for administrators. */
-export type ShareReportDTO = {
+/** A visitor's report about a published page, for administrators. */
+export type PublicationReportDTO = {
   id: string;
   reason: ReportReason;
   details: string;
@@ -28,25 +28,25 @@ export type ShareReportDTO = {
   createdAt: string;
   resolvedAt: string | null;
   resolution: "taken_down" | "dismissed" | null;
-  share: { id: string; title: string; curatorName: string; status: "draft" | "published" | "paused"; publicUrl: string; takenDown: { at: string; reason: string } | null; openReports: number };
+  publication: { id: string; title: string; curatorName: string; status: "draft" | "published" | "paused"; publicUrl: string; takenDown: { at: string; reason: string } | null; openReports: number };
 };
 
-export type SharePreview = {
-  share: ShareDTO;
+export type PublicationPreview = {
+  publication: PublicationDTO;
   /** How many items the page shows now. */
   itemCount: number;
   /** The exact page visitors would see. */
   html: string;
   isPublic: boolean;
-  /** What sharing makes public that the person added themselves: their keeping, links they saved, their public notes. */
+  /** What publishing makes public that the person added themselves: their keeping, links they saved, their public notes. */
   warnings: string[];
   blockers: string[];
-  /** Issued only when sharing is possible; send it back to confirm. */
+  /** Issued only when publishing is possible; send it back to confirm. */
   confirmation: { token: string; statement: string } | null;
 };
 
 export type ImportResult = {
-  created: { sources: number; collections: number; baskets: number; items: number; keptPins: number; captures: number; shares: number; annotations: number; reminders: number; filters: number };
+  created: { sources: number; collections: number; baskets: number; items: number; keptPins: number; captures: number; publications: number; annotations: number; reminders: number; filters: number };
   alreadyPresent: { items: number; sources: number };
   following: number;
   reconnectRequired: number;

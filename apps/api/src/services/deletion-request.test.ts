@@ -6,7 +6,7 @@ import { signIn } from "../features-testing.ts";
 import { HttpError } from "../http.ts";
 import { resolveToken } from "./assistant.ts";
 import { enqueue, expireLeases, leaseJobs } from "./jobs.ts";
-import { shareRow } from "../features-testing.ts";
+import { publicationRow } from "../features-testing.ts";
 import { tick } from "../main.ts";
 import { GRACE_DAYS } from "./deletion.ts";
 
@@ -73,7 +73,7 @@ async function boot2() {
   return { ...b, a1: await member(b.app, "First", { admin: true }), a2: await member(b.app, "Second", { admin: true }) };
 }
 
-test("a request signs out everywhere and stops tokens, sharing, new jobs, leases, admin retries and admin changes", async (t) => {
+test("a request signs out everywhere and stops tokens, public pages, new jobs, leases, admin retries and admin changes", async (t) => {
   const b = await bootDeletion({ PURSS_MODE: "hosted" });
   t.after(b.close);
   const admin = await member(b.app, "Admin", { admin: true });
@@ -88,7 +88,7 @@ test("a request signs out everywhere and stops tokens, sharing, new jobs, leases
   await b.api(current, "PUT", "/api/assistant", { enabled: true });
   const secret = (await b.api(current, "POST", "/api/assistant/tokens", { name: "Claude", access: "read" })).json.secret as string;
   assert.ok(!("error" in resolveToken(b.app, `Bearer ${secret}`)));
-  const pub = { id: shareRow(b.app, patP, "collection", "col_00000000000000000000000000") };
+  const pub = { id: publicationRow(b.app, patP, "collection", "col_00000000000000000000000000") };
   const failed = enqueue(b.app, "engine.sync", { engineUserId: pat.engineUserId }, { accountId: pat.accountId, idempotencyKey: "sync-failed" });
   b.app.db.run("UPDATE jobs SET status = 'failed' WHERE id = ?", failed);
   b.app.db.run("DELETE FROM jobs WHERE kind = 'engine.provision'");
@@ -101,7 +101,7 @@ test("a request signs out everywhere and stops tokens, sharing, new jobs, leases
   for (const s of [current, other]) assert.equal((await b.api(s, "GET", "/api/bootstrap")).status, 401, "the principal no longer resolves");
   assert.equal(b.app.db.get("SELECT 1 FROM assistant_tokens WHERE account_id = ?", pat.accountId), undefined, "assistant tokens are revoked");
   assert.deepEqual(resolveToken(b.app, `Bearer ${secret}`), { error: "invalid" });
-  assert.equal(b.app.db.get<{ status: string }>("SELECT status FROM shares WHERE id = ?", pub.id)!.status, "paused", "public pages stop");
+  assert.equal(b.app.db.get<{ status: string }>("SELECT status FROM publications WHERE id = ?", pub.id)!.status, "paused", "public pages stop");
 
   assert.throws(() => enqueue(b.app, "engine.sync", { engineUserId: pat.engineUserId }, { accountId: pat.accountId}),
     (e: unknown) => e instanceof HttpError && e.code === "account_unavailable", "nothing new can be queued");

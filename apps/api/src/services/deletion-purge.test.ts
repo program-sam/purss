@@ -17,8 +17,8 @@ import { claimDeletion, runDeletions } from "./deletion.ts";
 import { createBasket, createCollection } from "./collections.ts";
 import { enqueue, expireLeases } from "./jobs.ts";
 import { setPreferences } from "./preferences.ts";
-import { setShareNote } from "./shares.ts";
-import { shareRow } from "../features-testing.ts";
+import { setPublicationNote } from "./publications.ts";
+import { publicationRow } from "../features-testing.ts";
 import { changeState, keepItem } from "./state.ts";
 import { reserve } from "./storage.ts";
 import { applySyncBatch, recordSyncSuccess } from "./sync.ts";
@@ -62,9 +62,9 @@ function populate(app: App, m: Member, owner: Member): string[] {
   const revision = app.db.get<{ revision: number }>("SELECT revision FROM item_state WHERE item_id = ?", lib.itemIds[1])!.revision;
   changeState(app, p, lib.itemIds[1], { workflow: "toread", expectedRevision: revision }); // state, state log, undo token
   setPreferences(app, m.accountId, { theme: "dark" });
-  const shareId = shareRow(app, p, "basket", lib.baskets.reading, "published", "M");
-  setShareNote(app, p, shareId, lib.keptIds[0]!, "A public note.");
-  app.db.run("INSERT INTO share_reports (id, share_id, reason, details, created_at) VALUES (?, ?, 'spam', 'A visitor reported it.', ?)", newId("rpt"), shareId, nowIso());
+  const publicationId = publicationRow(app, p, "basket", lib.baskets.reading, "published", "M");
+  setPublicationNote(app, p, publicationId, lib.keptIds[0]!, "A public note.");
+  app.db.run("INSERT INTO publication_reports (id, publication_id, reason, details, created_at) VALUES (?, ?, 'spam', 'A visitor reported it.', ?)", newId("rpt"), publicationId, nowIso());
   app.db.run("INSERT INTO confirm_tokens (token, account_id, purpose, data, expires_at) VALUES ('ct1', ?, 'item-delete', '[]', ?)", m.accountId, new Date(Date.now() + 600_000).toISOString());
   app.db.run("INSERT INTO reminders (id, account_id, item_id, basket_id, kept_at, for_date, created_at) VALUES (?, ?, ?, ?, ?, '2026-11-05', ?)", newId("rem"), m.accountId, lib.keptIds[0]!, lib.baskets.reading, nowIso(), nowIso());
   app.db.run("INSERT INTO item_reminders (id, account_id, item_id, remind_on, note, created_at) VALUES (?, ?, ?, '2026-11-20', 'Ask again', ?)", newId("irm"), m.accountId, lib.keptIds[0]!, nowIso()); // "Remind me"
@@ -231,7 +231,7 @@ test("on a populated database the purge passes every foreign key, and afterwards
 
   const memberIds = [m.accountId, m.engineUserId,
     ...b.app.db.all<{ id: string }>(`SELECT id FROM items WHERE account_id = ? UNION SELECT id FROM sources WHERE account_id = ? UNION SELECT id FROM collections WHERE account_id = ?
-      UNION SELECT id FROM baskets WHERE account_id = ? UNION SELECT id FROM shares WHERE account_id = ?`, m.accountId, m.accountId, m.accountId, m.accountId, m.accountId).map((r) => r.id),
+      UNION SELECT id FROM baskets WHERE account_id = ? UNION SELECT id FROM publications WHERE account_id = ?`, m.accountId, m.accountId, m.accountId, m.accountId, m.accountId).map((r) => r.id),
     ...b.app.db.all<{ id: string }>("SELECT id FROM oauth_grants WHERE account_id = ?", m.accountId).map((r) => r.id), // its access tokens name only the grant
     ...b.app.db.all<{ id: string }>("SELECT id FROM opml_imports WHERE account_id = ?", m.accountId).map((r) => r.id)]; // its feeds name only the list
   // Every table that holds account data has rows for the member, so the order really is exercised.
@@ -239,7 +239,7 @@ test("on a populated database the purge passes every foreign key, and afterwards
     WHERE m.type = 'table' AND c.name IN ('account_id', 'account_id', 'engine_user_id') AND m.name NOT IN ('audit_events', 'account_deletions')`).map((r) => r.name);
   const mentioned = new Set(rowsMentioning(b.app, [m.accountId, m.engineUserId]).map((s) => s.split(".")[0]));
   for (const table of scoped) assert.ok(mentioned.has(table), `${table} has rows of the member before the purge`);
-  for (const table of ["share_notes", "share_reports", "collection_sources", "items_fts_docsize", "annotations_fts_docsize", "oauth_access_tokens"]) {
+  for (const table of ["publication_notes", "publication_reports", "collection_sources", "items_fts_docsize", "annotations_fts_docsize", "oauth_access_tokens"]) {
     assert.ok(b.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)!.n > 0, `${table} is populated`);
   }
   const ownerBefore = snapshotWithout(b.app, memberIds);

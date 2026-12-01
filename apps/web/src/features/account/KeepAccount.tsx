@@ -25,7 +25,7 @@ export function KeepAccount({ dueAt, onKept, onLeft }: { dueAt: string; onKept: 
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <Button variant="primary" large disabled={busy} onClick={() => void keep()} style={{ width: "100%" }}>{app.words.keepMyAccount}</Button>
       <Button disabled={busy} onClick={() => void leave()} style={{ width: "100%" }}>{t.leave}</Button>
-      <p className="fine">{t.sharedPagesOff}</p>
+      <p className="fine">{t.publishedPagesOff}</p>
     </div>
   );
 }

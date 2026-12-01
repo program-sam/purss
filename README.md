@@ -18,7 +18,7 @@ setup with a one-time code, email address and password sign-in with optional pas
 that looks up a pasted link or searches for sites and podcasts, FreshRSS fetching through an egress proxy,
 collections, baskets with kept versions and readable copies, an in-app player, five views,
 workflow with undo, search, storage accounting, reminders, notifications, export
-and import, OPML, shareable collections, hosted Discovery suggestions, engine review, administration, interface
+and import, OPML, published pages of baskets and collections, hosted Discovery suggestions, engine review, administration, interface
 sounds, backup and restore, and accounts with invitations on every installation.
 Docker Compose packaging runs it on a server (see [docs/self-hosting.md](docs/self-hosting.md)).
 The mobile app reuses the web app through Capacitor on Android and iOS ([apps/mobile](apps/mobile/README.md); the

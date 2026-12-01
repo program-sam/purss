@@ -133,7 +133,7 @@ function GeneralTab() {
       <div className="field"><div className="lbl" id="more-l">{app.words.more}</div>
         <div role="group" aria-labelledby="more-l" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {hasPage("/settings/data") ? <Button onClick={() => go("/settings/data")}>{app.words.yourData}</Button> : null}
-          <Button onClick={() => go("/sharing")}>{app.words.sharing}</Button>
+          <Button onClick={() => go("/published")}>{app.words.publishedPages}</Button>
           <Button onClick={() => ov.open({ kind: "shortcuts" })}>{app.words.keyboardShortcuts}</Button>
         </div>
       </div>

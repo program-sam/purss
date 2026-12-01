@@ -1,6 +1,6 @@
 import { Suspense, createElement, lazy, useEffect } from "react";
 import type { Attributes, ComponentType } from "react";
-import { OpmlFileRoute, ShareRoute } from "../features/lazy.tsx";
+import { OpmlFileRoute, PublishRoute } from "../features/lazy.tsx";
 import { useOverlays } from "../state/overlays.tsx";
 import { SharedDialog } from "../share/ShareIntake.tsx";
 
@@ -76,7 +76,7 @@ function Overlay({ o }: { o: NonNullable<ReturnType<typeof useOverlays>["overlay
     case "ai-filter": return <AiFilterDialog key={`aif-${o.sourceId ?? o.collectionId}`} scope={o.sourceId ? { sourceId: o.sourceId } : { collectionId: o.collectionId! }} />;
     case "keep-in": return <KeepInDialog key="keep" itemIds={o.itemIds} />;
     case "delete-items": return <DeleteItemsDialog key="del" itemIds={o.itemIds} />;
-    case "share": return <ShareRoute key={`share-${o.targetId}`} kind={o.target} id={o.targetId} name={o.name} onClose={close} />;
+    case "publish": return <PublishRoute key={`publish-${o.targetId}`} kind={o.target} id={o.targetId} name={o.name} onClose={close} />;
     case "shared": return <SharedDialog key={`shared-${o.url}`} url={o.url} title={o.title} />;
     case "opml-file": return <OpmlFileRoute key={`opml-${o.name}`} name={o.name} text={o.text} onClose={close} />;
   }

@@ -55,7 +55,7 @@ Local listeners, all on 127.0.0.1:
 
 | Port | Service |
 | --- | --- |
-| 8940 | PURSS: web app, `/api`, public share pages |
+| 8940 | PURSS: web app, `/api`, public published pages |
 | 8941 | FreshRSS (administrator web UI and GReader API) |
 | 8944 | RSS-Bridge (development only; reached by the bridge router) |
 | 8945 | Bridge router (signed source addresses for FreshRSS and the API's previews) |
@@ -319,11 +319,11 @@ and each account has its own PURSS and FreshRSS user, isolated from the others.
 | Accounts | The first administrator plus people an administrator invites | The same, plus optional open sign-up |
 | Plans | None: no source or collection limits | Free (100 sources, 5 collections) for new accounts, Plus (1,000 sources), Pro (5,000 sources) or Unlimited; see [Plans](#plans-in-hosted-mode). Administrators are Unlimited |
 | Storage allowance | None, unless set with the CLI | None, unless set by `PURSS_DEFAULT_ALLOWANCE_BYTES`, per invitation or per account; a safeguard people don't see |
-| Sharing baskets and collections | Available, with a report link and takedowns | Plus and above, with a report link and takedowns |
+| Publishing baskets and collections | Available, with a report link and takedowns | Plus and above, with a report link and takedowns |
 | Discovery | None: nothing is compared or kept | Source suggestions from what accounts that share follow together; see [Discovery](#discovery-hosted-only) |
 | Smart filters | Every account, on the server's Jev key | Pro and above, within a weekly allowance; see [Smart filters](#smart-filters) |
 | Assistants signing in with OAuth | Off unless `PURSS_ASSISTANT_OAUTH=on` | On when `PURSS_PUBLIC_ORIGIN` is https; see [Assistants](assistants.md) |
-| Administration | Health, jobs, audit log, usage check, accounts (suspend, admin role), invitations, assistant access, reports about shared pages and news | Also plans and storage allowances |
+| Administration | Health, jobs, audit log, usage check, accounts (suspend, admin role), invitations, assistant access, reports about published pages and news | Also plans and storage allowances |
 
 **Administration → News** is where administrators write posts for everyone on the installation.
 A draft stays there; publishing (which asks to confirm it's you) puts the post on the public
@@ -388,7 +388,7 @@ reveal whether an address has an account are described in [Security](security.md
 
 ### Plans in hosted mode
 
-| Plan | Followed sources | Collections | Sharing | Smart filters |
+| Plan | Followed sources | Collections | Publishing | Smart filters |
 | --- | --- | --- | --- | --- |
 | Free | 100 | 5 | no | no |
 | Plus | 1,000 | unlimited | yes | no |
@@ -408,9 +408,9 @@ tools. Two requests can't both take the last place.
 
 Going over a limit never removes anything. After a move to a smaller plan, or a lower limit, the account
 keeps all its sources, collections, baskets and items, and can still read, organise and export them;
-following sources and creating collections are refused until the account is under the limits. Shared
-pages of an account whose plan no longer includes sharing stop answering (visitors see what they see for
-an address that doesn't exist) and answer again when sharing returns; nothing is deleted. An account that
+following sources and creating collections are refused until the account is under the limits. Published
+pages of an account whose plan no longer includes publishing stop answering (visitors see what they see for
+an address that doesn't exist) and answer again when publishing returns; nothing is deleted. An account that
 drops below Pro stops using the server's key for Smart filters, and no post is changed back. Export never
 depends on the plan.
 
@@ -453,7 +453,7 @@ keeps and serves none of it and has no Discovery page.
 
 - **Who counts.** Only accounts that share (*Settings → General → Share my sources*, on by default and
   also offered on the Discovery page) count, and only they get suggestions. Followed public feeds, YouTube
-  channels and podcasts count; private sources, kept links, followed shared collections and addresses
+  channels and podcasts count; private sources, kept links, followed published pages and addresses
   with a name or password in them never do.
 - **Thresholds.** A source enters the graph only when at least 10 accounts follow it, and a pair of
   sources only when at least 10 accounts follow both. Thinner data is dropped, never shown. The title and
@@ -767,9 +767,9 @@ Variables read by the code, with defaults. Paths default relative to the reposit
 | `PURSS_DATA_DIR` | `<repo>/data` (`/data` in the image) | Data directory; secrets in `<data>/secrets` |
 | `PURSS_DB_FILE` | `<data>/product.db` | Product database |
 | `PURSS_HOST`, `PURSS_PORT` | `127.0.0.1`, `8940` | Public listener |
-| `PURSS_PUBLIC_ORIGIN` | `http://localhost:<PURSS_PORT>` | Exact public origin: request origin checks, passkey host, `Secure` cookies when https, share and OIDC callback links |
+| `PURSS_PUBLIC_ORIGIN` | `http://localhost:<PURSS_PORT>` | Exact public origin: request origin checks, passkey host, `Secure` cookies when https, published page and OIDC callback links |
 | `PURSS_INTERNAL_HOST`, `PURSS_INTERNAL_PORT` | `127.0.0.1`, `8948` | Internal job listener (service token) |
-| `PURSS_MODE` | `self` | `hosted` adds plans, optional storage allowances and optional open sign-up, and links public share and follow pages to the public site |
+| `PURSS_MODE` | `self` | `hosted` adds plans, optional storage allowances and optional open sign-up, and has published pages and follow pages link to the public site |
 | `PURSS_SIGNUP` | `invite` | `open` (hosted mode only, with working outgoing email): anyone can create an account; attempts are limited to 30/hour/address and successful creations to 10/hour/address |
 | `PURSS_SIGNUP_DAILY_LIMIT` | `50` | Most open sign-ups accepted per day installation-wide |
 | `PURSS_SMTP_HOST`, `PURSS_SMTP_PORT`, `PURSS_SMTP_SECURITY`, `PURSS_SMTP_USER`, `PURSS_SMTP_PASSWORD`, `PURSS_MAIL_FROM` | off | Optional outgoing email; see [Outgoing email](#outgoing-email) |
@@ -851,7 +851,7 @@ Set internally and not meant for administrators: `PURSS_ENGINE_PROXY` and `PURSS
   Assistants* and a person turns it on for themselves. `/mcp` accepts only bearer tokens (personal
   access tokens, and OAuth access tokens where Assistant OAuth is on; stored as SHA-256 hashes, and
   cookies are ignored there), acts as that one account, never as an administrator, and offers no permanent
-  deletion, sharing, export or account-security actions. Calls are limited to 120 a minute per token; write
+  deletion, publishing, export or account-security actions. Calls are limited to 120 a minute per token; write
   calls are in the audit log. What an assistant reads leaves the server for the assistant's AI provider. See
   [Assistants](assistants.md).
 - **Phone notifications:** when the connected mobile app turns on *Notifications on this phone*, it

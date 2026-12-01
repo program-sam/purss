@@ -41,7 +41,7 @@ const EXTRA: Record<string, string> = {
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   key: '<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4M16 7l3 3M13.5 9.5l2 2"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
-  share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
+  publish: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>',
   compass: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/>',
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
@@ -105,14 +105,14 @@ export const PRO = PLAN_PRICES_EUR.pro;
 /** Self-hosting: free, with no limits; offered as the "You run it" door in the pricing section, not as a plan. */
 export const SELF_HOSTED = { name: copy.kit.plans.selfHosted, price: "0" };
 
-type Row = "sources" | "collections" | "sharing" | "smart";
+type Row = "sources" | "collections" | "publishing" | "smart";
 
 /** A plan's price; `yearly` is shown while the pricing toggle is on yearly billing, `price`/`per` while it is on monthly. */
 const PLAN_TEXT = copy.kit.plans;
 export const PLANS: Record<"free" | "plus" | "pro", Price & { yearly?: Price; eur?: { month: number; year: number }; name: string; has: Partial<Record<Row, string>>; cta: string }> = {
   free: { name: PLAN_TEXT.free.name, price: "€0", per: PLAN_TEXT.free.per, has: { sources: "100", collections: "5" }, cta: copy.words.createAFreeAccount },
-  plus: { name: PLAN_TEXT.plus.name, price: euros(PLUS.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PLUS.year / 12), per: PLAN_TEXT.billedYearly(euros(PLUS.year)) }, eur: PLUS, has: { sources: "1,000", collections: PLAN_TEXT.unlimited, sharing: "yes" }, cta: PLAN_TEXT.plus.cta },
-  pro: { name: copy.kit.plans.pro.name, price: euros(PRO.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PRO.year / 12), per: PLAN_TEXT.billedYearly(euros(PRO.year)) }, eur: PRO, has: { sources: "5,000", collections: PLAN_TEXT.unlimited, sharing: "yes", smart: "yes" }, cta: PLAN_TEXT.pro.cta },
+  plus: { name: PLAN_TEXT.plus.name, price: euros(PLUS.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PLUS.year / 12), per: PLAN_TEXT.billedYearly(euros(PLUS.year)) }, eur: PLUS, has: { sources: "1,000", collections: PLAN_TEXT.unlimited, publishing: "yes" }, cta: PLAN_TEXT.plus.cta },
+  pro: { name: copy.kit.plans.pro.name, price: euros(PRO.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PRO.year / 12), per: PLAN_TEXT.billedYearly(euros(PRO.year)) }, eur: PRO, has: { sources: "5,000", collections: PLAN_TEXT.unlimited, publishing: "yes", smart: "yes" }, cta: PLAN_TEXT.pro.cta },
 };
 
 

@@ -30,9 +30,10 @@ import { server } from "@purss/translations/server";
  *                    are any
  *   itemReminders    the days set with "Remind me" on kept items (item, day "YYYY-MM-DD", note); written
  *                    only when there are any
- *   shares           sharing settings of baskets and collections (target, name shown, description,
+ *   publications     publishing settings of baskets and collections (target, name shown, description,
  *                    search listing) with their public notes; written only when there are any; an
- *                    import never shares anything
+ *                    import never publishes anything; a file may name this section `shares`, which is
+ *                    read as `publications`
  *   filters          Smart and Basic filters (the source or collection, the rule, whether it is on); written
  *                    only when there are any; an import turns Smart filters off
  *   manifest         { algorithm: "sha256", sections: { <name>: { count, sha256 } } }
@@ -48,7 +49,7 @@ export const ARCHIVE_FORMAT = "purss-export";
 export const ARCHIVE_SCHEMA_VERSION = 1;
 export const SECTION_NAMES = ["sources", "collections", "baskets", "memberships", "items", "preferences"] as const;
 /** Sections a file may leave out; when present they are checked against the manifest like the others. */
-export const OPTIONAL_SECTION_NAMES = ["stateLog", "annotations", "images", "itemReminders", "shares", "filters"] as const;
+export const OPTIONAL_SECTION_NAMES = ["stateLog", "annotations", "images", "itemReminders", "publications", "filters"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number] | (typeof OPTIONAL_SECTION_NAMES)[number];
 
 export const ARCHIVE_OMITTED: readonly string[] = [
@@ -58,7 +59,7 @@ export const ARCHIVE_OMITTED: readonly string[] = [
   server.api.archiveFormat.secretAddressesLeftOut,
   server.api.archiveFormat.temporaryDataNotExported,
   server.api.archiveFormat.onlySavedIncluded,
-  server.api.archiveFormat.sharingExported,
+  server.api.archiveFormat.publishingExported,
 ];
 
 export const sha256Hex = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -175,7 +176,7 @@ const itemSchema = z.object({
   originalGuids: z.array(text(2000)).max(5).default([]),
 });
 
-const shareSchema = z.object({
+const publicationSchema = z.object({
   targetKind: z.enum(["basket", "collection"]),
   targetId: id,
   curatorName: text(60),
@@ -233,7 +234,7 @@ export const archiveSchema = z.object({
   annotations: z.array(annotationSchema).max(1_000_000).default([]),
   images: z.array(imageSchema).max(1_000_000).default([]),
   itemReminders: z.array(itemReminderSchema).max(1_000_000).default([]),
-  shares: z.array(shareSchema).max(10_000).default([]),
+  publications: z.array(publicationSchema).max(10_000).default([]),
   filters: z.array(filterSchema).max(50_000).default([]),
   manifest: z.object({
     algorithm: z.literal("sha256"),
@@ -243,7 +244,7 @@ export const archiveSchema = z.object({
       annotations: sectionStats.optional(),
       images: sectionStats.optional(),
       itemReminders: sectionStats.optional(),
-      shares: sectionStats.optional(),
+      publications: sectionStats.optional(),
       filters: sectionStats.optional(),
     }),
   }),
@@ -251,7 +252,7 @@ export const archiveSchema = z.object({
 
 const ENTRY_SCHEMAS: Record<string, z.ZodType> = {
   sources: sourceSchema, collections: collectionSchema, baskets: basketSchema, memberships: membershipSchema, items: itemSchema,
-  stateLog: stateLogSchema, annotations: annotationSchema, images: imageSchema, itemReminders: itemReminderSchema, shares: shareSchema, filters: filterSchema,
+  stateLog: stateLogSchema, annotations: annotationSchema, images: imageSchema, itemReminders: itemReminderSchema, publications: publicationSchema, filters: filterSchema,
 };
 
 /**
@@ -284,7 +285,7 @@ export type Archive = z.infer<typeof archiveSchema>;
 export type ArchiveItem = z.infer<typeof itemSchema>;
 export type ArchiveSource = z.infer<typeof sourceSchema>;
 export type ArchiveCollection = z.infer<typeof collectionSchema>;
-export type ArchiveShare = z.infer<typeof shareSchema>;
+export type ArchivePublication = z.infer<typeof publicationSchema>;
 export type ArchiveAnnotation = z.infer<typeof annotationSchema>;
 
 export class ArchiveError extends Error {
@@ -296,12 +297,28 @@ export class ArchiveError extends Error {
 }
 
 /**
+ * A file that names the publications section `shares` (in the document and in its manifest) is read under the current name. The
+ * section's text is the same, so its hash still matches. A file that has both keeps its `publications`.
+ */
+function withCurrentSectionNames(head: Record<string, unknown>): Record<string, unknown> {
+  const renamed = (o: Record<string, unknown>): Record<string, unknown> => {
+    if (o.shares === undefined || o.publications !== undefined) return o;
+    const { shares, ...rest } = o;
+    return { ...rest, publications: shares };
+  };
+  const out = renamed(head);
+  const manifest = out.manifest as { sections?: unknown } | null | undefined;
+  if (!manifest || typeof manifest !== "object" || !manifest.sections || typeof manifest.sections !== "object") return out;
+  return { ...out, manifest: { ...manifest, sections: renamed(manifest.sections as Record<string, unknown>) } };
+}
+
+/**
  * Check an export file: format, version, per-section counts and hashes, then field bounds.
  * `raw` is the parsed JSON before any defaults are applied, so hashes cover exactly what was written.
  */
 export function parseArchive(raw: unknown): Archive {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ArchiveError("not_archive", server.api.archiveFormat.notExport);
-  const head = raw as Record<string, unknown>;
+  const head = withCurrentSectionNames(raw as Record<string, unknown>);
   if (head.format !== ARCHIVE_FORMAT) throw new ArchiveError("not_archive", server.api.archiveFormat.notExport);
   if (typeof head.schemaVersion !== "number" || !Number.isInteger(head.schemaVersion) || head.schemaVersion < 1) {
     throw new ArchiveError("bad_version", server.api.archiveFormat.noReadableVersion);
@@ -335,7 +352,7 @@ export function parseArchive(raw: unknown): Archive {
       }
     }
   }
-  const parsed = archiveSchema.safeParse(raw);
+  const parsed = archiveSchema.safeParse(head);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const where = issue?.path.length ? ` (${issue.path.slice(0, 3).join(".")})` : "";

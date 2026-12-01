@@ -11,7 +11,7 @@ import { createBasket, createCollection, deleteItems, deletePreview } from "./co
 import { keepItem } from "./state.ts";
 import { reconcile, usedBytes } from "./storage.ts";
 import { unfollowSource } from "./sources.ts";
-import { previewShare, saveShare } from "./shares.ts";
+import { previewPublication, savePublication } from "./publications.ts";
 import { deleteAnnotation, listAnnotations, putAnnotation } from "./annotations.ts";
 
 type Owner = Principal & { engineUserId: string };
@@ -262,7 +262,7 @@ test("unfollowing never deletes an annotated item; a confirmed delete names it a
   assert.equal(reconcile(app, p.accountId).difference, 0);
 });
 
-test("annotating doesn't keep, and keeping doesn't annotate; shared pages never carry annotations", (t) => {
+test("annotating doesn't keep, and keeping doesn't annotate; published pages never carry annotations", (t) => {
   const { app, p, itemId, cleanup } = setup();
   t.after(cleanup);
   putAnnotation(app, p, itemId, newId("ann"), highlight("Mud moves with every tide.", 0, "PRIVATE-COMMENT-1234"));
@@ -270,8 +270,8 @@ test("annotating doesn't keep, and keeping doesn't annotate; shared pages never 
   const basket = createBasket(app, p, { name: "Thesis", captureMode: "metadata" });
   keepItem(app, p, itemId, basket.id);
   assert.equal(live(app, p, itemId).length, 1);
-  const share = saveShare(app, p, "basket", basket.id, { curatorName: "Me", description: null, listed: false });
-  const page = previewShare(app, p, share.id);
+  const publication = savePublication(app, p, "basket", basket.id, { curatorName: "Me", description: null, listed: false });
+  const page = previewPublication(app, p, publication.id);
   assert.ok(page.html.includes("Tidal") || page.itemCount === 1, "the kept item is on the page");
   assert.ok(!JSON.stringify(page).includes("PRIVATE-COMMENT-1234"));
 });

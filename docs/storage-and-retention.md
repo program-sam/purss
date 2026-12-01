@@ -12,9 +12,9 @@ full. An item is removed only by one of these:
 | Action | What goes | What stays |
 | --- | --- | --- |
 | **Delete permanently** on chosen items | The items with their versions, readable copies, kept pictures, highlights and notes, state and playback position, basket pins | A tombstone per engine entry, so the entry is not added again |
-| **Unfollow** with *Also delete the items you haven't kept* | The source's items that no basket holds, that carry no highlight or note and no public note on a shared page | Everything else; the source's kept items stay |
+| **Unfollow** with *Also delete the items you haven't kept* | The source's items that no basket holds, that carry no highlight or note and no public note on a published page | Everything else; the source's kept items stay |
 | **Unfollow** alone | Nothing; the source's unkept items leave lists and search, except those with highlights or notes | Everything |
-| Deleting a **news post** (an administrator) | Its items that nobody kept, shared or annotated | The rest |
+| Deleting a **news post** (an administrator) | Its items that nobody kept, annotated or gave a public note | The rest |
 | **Deleting an account** | Everything, after a 7-day grace period (see [architecture](architecture.md)) | Nothing but the audit log's account id |
 
 Two records belong to the installation and to no account: `discovery_misses` (the site, by registrable domain, and why a lookup
@@ -116,7 +116,7 @@ extra basket adds one pin record of about 120 bytes. Taking an item out of a bas
 leaves the other objects as they are.
 
 Not counted: the search indexes, source icons, episode covers, the definitions of sources, collections and baskets,
-preferences, reminders, notifications, shared-page settings and public notes, sessions, jobs, logs, Discovery's
+preferences, reminders, notifications, published-page settings and public notes, sessions, jobs, logs, Discovery's
 data, the engine's data, and backups. A media file is not counted because the server holds none.
 
 The sidebar meter shows followed sources against the plan limit, and its panel adds, where a storage allowance is set, the bytes used against it.
@@ -195,7 +195,7 @@ version each keeps and when, every item (kept or not) with all its stored versio
 too large to store, so that it holds the summary only), its readable copies
 (server-fetched and browser, finished and failed) and its workflow, progress and New state, preferences, the log of
 workflow changes, the person's live highlights and notes, kept pictures, reminders,
-sharing settings with public notes, and Smart and Basic filters (an import turns Smart filters off).
+publishing settings with public notes, and Smart and Basic filters (an import turns Smart filters off).
 
 **Never in the file:** passwords, passkeys, sessions and access tokens; service secrets, FreshRSS's data and
 identifiers; how a source was found and when it was unfollowed; private source links and any link, picture or media address of an item from a private source;
@@ -216,7 +216,7 @@ hours. Applying is one transaction that lands completely or not at all, and over
 the staged file stays for a retry. Sources already here are recognised by their address as when following one
 (a private source by the id it has here when the file came from this account, even after a rename, else by its name, as the
 file holds no link: two private sources that share a name stay two, and one already here stands for at most one of them),
-and an unfollowed one the file follows is taken up again. Import deletes nothing: items already here are not added twice, sharing
+and an unfollowed one the file follows is taken up again. Import deletes nothing: items already here are not added twice, publishing
 arrives switched off, private sources arrive as *needs reconnecting*, and preferences are applied only when the
 account has none. Moving to a fresh installation recreates the followed public sources, and the entries its engine
 then delivers are matched by link to the imported items instead of being added a second time.

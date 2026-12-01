@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { REPORT_REASON_LABELS } from "@purss/domain";
-import type { ShareReportDTO } from "@purss/domain";
+import type { PublicationReportDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Dialog, Field, Icon, Segmented } from "@purss/ui";
 import { get, messageOf, post } from "../../api/client.ts";
@@ -11,18 +11,18 @@ import { adminReportsQuery } from "../shared/api.ts";
 import type { ReportFilter } from "../shared/api.ts";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { useStepUp } from "../shared/step-up.tsx";
-import { neutraliseLinks } from "../sharing/preview-html.ts";
+import { neutraliseLinks } from "../publishing/preview-html.ts";
 
 const t = app.admin.adminReports;
 
-type Pub = ShareReportDTO["share"];
+type Pub = PublicationReportDTO["publication"];
 
 /** The reported page as visitors saw it, in a sandboxed frame; take it down with a reason its owner will see, or restore it. */
 function PageDialog({ pub, onClose }: { pub: Pub; onClose: () => void }) {
   const qc = useQueryClient();
   const { toast } = useToasts();
   const stepUp = useStepUp();
-  const q = useQuery({ queryKey: ["feature", "admin", "reported-page", pub.id], queryFn: () => get<{ html: string }>(`/api/admin/shares/${encodeURIComponent(pub.id)}/page`), gcTime: 0, staleTime: 0 });
+  const q = useQuery({ queryKey: ["feature", "admin", "reported-page", pub.id], queryFn: () => get<{ html: string }>(`/api/admin/publications/${encodeURIComponent(pub.id)}/page`), gcTime: 0, staleTime: 0 });
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -30,7 +30,7 @@ function PageDialog({ pub, onClose }: { pub: Pub; onClose: () => void }) {
   async function act(action: "takedown" | "restore") {
     setBusy(true); setError("");
     try {
-      const out = await stepUp.run(() => post<{ ok: true }>(`/api/admin/shares/${encodeURIComponent(pub.id)}/${action}`, action === "takedown" ? { reason: reason.trim() } : {}));
+      const out = await stepUp.run(() => post<{ ok: true }>(`/api/admin/publications/${encodeURIComponent(pub.id)}/${action}`, action === "takedown" ? { reason: reason.trim() } : {}));
       if (out) {
         void qc.invalidateQueries({ queryKey: ["feature", "admin", "reports"] });
         toast(action === "takedown" ? t.tookDown(pub.title) : t.restored(pub.title));
@@ -68,8 +68,8 @@ function PageDialog({ pub, onClose }: { pub: Pub; onClose: () => void }) {
   );
 }
 
-function Row({ report, busy, onDismiss, onOpen }: { report: ShareReportDTO; busy: boolean; onDismiss: () => void; onOpen: () => void }) {
-  const pub = report.share;
+function Row({ report, busy, onDismiss, onOpen }: { report: PublicationReportDTO; busy: boolean; onDismiss: () => void; onOpen: () => void }) {
+  const pub = report.publication;
   const outcome = report.resolution === "taken_down" ? app.words.takenDown : report.resolution === "dismissed" ? app.words.dismissed : app.words.open;
   return (
     <li className="fx-row wrap">
@@ -88,7 +88,7 @@ function Row({ report, busy, onDismiss, onOpen }: { report: ShareReportDTO; busy
   );
 }
 
-/** Reports visitors sent about shared pages. Only the reported public page is shown, never anything private. */
+/** Reports visitors sent about published pages. Only the reported public page is shown, never anything private. */
 export function AdminReportsPanel() {
   const qc = useQueryClient();
   const { toast } = useToasts();
@@ -97,7 +97,7 @@ export function AdminReportsPanel() {
   const [open, setOpen] = useState<Pub | null>(null);
   const q = useQuery(adminReportsQuery(filter));
 
-  async function dismiss(r: ShareReportDTO) {
+  async function dismiss(r: PublicationReportDTO) {
     setBusy(r.id);
     try {
       await post(`/api/admin/reports/${encodeURIComponent(r.id)}/dismiss`);
@@ -113,7 +113,7 @@ export function AdminReportsPanel() {
       {q.isPending ? <Loading /> : null}
       {q.isError ? <LoadFailed error={q.error} what={t.reportsName} onRetry={() => void q.refetch()} /> : null}
       {q.data && !q.data.length ? <p className="state">{filter === "open" ? t.noOpen : filter === "taken_down" ? t.noTakenDown : t.none}</p> : null}
-      {q.data?.length ? <ul className="fx-rows">{q.data.map((r) => <Row key={r.id} report={r} busy={busy === r.id} onDismiss={() => void dismiss(r)} onOpen={() => setOpen(r.share)} />)}</ul> : null}
+      {q.data?.length ? <ul className="fx-rows">{q.data.map((r) => <Row key={r.id} report={r} busy={busy === r.id} onDismiss={() => void dismiss(r)} onOpen={() => setOpen(r.publication)} />)}</ul> : null}
       {open ? <PageDialog pub={open} onClose={() => setOpen(null)} /> : null}
     </div>
   );

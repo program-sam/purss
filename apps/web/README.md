@@ -266,13 +266,13 @@ tick as kept items. Annotated items stay in lists and search after their source 
 searchable, is in the JSON export, appears to assistants as the person's own writing (they can't write annotations) and
 is never in a publication.
 
-## Adding a page (data, sharing, admin)
+## Adding a page (data, published pages, admin)
 
-Add a page to `featurePages` in `src/features/pages.tsx` (Discovery, sharing, your data, review and administration are
+Add a page to `featurePages` in `src/features/pages.tsx` (Discovery, published pages, your data, review and administration are
 there), or push one onto `purssPages` in `src/plugins.ts` before the router is created:
 
 ```ts
-purssPages.push({ path: "/sharing", title: "Sharing", component: SharingPage, nav: { label: "Sharing", icon: "link" } });
+purssPages.push({ path: "/published", title: "Published pages", component: PublicationsPage, nav: { label: "Published pages", icon: "link" } });
 ```
 
 The route is mounted under the signed-in shell automatically; `nav` adds a sidebar link,

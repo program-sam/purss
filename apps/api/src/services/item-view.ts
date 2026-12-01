@@ -194,7 +194,7 @@ export function collectionNumbers(app: App, p: Principal, collections: { id: str
 }
 
 /** Compile a validated query tree to a parameterised WHERE fragment over items i / item_state st. */
-/** `itemTextOnly`: a text rule matches the items' own text, never the person's highlights and notes (for shared pages). */
+/** `itemTextOnly`: a text rule matches the items' own text, never the person's highlights and notes (for published pages). */
 export function compileQuery(node: QueryNode, params: SqlParam[], accountId: string, opts: { itemTextOnly?: boolean } = {}): string {
   if ("all" in node) return `(${node.all.map((n) => compileQuery(n, params, accountId, opts)).join(" AND ")})`;
   if ("any" in node) return `(${node.any.map((n) => compileQuery(n, params, accountId, opts)).join(" OR ")})`;

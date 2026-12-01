@@ -4,7 +4,7 @@ These pages describe how PURSS works.
 
 | Page | For | What it covers |
 | --- | --- | --- |
-| [User guide](user-guide.md) | People using PURSS | Setup and sign-in, adding sources, collections and baskets, views, workflow, search, sharing, your data, settings |
+| [User guide](user-guide.md) | People using PURSS | Setup and sign-in, adding sources, collections and baskets, views, workflow, search, publishing, your data, settings |
 | [Host it yourself](install.md) | People setting up their own installation | Step by step: choosing localhost, home network or HTTPS, settings, first start, the setup code, inviting your household, backups, updates, common problems |
 | [Self-hosting](self-hosting.md) | Administrators | Running locally and with Docker Compose, the setup code, the administrator CLI, backups, upgrades, configuration |
 | [Security](security.md) | Administrators and reviewers | How PURSS protects accounts, data and the server, and what stays with the administrator |

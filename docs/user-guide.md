@@ -126,8 +126,8 @@ What you can paste:
 | A Substack profile (`substack.com/@name`), or a note under it | The feeds of the publications that person runs or writes for, the main one first and chosen. A profile without a publication says so: Notes have no feed |
 | A Medium writer or publication, a Tumblr or Blogger blog, a WordPress.com site, a Vimeo channel or a Pinterest board | The service's known feed address |
 | A YouTube playlist | The playlist's feed |
-| Someone's shared page (`…/p/…`) | Its Atom feed, like any other feed |
-| A follow link (`…/follow?url=…`) from a Follow button on a site or a shared page | The feed it carries |
+| Someone's published page (`…/p/…`) | Its Atom feed, like any other feed |
+| A follow link (`…/follow?url=…`) from a Follow button on a site or a published page | The feed it carries |
 | A Mastodon or other fediverse account: `@name@server`, or its profile page (`https://server/@name`) | The account's public feed, which its profile page advertises |
 | A Bluesky account: `@name.bsky.social`, a custom-domain handle such as `@example.com`, `name.bsky.social`, or a `bsky.app/profile/…` link | The account's public feed on bsky.app; a post link offers its author to confirm |
 | A private feed link (one containing a token or key) | Followed and marked private (below) |
@@ -180,7 +180,7 @@ PURSS as it was fetched.
 **Private links.** If a feed address looks like it contains a secret, the option to mark it
 private starts ticked; untick it if the link is an ordinary public feed. A source marked private is treated as private: the address is stored apart from your
 data and never shown again; it's left out of exports and OPML (after an OPML export the Your data page says how many were left out); item titles never appear in
-emails; readable copies aren't made; and its items can't be shared publicly. Pasting or
+emails; readable copies aren't made; and its items can't be published. Pasting or
 listing the same private link again is recognised as already followed: PURSS keeps only a keyed
 fingerprint of the link (made with a key in the server's secrets folder), never the link itself.
 What it looks for is what says "key", not what merely looks random: a username and password in the address; a query value named like a
@@ -229,7 +229,7 @@ gives the browser's own menu).
   choice existed keep showing their backlog as older items, as they did.
 - **Unfollow:** fetching stops and the source leaves your collections. Kept items stay; the
   rest no longer show in lists or search. Tick *Also delete the items you haven't kept* to
-  delete those permanently and free their storage (kept and shared items are never deleted).
+  delete those permanently and free their storage (kept items and items with public notes are never deleted).
   You can follow the source again later.
 - **Rename:** give a source your own name from its page or right-click menu; the feed itself
   is unchanged.
@@ -241,7 +241,7 @@ gives the browser's own menu).
 - **Private link:** *Manage → Keep this feed's link private* keeps a source's link private after
   you've followed it, or shows it again if it was marked private by mistake. Showing it again
   looks the feed up once more, so the feed has to be reachable; full articles stay off until you
-  turn them on. Shared pages and exports made while the link was public can't be taken back.
+  turn them on. Published pages and exports made while the link was public can't be taken back.
 - The source's status shows when something needs attention: still fetching the first items,
   quiet (nothing new for 30 days), failing, paused, or needs reconnecting (a private source
   whose link is missing, for example after an import).
@@ -551,8 +551,8 @@ and no other item ever gets it, even after the item is deleted. Only you can ope
 else gets the sign-in page). On a device that holds the item for offline reading, the link opens it
 without a connection too. Your export keeps each item's number, so importing it into a new, empty
 account keeps your links working; an import into an account that already used those numbers gives the
-imported items new ones. You can also share a whole basket or collection as a
-[public page](#sharing-a-basket-or-collection).
+imported items new ones. You can also publish a whole basket or collection as a
+[public page](#publishing-a-basket-or-collection).
 
 ## Workflow states
 
@@ -617,7 +617,7 @@ doesn't annotate it. A highlight remembers the passage it marked, so when the te
 edits the article, a readable copy arrives, or you switch to the latest version) it is found again by
 its words. If the passage is no longer in the text shown, the highlight stays in the list with its
 quote, marked *Not found in the text shown*; it is never dropped. Search finds items by your comments,
-notes and highlighted passages. Highlights and notes are private: they never appear on shared pages.
+notes and highlighted passages. Highlights and notes are private: they never appear on published pages.
 
 **Offline:** highlights and notes are held with the offline copies, and you can add,
 change and remove them without a connection. Each change waits on this device, marked **Waiting to
@@ -729,7 +729,7 @@ select it to see collections too.
 ## Statistics
 
 **Statistics** on a source's page, and on a collection's page, lists plain numbers about the
-items you hold. They are private to your account: they never appear on shared pages or in their
+items you hold. They are private to your account: they never appear on published pages or in their
 feeds, and the app doesn't read anything into them.
 
 - **Items per week:** the items in each of the last 26 weeks (consecutive seven-day periods
@@ -899,7 +899,7 @@ Changes to items (marking one, keeping it in a basket or taking it out, clearing
 notice says how many are waiting. See [Changes that wait to be sent](#changes-that-wait-to-be-sent).
 [Highlights and notes](#highlights-and-notes) can be written offline too, in their own queue.
 Following a source, renaming, settings and the other changes still need a connection and fail with
-a plain message. Search, Sharing, Your data, administration and sign-in settings are never
+a plain message. Search, Published pages, Your data, administration and sign-in settings are never
 saved, so they need a connection.
 
 - **It is on by default only in the installed app.** In an ordinary browser tab it is off, so a
@@ -982,7 +982,7 @@ What a token or a connected assistant may do:
   take them out, create baskets and collections, look up and follow sources, rename, pause or
   change a source (full articles, notifications, collections), and unfollow one.
 
-An assistant can never delete anything permanently, share or publish, export, change your sign-in
+An assistant can never delete anything permanently, publish, export, change your sign-in
 or reach administration, and it only ever sees your own PURSS. Links of items from private
 sources are left out.
 
@@ -1184,18 +1184,18 @@ asking which basket to keep the page in. They only open PURSS; nothing is looked
 until you press **Find** or **Keep** there. If you aren't signed in, you sign in first and come back
 to it.
 
-## Sharing a basket or collection
+## Publishing a basket or collection
 
-Any basket or collection can become a public page and an Atom feed: press **Share** under its name.
+Any basket or collection can become a public page and an Atom feed: press **Publish** under its name.
 Anyone with the link can read it without an account, and follow it to get what you add next. On
-hosted installations sharing is part of Plus; a self-hosted PURSS always has it.
+hosted installations publishing is part of Plus; a self-hosted PURSS always has it.
 
 1. Choose the name to show on the page (a pseudonym is fine; it is never taken from your
    account), an optional description, and whether search engines may list the page (off unless
    you turn it on).
-2. **Review** what visitors will see, the exact page, and what of yours becomes public: sharing a
+2. **Review** what visitors will see, the exact page, and what of yours becomes public: publishing a
    basket shows everything you keep in it from then on, kept links show with the
-   title you gave them, and your public notes show with your name. Then confirm and **Share**.
+   title you gave them, and your public notes show with your name. Then confirm and **Publish**.
 
 The page shows each item's title, link, a short summary, source name and date, newest first (for a
 basket: most recently kept first), up to 200 items, and its feed the newest 100. Items from private
@@ -1206,32 +1206,32 @@ highlights, and readable copies never do. The page is live: what you keep in the
 collection gathers, appears on it without another review; taking something out of the basket takes
 it off the page.
 
-A filter collection can be shared unless its rules use your reading state (To read and the other
+A filter collection can be published unless its rules use your reading state (To read and the other
 states, New, opened, readable copy). If you change its rules that way later, its page stops showing
-until you change them back. A text rule on a shared page matches the items' own text only, never
+until you change them back. A text rule on a published page matches the items' own text only, never
 your notes and highlights. Rules on baskets are allowed; the review says the page then shows what
 you keep.
 
-**Public notes.** Under **Share → Public notes…**, add a note to any item on the page to say why it
+**Public notes.** Under **Publish → Public notes…**, add a note to any item on the page to say why it
 is worth reading. It shows under the item on the page and in the feed, next to the name you chose;
 on a public page, as soon as you save it. The editor says so each time.
 
-**Managing it.** Share shows the page's three addresses: the **Page**, its **Feed**, and a **Follow
+**Managing it.** Publish shows the page's three addresses: the **Page**, its **Feed**, and a **Follow
 link**. The follow link opens a page where people follow it in their PURSS here (after signing
-in), or copy its feed into any other feed reader; share it anywhere. Other installations can also follow
+in), or copy its feed into any other feed reader; post it anywhere. Other installations can also follow
 the page by pasting its link into Add source. **Pause** hides the page and feed until you review and
-share again; **Stop sharing** removes the page, its address and its public notes. Deleting the
-basket or collection stops sharing it. Turning on search-engine listing for a page that is already
+publish again; **Stop publishing** removes the page, its address and its public notes. Deleting the
+basket or collection stops publishing it. Turning on search-engine listing for a page that is already
 public asks you to confirm first; unless you turned it on, search engines are asked not to index
 the page, but that is a request, not access control. Pages people already fetched can't be
-recalled. The **Sharing** page lists everything you share, with its state.
+recalled. The **Published pages** page lists everything you publish, with its state.
 
 **Reports and takedowns.** Every public page has a **Report this page** link. Visitors pick a
 reason and explain; only what they type is kept, never their address, and you don't see it. An
 administrator reviews reports under *Administration → Reports* (only reported pages are shown
 there, as visitors see them). If they take a page down, the server stops showing its page and feed at once (a page fetched in
-the minute before may still show in a browser or feed reader), Share and
-the Sharing page say why and the bell tells you; you can still change it, but sharing it again (or
+the minute before may still show in a browser or feed reader), Publish and
+the Published pages page say why and the bell tells you; you can still change it, but publishing it again (or
 removing it) waits until an administrator restores it.
 
 ## A Follow button for your site
@@ -1247,14 +1247,14 @@ their own feed reader. The button is one link with no script or image, so nobody
 
 - **Export everything:** one JSON file with your sources, collections, baskets and kept items,
   readable copies and the pictures kept with it, states and the log of your workflow changes, your
-  highlights and notes, your [reminders](#reminders), preferences and shared-collection
-  definitions. It leaves
+  highlights and notes, your [reminders](#reminders), preferences and publishing
+  settings. It leaves
   out sign-in methods, sessions and private links.
 - **Kept links as a list:** a web page (or a Markdown file) with every basket and the items kept
   in it: title as a link to the original, where it came from, and the dates published and
   kept. For reading and printing; it isn't something to import again.
 - **Import:** shows what an export file would add before anything changes. Nothing is deleted,
-  items already here aren't added twice, sharing settings arrive switched off, and private
+  items already here aren't added twice, publishing settings arrive switched off, and private
   sources arrive as *needs reconnecting*, each on its own even when two share a name. Reminders come back on their items when the item is
   kept; days that have gone by, and items that already have a reminder, are left alone. A file from an
   earlier version that marked the posts a source already had when you followed it from now, and that you
@@ -1272,19 +1272,19 @@ How storage is counted, and what PURSS keeps and removes, is in
 
 *Settings → Account → Delete account* deletes your PURSS: sources, collections, baskets
 and everything kept in them, readable copies and browser captures, and where you
-stopped listening, highlights and notes, reading history and statistics, preferences, shared
-collections, your email address, sign-in methods, connected apps and assistants. The dialog offers **Export first**, so you
+stopped listening, highlights and notes, reading history and statistics, preferences, published
+pages, your email address, sign-in methods, connected apps and assistants. The dialog offers **Export first**, so you
 can keep an export to import elsewhere. To confirm, type your display name exactly as shown (or
 the word `delete` if your account has none), and confirm it's you with a passkey or a password
 if you haven't signed in recently.
 
 - **Straight away:** you are signed out on every device, the mobile app and browser extension
-  are disconnected, assistants (tokens and those connected with OAuth) stop working, your shared pages are switched off, and nothing new is
+  are disconnected, assistants (tokens and those connected with OAuth) stop working, your published pages are switched off, and nothing new is
   fetched for you. Offline copies and downloads on the device you used are deleted; other
   devices remove theirs when they next notice they were signed out.
 - **For 7 days:** signing in (any way you normally do) doesn't open PURSS; it asks
   whether to **Keep my account** or **Leave it**. Keeping it ends the deletion and signs you in
-  with everything as it was; shared pages stay switched off until you share them again,
+  with everything as it was; published pages stay switched off until you publish them again,
   and apps, extensions and assistants have to be connected again. If you forgot your password,
   a reset by email, or a link from the administrator, still works during these days.
 - **After 7 days:** signing in is refused and the account can't be kept. Everything is removed
@@ -1292,7 +1292,7 @@ if you haven't signed in recently.
   record that an account with that id was deleted.
 
 The last administrator of an installation can't delete their account; make someone else an
-administrator first. Shared pages that visitors already fetched, and backups an
+administrator first. Published pages that visitors already fetched, and backups an
 administrator made earlier, aren't recalled.
 
 ## Settings

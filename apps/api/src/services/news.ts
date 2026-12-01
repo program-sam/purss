@@ -272,7 +272,7 @@ export function deleteNewsPost(app: App, admin: Principal, id: string): { remove
   app.db.tx(() => {
     const copies = app.db.all<{ item_id: string; account_id: string; held: number }>(
       `SELECT d.item_id, i.account_id,
-         (EXISTS (SELECT 1 FROM basket_items b WHERE b.item_id = i.id) OR EXISTS (SELECT 1 FROM share_notes sn WHERE sn.item_id = i.id) OR ${HAS_ANNOTATIONS}) AS held
+         (EXISTS (SELECT 1 FROM basket_items b WHERE b.item_id = i.id) OR EXISTS (SELECT 1 FROM publication_notes sn WHERE sn.item_id = i.id) OR ${HAS_ANNOTATIONS}) AS held
        FROM news_deliveries d JOIN items i ON i.id = d.item_id WHERE d.post_id = ?`, id);
     for (const c of copies) {
       if (c.held) { keptCopies++; continue; }
@@ -310,7 +310,7 @@ ${renderNewsBody(p.body)}
 
 function feedLinks(app: App): string {
   const { feed } = newsUrls(app);
-  // The shared page style draws every list item as a card; a post's own lists are plain bullets.
+  // The public page style draws every list item as a card; a post's own lists are plain bullets.
   return `<link rel="alternate" type="application/atom+xml" title="${escapeHtml(NEWS_TITLE)}" href="${escapeHtml(feed)}">
 <style>article ul{margin:.5rem 0;padding-left:1.4rem}article li{background:none;border:0;border-radius:0;box-shadow:none;padding:0;margin:.15rem 0}</style>\n`;
 }

@@ -428,7 +428,7 @@ function pointSubscribeJobs(app: App, sourceId: string, feedUrl: string): void {
  * (services/sources.ts followSource): the link moves to the secrets folder, only a keyed fingerprint and the site's origin stay, and
  * full articles stop. Going public is the owner saying the link is an ordinary public feed: the link is looked up again, because a
  * private source keeps neither its kind nor its site's full address, and it is shown, exported and listed like any other from then on.
- * Shared pages and exports made while the link was public are not taken back.
+ * Published pages and exports made while the link was public are not taken back.
  */
 export async function setSourcePrivacy(app: App, p: Principal, id: string, makePrivate: boolean,
   find: (url: string) => Promise<DiscoveryDraft> = (url) => lookupLink(url, bridgeOptions(app))): Promise<SourceDTO> {
@@ -519,7 +519,7 @@ export function unfollowSource(app: App, p: Principal, id: string, opts: { delet
       const unkept = app.db.all<{ id: string }>(
         `SELECT i.id FROM items i WHERE i.source_id = ? AND i.account_id = ?
            AND NOT EXISTS (SELECT 1 FROM basket_items b WHERE b.item_id = i.id)
-           AND NOT EXISTS (SELECT 1 FROM share_notes sn WHERE sn.item_id = i.id)
+           AND NOT EXISTS (SELECT 1 FROM publication_notes sn WHERE sn.item_id = i.id)
            AND NOT ${HAS_ANNOTATIONS}`, id, p.accountId);
       for (const it of unkept) if (deleteItemNow(app, p, it.id) !== null) deletedItems++;
     }

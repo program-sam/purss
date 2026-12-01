@@ -20,7 +20,7 @@ state and saves a screenshot to the system temp directory; the containers and da
 are always removed.
 
 What these journeys leave to other checks: engine outage recovery, the storage pause when the storage allowance or the disk is full,
-multi-basket and deletion paths (API integration tests and `npm run test:engine`), sharing, export and import and
+multi-basket and deletion paths (API integration tests and `npm run test:engine`), publishing, export and import and
 administration (API route tests), and the interface inside the mobile and desktop apps. Screen readers, themes and
 layouts at other sizes than the journeys' phone and desktop windows, and the apps on a device, are checked by hand;
 [testing and acceptance](../../docs/development.md#testing-and-acceptance) lists which check covers which area and

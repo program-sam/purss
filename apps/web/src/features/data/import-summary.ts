@@ -11,7 +11,7 @@ export function inFile(counts: ImportPreview["counts"]): Row[] {
   const rows: [string, string, number | undefined][] = [
     [app.words.sources, "sources", counts.sources], [app.words.collections, "collections", counts.collections], [app.words.baskets, "baskets", counts.baskets],
     [app.words.items, "items", counts.items], [t.inFile.keptItems, "keptItems", counts.keptItems], [t.inFile.captures, "captures", counts.captures],
-    [t.inFile.shares, "shares", counts.shares], [t.inFile.annotations, "annotations", counts.annotations],
+    [t.inFile.publications, "publications", counts.publications], [t.inFile.annotations, "annotations", counts.annotations],
     [t.inFile.itemReminders, "itemReminders", counts.itemReminders], [t.inFile.filters, "filters", counts.filters],
   ];
   return rows.flatMap(([label, , n]) => (n ? [{ label, n }] : []));
@@ -24,7 +24,7 @@ export function effects(counts: ImportPreview["counts"]): string[] {
   if (counts.existingItems) out.push(t.alreadyHere(plural(counts.existingItems, app.words.item), counts.existingItems));
   if (counts.sourcesToFollow) out.push(t.willBeFollowed(plural(counts.sourcesToFollow, app.words.sourceLower)));
   if (counts.sourcesToReconnect) out.push(t.willNeedReconnecting(plural(counts.sourcesToReconnect, app.words.privateSource), counts.sourcesToReconnect));
-  if (counts.shares) out.push(t.sharingSwitchedOff(plural(counts.shares, t.basketOrCollection, t.basketsAndCollections)));
+  if (counts.publications) out.push(t.publishingSwitchedOff(plural(counts.publications, t.basketOrCollection, t.basketsAndCollections)));
   if (counts.smartFilters) out.push(t.smartFiltersOff);
   return out;
 }
@@ -38,7 +38,7 @@ export function resultLines(r: ImportResult): string[] {
   if (c.sources) made.push(plural(c.sources, app.words.sourceLower));
   if (c.baskets) made.push(plural(c.baskets, app.words.basketLower));
   if (c.collections) made.push(plural(c.collections, app.words.collectionLower));
-  if (c.shares) made.push(t.madeShares(plural(c.shares, t.basketOrCollection, t.basketsAndCollections)));
+  if (c.publications) made.push(t.madePublications(plural(c.publications, t.basketOrCollection, t.basketsAndCollections)));
   out.push(made.length ? t.added(made.join(", ")) : t.nothingNew);
   if (c.keptPins) out.push(t.keptPins(plural(c.keptPins, app.words.keptItem)));
   if (c.captures) out.push(t.capturesRestored(plural(c.captures, t.savedTextCopy, t.savedTextCopies)));

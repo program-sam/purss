@@ -16,7 +16,7 @@ import { holdCandidate } from "./discovery-cache.ts";
 import { putAnnotation } from "./annotations.ts";
 import { homeOverview } from "./home.ts";
 import { activityFor } from "./activity.ts";
-import { projection } from "./shares.ts";
+import { projection } from "./publications.ts";
 import { itemCounts } from "./counts.ts";
 import { collectionStats, sourceStats } from "./statistics.ts";
 import { searchItems } from "./search.ts";
@@ -271,7 +271,7 @@ test("following the same feed again starts a new follow: its own choice applies 
   assert.equal(app.db.get<{ s: string }>("SELECT start_from AS s FROM sources WHERE id = ?", unspecified)!.s, "now", "from now is the default");
 });
 
-test("a shared collection shows what its owner's list of it shows: the Ignored backlog is not published until the owner moves a post; a basket shows what is kept", (t) => {
+test("a published collection shows what its owner's list of it shows: the Ignored backlog is not published until the owner moves a post; a basket shows what is kept", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   const box = createCollection(app, p, { name: "Shows", emoji: null, mode: "sources", sourceIds: [], query: null, view: "list" });

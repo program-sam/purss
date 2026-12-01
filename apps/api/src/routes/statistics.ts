@@ -3,7 +3,7 @@ import { requirePrincipal } from "../app.ts";
 import { Router, rateLimit } from "../http.ts";
 import { collectionStats, sourceStats } from "../services/statistics.ts";
 
-/** Private statistics for the signed-in account. Never mounted on the public share listener. */
+/** Private statistics for the signed-in account. Never mounted on the public pages listener. */
 export function statisticsRouter(): Router<Ctx> {
   const r = new Router<Ctx>();
   // Each answer counts over all of a source's or collection's items on the API's thread (about a second at 100,000), so an

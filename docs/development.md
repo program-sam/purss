@@ -167,7 +167,7 @@ For a change to a journey, show that these still hold, with the tests that cover
 | Accounts | One account never reads or changes another's items, sources or baskets; sign-in methods, recovery and account deletion | `core.test.ts` ("PURSSes are isolated"), `apps/api/src/auth` tests, deletion tests, the core journey |
 | Operations | Backup and restore on a real database (restore refuses a damaged or newer backup and leaves the target as it was), graceful shutdown with a job running, an interrupted first run | `backup.test.ts`, `transactions.test.ts`, `apps/worker` runner tests, `tests/engine/resume.test.ts` |
 | Privacy | An export holds no secret, private address or engine identifier; a link carrying a key is kept off public pages; feed gateway addresses are logged without their signature | `portability.test.ts`, `public-pages.test.ts`, `privacy.test.ts` |
-| Sharing | The review shows what becomes public; a page stops showing when the plan no longer includes sharing; anyone can report a public page and an administrator can take it down | `routes/sharing.test.ts` |
+| Publishing | The review shows what becomes public; a page stops showing when the plan no longer includes publishing; anyone can report a public page and an administrator can take it down | `routes/publications.test.ts` |
 | Smart filters | Previews change no post; a person's own change is final; a refused key fails open; people cannot supply a key of their own | `ai-filters.test.ts`, `filter-judge.test.ts` |
 | Basic filters | What each condition matches, in any script; a dropped post is never announced, captured or sent to a Smart filter; untouched posts come back only when no filter of either kind drops them | `basic-filters.test.ts`, `text-match.test.ts`, `categories.test.ts` |
 | Keyboard and display | Keyboard-only paths, focus never falling to the page, reduced motion, right-to-left text, e-ink, and phone-sized layouts | The Home, right-to-left, media and e-ink journeys |
@@ -199,7 +199,7 @@ For anyone changing the interface. The tokens and primitives are in
   board card's *Move to*).
 - **Undo for reversible changes**, with a result you can see.
 - **Show the consequences** of publishing, permanent deletion, privacy and storage where the person
-  agrees to them: a share shows what becomes public, a deletion says what goes.
+  agrees to them: publishing shows what becomes public, a deletion says what goes.
 - **No invented urgency.** New markers and counts are information; people can turn them off. Opening a
   view or clearing a marker never finishes or ignores an item or marks it seen. No fake counts of unseen items and no hidden
   changes to a source.
@@ -212,8 +212,8 @@ For anyone changing the interface. The tokens and primitives are in
 
 ## Adding a migration
 
-`apps/api/src/db/migrations/001_schema.sql` is today's database. A later change adds `002_short_name.sql`,
-then `003` and so on:
+The schema is the numbered files in `apps/api/src/db/migrations/`: `001_schema.sql` creates the tables and each later
+file changes them. A new change adds the next one:
 
 1. Add `apps/api/src/db/migrations/NNN_short_name.sql` with the next three-digit number.
 2. It runs once, in order, inside a transaction, whenever a process opens the database (API

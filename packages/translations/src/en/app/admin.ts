@@ -40,8 +40,8 @@ export default {
         reactivateTitle: "Reactivate this account?",
         suspendButton: "Suspend",
         reactivateButton: "Reactivate",
-        suspendNote: "They are signed out everywhere and can't sign in. Their shared pages go offline. Copies already fetched can't be taken back. Their data is kept as it is. You can't suspend the last active administrator.",
-        reactivateNote: "They can sign in again. Their shared pages stay switched off until they share them again.",
+        suspendNote: "They are signed out everywhere and can't sign in. Their published pages go offline. Copies already fetched can't be taken back. Their data is kept as it is. You can't suspend the last active administrator.",
+        reactivateNote: "They can sign in again. Their published pages stay switched off until they publish them again.",
       },
       engineReview: {
         confirmed: "Confirmed; the deletion will finish shortly",
@@ -337,7 +337,7 @@ export default {
       },
       adminsOnlyTitle: "This area is for administrators",
       adminsOnlyText: "Your account doesn't have that role.",
-      lead: "How this installation is running. This area never shows anyone's items, reading or notes, only shared pages that were made public and then reported, and how many read the news.",
+      lead: "How this installation is running. This area never shows anyone's items, reading or notes, only published pages that were reported, and how many read the news.",
     },
     adminReports: {
       dialogTitle: (title: string) => `Reported page: ${title}`,
@@ -358,7 +358,7 @@ export default {
       reporter: "Reporter: ",
       viewPage: "View page…",
       dismissed: "Report dismissed",
-      intro: "Visitors can report any public shared page. Reporters' contact details are only what they chose to type; their addresses aren't kept.",
+      intro: "Visitors can report any published page. Reporters' contact details are only what they chose to type; their addresses aren't kept.",
       reportsName: "reports",
       noOpen: "No open reports.",
       noTakenDown: "No page is taken down.",

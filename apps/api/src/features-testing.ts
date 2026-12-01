@@ -110,12 +110,12 @@ export function seedLibrary(app: App, p: Principal & { engineUserId: string }): 
 
 
 /**
- * A share of a basket or collection, as a row, whatever the account's plan (for tests about other things:
- * suspension, deletion, export). The sharing journey itself goes through the routes in routes/sharing.test.ts.
+ * A publication of a basket or collection, as a row, whatever the account's plan (for tests about other things:
+ * suspension, deletion, export). The publishing journey itself goes through the routes in routes/publications.test.ts.
  */
-export function shareRow(app: App, p: Principal, kind: "basket" | "collection", targetId: string, status: "draft" | "published" | "paused" = "published", curatorName = "Me"): string {
+export function publicationRow(app: App, p: Principal, kind: "basket" | "collection", targetId: string, status: "draft" | "published" | "paused" = "published", curatorName = "Me"): string {
   const id = newId("shr");
-  app.db.run("INSERT INTO shares (id, account_id, target_kind, target_id, slug, curator_name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    id, p.accountId, kind, targetId, `shared-${id.slice(-8)}`, curatorName, status, nowIso(), nowIso());
+  app.db.run("INSERT INTO publications (id, account_id, target_kind, target_id, slug, curator_name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id, p.accountId, kind, targetId, `published-${id.slice(-8)}`, curatorName, status, nowIso(), nowIso());
   return id;
 }
