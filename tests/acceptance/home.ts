@@ -124,8 +124,8 @@ function prepare(): Seed {
     applySyncBatch(app, eu, batch([
       entry("feed/1", { title: "Long essay", contentHtml: paras(40), publishedAt: at(10), crawledAt: at(9) }),
       entry("feed/1", { title: "Second essay", contentHtml: paras(40), publishedAt: at(15), crawledAt: at(14) }),
-      entry("feed/1", { title: "Medium note", contentHtml: paras(14), publishedAt: at(20), crawledAt: at(19) }),
-      entry("feed/1", { title: "Tiny abstract", contentHtml: "<p>A very short abstract of three lines that fits the screen without any scrolling at all.</p>", publishedAt: at(30), crawledAt: at(29) }),
+      entry("feed/1", { title: "Medium note", categories: ["FIELD NOTES"], contentHtml: paras(14), publishedAt: at(20), crawledAt: at(19) }),
+      entry("feed/1", { title: "Tiny abstract", categories: ["Field notes"], contentHtml: "<p>A very short abstract of three lines that fits the screen without any scrolling at all.</p>", publishedAt: at(30), crawledAt: at(29) }),
       entry("feed/1", { title: "Short film", summaryHtml: "<p>A film about low water.</p>", publishedAt: at(25), crawledAt: at(24) }),
       ...["Night forecast", "Crackle on long wave", "Numbers stations"].map((title, i) => entry("feed/2", { title, summaryHtml: `<p>${title}: an hour of quiet radio.</p>`, publishedAt: at(40 + i), crawledAt: at(39 + i) })),
       ...Array.from({ length: 14 }, (_, i) => entry("feed/3", { title: `Wire story ${i + 1}`, summaryHtml: `<p>Busy wire story ${i + 1}.</p>`, publishedAt: at(1 + i), crawledAt: at(i) })),
@@ -570,6 +570,37 @@ async function main(): Promise<void> {
     const short = await homeTitles(page, "main .irow .title");
     assert.ok(short.includes("Medium note") && !short.includes("Long essay"), `Short keeps what takes up to five minutes (${short.join(", ")})`);
     step("switching a source off in a collection's Sources drop-down and the filter menu's Short length narrow its list");
+
+    // ---------- a Basic filter ----------
+    const bf = copy.dialogs.basicFilter;
+    const openBasic = async () => {
+      await page.goto(`${origin}/app/c/${seed.reading}?filter=all`);
+      await page.locator("main .irow").first().waitFor();
+      await page.getByRole("button", { name: "More for this collection" }).click();
+      await page.getByRole("menuitem", { name: copy.words.basicFilter }).click();
+      return page.getByRole("dialog");
+    };
+    let dialog = await openBasic();
+    const group = (label: string) => dialog.getByRole("group", { name: label });
+    await group(bf.dropLabel).getByLabel(bf.field).selectOption("category");
+    const value = group(bf.dropLabel).getByRole("list", { name: bf.fields.category }).getByRole("button");
+    assert.equal(await value.count(), 1, "spellings that differ only in case are one category");
+    assert.equal((await value.innerText()).replace(/\s+/g, " "), "Field Notes 2");
+    await value.click();
+    await group(bf.keepLabel).getByRole("textbox").fill("tides");
+    await group(bf.keepLabel).getByRole("button", { name: copy.words.add }).click();
+    for (const condition of ["Field Notes", "tides"]) await dialog.getByRole("button", { name: bf.removeCondition(condition) }).click({ trial: true });
+    await dialog.getByRole("button", { name: copy.words.tryOnLatest(20) }).click();
+    await dialog.getByRole("list", { name: copy.words.whatTheFilterWouldDo }).waitFor();
+    await dialog.getByRole("button", { name: copy.words.turnOn }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.getByRole("img", { name: copy.shell.sidebar.basicFilterOn }).waitFor();
+    dialog = await openBasic();
+    for (const condition of ["Field Notes", "tides"]) await dialog.getByRole("button", { name: bf.removeCondition(condition) }).click({ trial: true });
+    await dialog.getByRole("button", { name: bf.removeFilter }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.getByRole("img", { name: copy.shell.sidebar.basicFilterOn }).waitFor({ state: "detached" });
+    step("a Basic filter is made of a category and a word, tried, turned on, shown in the sidebar and removed");
     assert.deepEqual(errors, [], "no page errors");
     await context.close();
 

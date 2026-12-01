@@ -26,6 +26,12 @@ test("spellings of one category are named after the one that says most about its
 test("case, Unicode form and spacing don't tell categories apart; anything else does", () => {
   assert.equal(caselessKey("Book  Review "), caselessKey("BOOK REVIEW"));
   assert.equal(caselessKey("Café"), caselessKey("café"));
-  for (const c of ["ışık", "straße", "İstanbul", "ΣΑΣ", "ახალი", "ǆ"]) assert.equal(caselessKey(categoryName(c)), caselessKey(c), "a category is found by the name it is shown by");
+  for (const c of ["ışık", "straße", "GROẞHANDEL", "İstanbul", "ΣΑΣ", "ახალი", "ǆ"]) assert.equal(caselessKey(categoryName(c)), caselessKey(c), "a category is found by the name it is shown by");
+  assert.equal(caselessKey("GROẞHANDEL"), caselessKey("Großhandel"));
+  for (let code = 0x41; code < 0xd800; code++) {
+    const c = String.fromCharCode(code);
+    if (!/^\p{L}$/u.test(c)) continue;
+    for (const word of [`${c}ab`, `a${c}b`, `AB${c}ABC`]) assert.equal(caselessKey(categoryName(word)), caselessKey(word), `U+${code.toString(16)}`);
+  }
   assert.notEqual(caselessKey("cafe"), caselessKey("café"));
 });

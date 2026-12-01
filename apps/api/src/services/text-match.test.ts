@@ -8,7 +8,7 @@ const all = (rows: [string, string, boolean][], o = {}) => { for (const [value, 
 
 test("a word is found whole, in any case or accent", () => all([
   ["football", "Football transfer news", true], ["football", "A long FOOTBALL weekend", true], ["football", "Footballers' wives", false], ["foot", "Football", false],
-  ["café", "Cafe culture", true], ["cafe", "Café culture", true], ["cafe", "Café society", true], ["strasse", "Straße", false],
+  ["café", "Cafe culture", true], ["cafe", "Café culture", true], ["cafe", "Café society", true], ["strasse", "Straße", true], ["Straße", "STRASSE", true],
   ["сегодня", "СЕГОДНЯ в городе", true], ["мой", "Мои друзья", false], ["σας", "ΣΑΣ", true], ["ελλάδα", "Ελλαδα", false],
   ["don", "Don't", true], ["don't", "Don’t stop", true], ["2024", "Budget 2024", true], ["bake", "𝐛ake", false], ["bake", "baker bake", true], ["कल", "काला", false], ["कल", "कल की बात", true],
   ["", "anything", false],

@@ -16,7 +16,7 @@ import { getBasicFilter, saveBasicFilter } from "./basic-filters.ts";
 import { createBasket, createCollection, deleteCollection, listCollections } from "./collections.ts";
 import { deleteFilter } from "./filters.ts";
 import { deleteItemNow } from "./item-store.ts";
-import { cancelJob, completeLeasedJob, leaseJobs } from "./jobs.ts";
+import { cancelJob, completeLeasedJob, failLeasedJob, leaseJobs } from "./jobs.ts";
 import { parseArchive } from "./archive-format.ts";
 import { applyImport, stageImport, streamExport } from "./portability.ts";
 import { listSources } from "./sources.ts";
@@ -123,6 +123,7 @@ test("each field is looked for where it says, dropping wins, and keeping needs o
   is("undecided", { drop: [{ field: "author", value: "Ann Lee" }] }, { author: "Ann Leeson" });
   is("ignored", { drop: [{ field: "author", value: "Smith A." }] }, { author: "Smith; a@example.org (A.)" });
   is("undecided", { drop: [{ field: "author", value: "Ann Lee" }] }, { author: "Ann; Lee" });
+  is("ignored", { drop: [{ field: "author", value: "GROSS" }] }, { author: "Groß" });
   is("ignored", { drop: [{ field: "category", value: "Işık" }] }, { categories: ["ışık"] });
   is("ignored", { drop: [{ field: "category", value: "Book Review" }] }, { categories: ["News", "BOOK  REVIEW"] });
   is("undecided", { drop: [{ field: "category", value: "Book" }] }, { categories: ["Book Review"] });
@@ -250,6 +251,21 @@ test("a late Smart answer to older words leaves a loosened Basic filter its post
   completeLeasedJob(app, job.id, job.leaseId, { route: "server", model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: input.requests.map((r) => ({ itemId: r.itemId, inputTokens: 1, answers: Object.fromEntries(Object.keys(r.questions).map((k) => [k, 1])) })) });
   runJudging(app, () => 1);
   assert.equal(states(app).Sponsored, "undecided");
+});
+
+test("a post a Basic filter has come to drop is not sent to Jev, and not announced when the job fails", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  app.db.run("UPDATE sources SET notify = 'on' WHERE id = ?", source);
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Sponsored"));
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  assert.deepEqual(judgeInput(app, app.db.get<{ account_id: string; payload: string }>("SELECT account_id, payload FROM jobs WHERE id = ?", job.id)!).requests, []);
+  assert.equal(failLeasedJob(app, job.id, job.leaseId, { error: "refused", retryable: false }), true);
+  runJudging(app);
+  assert.equal(states(app).Sponsored, "ignored");
+  assert.equal(app.db.get("SELECT 1 FROM notifications WHERE kind = 'arrivals'"), undefined);
 });
 
 test("a post a changed Basic filter drops while Jev can't be asked is not announced", async (t) => {

@@ -97,7 +97,8 @@ export function judgeInput(app: App, job: { account_id: string | null; payload: 
   const requests: AiJudgeRequest[] = [];
   for (const post of posts) {
     const applying = post.source_id ? filters.get(post.source_id) ?? [] : [];
-    if (!applying.length) continue;
+    // A post a Basic filter drops is not sent.
+    if (!applying.length || judgeBasic(app, owner, post)?.dropping) continue;
     const questions: AiJudgeRequest["questions"] = {};
     for (const f of applying) questions[judgeQuestionKey(f.id, f.version)] = questionFor({ keep: f.keep_text!, drop: f.drop_text });
     requests.push({ itemId: post.id, state: postState(post), questions });
@@ -196,11 +197,15 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
 /** A filter.judge job that failed for good: its posts stay as they are, and new ones are announced as a sync would have. */
 export function failJudging(app: App, { announce, itemIds }: JobPayload<"filter.judge">): void {
   if (announce !== true) return;
-  const rows = app.db.all<{ account_id: string; source_id: string; n: number }>(
-    `SELECT i.account_id, i.source_id, COUNT(*) AS n FROM json_each(?) j JOIN items i ON i.id = j.value JOIN item_state st ON st.item_id = i.id
-     WHERE i.source_id IS NOT NULL AND st.is_new = 1 AND st.workflow = 'undecided' GROUP BY i.account_id, i.source_id`, JSON.stringify(itemIds));
+  const rows = app.db.all<{ id: string; account_id: string; source_id: string }>(
+    `SELECT i.id, i.account_id, i.source_id FROM json_each(?) j JOIN items i ON i.id = j.value JOIN item_state st ON st.item_id = i.id
+     WHERE i.source_id IS NOT NULL AND st.is_new = 1 AND st.workflow = 'undecided'`, JSON.stringify(itemIds))
+    // One a Basic filter drops is about to be marked Ignored by its re-check.
+    .filter((r) => !judgeBasic(app, { accountId: r.account_id }, r)?.dropping);
   for (const accountId of new Set(rows.map((r) => r.account_id))) {
-    notifyArrivals(app, accountId, rows.filter((r) => r.account_id === accountId).map((r) => [r.source_id, r.n]));
+    const kept = new Map<string, number>();
+    for (const r of rows) if (r.account_id === accountId) kept.set(r.source_id, (kept.get(r.source_id) ?? 0) + 1);
+    notifyArrivals(app, accountId, [...kept.entries()]);
   }
 }
 

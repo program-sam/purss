@@ -1,3 +1,4 @@
+import { foldCase } from "@purss/domain";
 import { foldForSearch } from "./search-text.ts";
 
 /*
@@ -35,7 +36,7 @@ function bareLetter(c: string): string {
 
 /** The text as search compares it: lowercase, Arabic folded, Latin accents gone. */
 function folded(text: string): string {
-  const lower = text.toLowerCase();
+  const lower = foldCase(text);
   if (!NEEDS_FOLD.test(lower)) return lower;
   return foldForSearch(lower).replace(ACCENTED, bareLetter).replace(WRITTEN_AS_RE, (c) => WRITTEN_AS[c]!).replace(INNER_MARKS, "");
 }

@@ -3,10 +3,12 @@
  * "Book Review"), so spellings that differ only in case are one category, shown in one standard form.
  */
 
+/** A text without its case. By way of capitals: "ı" and "ß" then compare as the "I" and "SS" they are written with there, and "ẞ" as "ß". */
+export const foldCase = (text: string): string => text.toLowerCase().toUpperCase().toLowerCase();
+
 /** A value as it is compared: case, Unicode form and runs of spaces don't count. */
 export function caselessKey(value: string): string {
-  // By way of capitals: "ı" and "ß" then compare as the "I" and "SS" they are written with there.
-  return value.normalize("NFC").replace(/\s+/g, " ").trim().toUpperCase().toLowerCase().normalize("NFC");
+  return foldCase(value.normalize("NFC").replace(/\s+/g, " ").trim()).normalize("NFC");
 }
 
 /** Joining words that stay lowercase inside a name: English, Dutch, German, French, Spanish, Italian and Portuguese. */
