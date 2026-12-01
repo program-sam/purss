@@ -496,7 +496,7 @@ export function publicRouter(): Router<Ctx> {
     queueShownCovers(ctx.app, [item], { opened: true });
     return item;
   });
-  r.get("/api/items/:id/cover", (req, ctx, res) => sendIcon(req.raw, res, readCover(ctx.app, requirePrincipal(ctx), req.params.id!, req.query.get("size") === "large" ? "large" : "small")));
+  r.get("/api/items/:id/cover", (req, ctx, res) => sendIcon(req.raw, res, readCover(ctx.app, requirePrincipal(ctx), req.params.id!, req.query.get("size") === "large" ? "large" : "small", req.query.get("v") ?? "")));
   r.patch("/api/items/:id/state", (req, ctx) => changeState(ctx.app, requirePrincipal(ctx), req.params.id!, parse(stateChangeSchema, req.body)));
   r.put("/api/items/:id/baskets/:basketId", (req, ctx) => keepWithUndo(ctx.app, requirePrincipal(ctx), req.params.id!, req.params.basketId!, true));
   r.delete("/api/items/:id/baskets/:basketId", (req, ctx) => keepWithUndo(ctx.app, requirePrincipal(ctx), req.params.id!, req.params.basketId!, false));

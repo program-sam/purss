@@ -38,7 +38,8 @@ function lease(app: App) {
   return job;
 }
 const answer = (app: App, result: Record<string, unknown>) => { const j = lease(app); assert.ok(completeLeasedJob(app, j.id, j.leaseId, result)); };
-const readable = (app: App, p: Principal, id: string) => { try { readCover(app, p, id, "small"); return true; } catch { return false; } };
+const version = (app: App, id: string) => (app.db.get<{ d: string | null }>("SELECT digest AS d FROM item_covers WHERE item_id = ?", id)?.d ?? "").slice(0, 16);
+const readable = (app: App, p: Principal, id: string) => { try { readCover(app, p, id, "small", version(app, id)); return true; } catch { return false; } };
 
 test("an episode that arrives gets its cover's copies; they show in lists and the item, and only to their account", async (t) => {
   const s = setup(t);
@@ -49,7 +50,7 @@ test("an episode that arrives gets its cover's copies; they show in lists and th
   assert.match(item.coverUrl!, new RegExp(`^/api/items/${item.id}/cover\\?v=[0-9a-f]{16}$`));
   assert.equal(item.imageUrl, COVER, "the players outside the page still get the publisher's picture");
   assert.equal(getItemDetail(s.app, s.p, item.id).coverUrl, item.coverUrl);
-  assert.notDeepEqual(readCover(s.app, s.p, item.id, "small").bytes, readCover(s.app, s.p, item.id, "large").bytes);
+  assert.notDeepEqual(readCover(s.app, s.p, item.id, "small", version(s.app, item.id)).bytes, readCover(s.app, s.p, item.id, "large", version(s.app, item.id)).bytes);
   assert.equal(readable(s.app, makeOwner(s.app, { admin: false }), item.id), false);
   // Nothing more is asked for while the picture is the same.
   queueShownCovers(s.app, [{ ...item, coverUrl: null }]);
@@ -63,10 +64,10 @@ test("a cover that comes or changes by itself is no new version: the text, its k
   const id = s.only().id;
   const basket = createBasket(s.app, s.p, { name: "Kept", captureMode: "metadata" } as never);
   keepItem(s.app, s.p, id, basket.id);
-  const version = () => s.app.db.get<{ v: string }>("SELECT current_version_id AS v FROM items WHERE id = ?", id)!.v;
-  const before = version();
+  const versionId = () => s.app.db.get<{ v: string }>("SELECT current_version_id AS v FROM items WHERE id = ?", id)!.v;
+  const before = versionId();
   s.sync({ ...first, imageUrl: COVER });
-  assert.equal(version(), before);
+  assert.equal(versionId(), before);
   assert.equal(getItemDetail(s.app, s.p, id).changedSinceKept, false);
   answer(s.app, await found(10));
   const url = getItem(s.app, s.p, id).coverUrl;
@@ -184,4 +185,5 @@ test("the route serves the copy to its owner as a WebP that can be kept for good
   assert.equal((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).width, 128);
   assert.equal((await call(s.app, server.base, "GET", url, signIn(s.app, makeOwner(s.app, { admin: false }).accountId))).status, 404);
   assert.equal((await call(s.app, server.base, "GET", url, null)).status, 401);
+  assert.equal((await call(s.app, server.base, "GET", url.replace(/v=\w+/, "v=0000"), signIn(s.app, s.p.accountId))).status, 404, "an address kept for good never gets another picture");
 });

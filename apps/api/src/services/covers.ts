@@ -116,10 +116,10 @@ export function purgeCovers(app: App): void {
     addSeconds(-KEEP_SECONDS));
 }
 
-export function readCover(app: App, p: Principal, itemId: string, size: "small" | "large"): { bytes: Uint8Array; digest: string } {
+export function readCover(app: App, p: Principal, itemId: string, size: "small" | "large", version: string): { bytes: Uint8Array; digest: string } {
   const row = app.db.get<{ bytes: Uint8Array | null; digest: string }>(
     `SELECT c.${size} AS bytes, c.digest FROM item_covers c JOIN items i ON i.id = c.item_id AND i.image_url = c.url LEFT JOIN sources s ON s.id = i.source_id
-      WHERE c.item_id = ? AND c.account_id = ? AND c.state = 'stored' AND COALESCE(s.is_private, 0) = 0`, itemId, p.accountId);
+      WHERE c.item_id = ? AND c.account_id = ? AND c.state = 'stored' AND substr(c.digest, 1, 16) = ? AND COALESCE(s.is_private, 0) = 0`, itemId, p.accountId, version);
   if (!row?.bytes) throw notFound(server.api.images.thatPicture);
   return { bytes: row.bytes, digest: `${size === "large" ? "l" : "s"}${row.digest}` };
 }

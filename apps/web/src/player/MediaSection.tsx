@@ -6,7 +6,7 @@ import { usePlayer } from "./PlayerProvider.tsx";
 import { queueAfter } from "./queue.ts";
 import { useDownload } from "../downloads/hooks.ts";
 import { useFace } from "../components/item-bits.tsx";
-import { itemPicture, playablePicture } from "../lib/items.ts";
+import { playablePicture } from "../lib/items.ts";
 
 const t = app.player.media;
 
@@ -30,7 +30,7 @@ export function MediaSection({ item }: { item: ItemDetail & { media: ItemMedia }
 
   const play = () => {
     if (current) player.toggle();
-    else void player.open({ id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: playablePicture(item, iconUrl), art: itemPicture(item, iconUrl), media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision }, { queue: queueAfter(item.id) });
+    else void player.open({ id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: playablePicture(item, iconUrl), media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision }, { queue: queueAfter(item.id) });
   };
 
   return (
