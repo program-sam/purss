@@ -336,6 +336,7 @@ export default {
       temporaryDataNotExported: "Readable-text captures that were still in progress, and temporary data (undo history, pending confirmations, discovery previews, notifications), are not exported.",
       onlySavedIncluded: "Only text and links that were actually saved are included. Pages, images, audio and video that were never captured are not, and may no longer exist at their original address.",
       publishingExported: "Publishing settings and public notes are exported; importing them never publishes anything.",
+      sendExported: "The addresses you sent to with Send and the cards sent to you are exported; importing them sends no email and makes no notification.",
       notExport: "That file isn't a PURSS export.",
       noReadableVersion: "That export file has no readable version.",
       newerVersion: "That export was made by a newer version of PURSS. Update this installation before importing it.",

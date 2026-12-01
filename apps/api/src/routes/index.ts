@@ -21,10 +21,11 @@ import { pushRouter } from "./push.ts";
 import { reconcileRouter } from "./reconcile.ts";
 import { onThisDayRouter } from "./on-this-day.ts";
 import { publicPagesRouter, publicationsRouter } from "./publications.ts";
+import { sendsRouter } from "./sends.ts";
 import { statisticsRouter } from "./statistics.ts";
 
 /** Feature route modules mounted after the core public router. */
 export const extraRouters = {
-  api: (): Router<Ctx>[] => [onThisDayRouter(), portabilityRouter(), publicationsRouter(), reconcileRouter(), adminRouter(), statisticsRouter(), assistantRouter(), capturesRouter(), homeRouter(), keptLinksRouter(), connectRouter(), playbackRouter(), annotationsRouter(), accountEmailRouter(), itemRemindersRouter(), discoverRouter(), filtersRouter(), downloadsRouter(), pushRouter(), appBundleRouter(), billingRouter(), frameCheckRouter()],
+  api: (): Router<Ctx>[] => [onThisDayRouter(), portabilityRouter(), publicationsRouter(), reconcileRouter(), adminRouter(), statisticsRouter(), assistantRouter(), capturesRouter(), homeRouter(), keptLinksRouter(), connectRouter(), playbackRouter(), annotationsRouter(), accountEmailRouter(), itemRemindersRouter(), discoverRouter(), filtersRouter(), downloadsRouter(), pushRouter(), appBundleRouter(), billingRouter(), frameCheckRouter(), sendsRouter()],
   pages: (): Router<Ctx> | undefined => publicPagesRouter(),
 };

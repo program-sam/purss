@@ -46,8 +46,10 @@ export type PublicationPreview = {
 };
 
 export type ImportResult = {
-  created: { sources: number; collections: number; baskets: number; items: number; keptPins: number; captures: number; publications: number; annotations: number; reminders: number; filters: number };
+  created: { sources: number; collections: number; baskets: number; items: number; keptPins: number; captures: number; publications: number; annotations: number; reminders: number; filters: number; sendPeople: number; sendCards: number };
   alreadyPresent: { items: number; sources: number };
+  /** Send's addresses and cards the file held that were not brought in: not an address or a card, expired, or past what a person holds. */
+  leftOut: { sendPeople: number; sendCards: number };
   following: number;
   reconnectRequired: number;
 };

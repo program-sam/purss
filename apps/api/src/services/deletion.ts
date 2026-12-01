@@ -14,6 +14,7 @@ import { OAUTH_SESSION_PREFIX } from "../oauth/grants.ts";
 import { ASSISTANT_SESSION_PREFIX } from "./assistant.ts";
 import { enqueue } from "./jobs.ts";
 import { pauseAllPublications } from "./publications.ts";
+import { deleteSendData } from "./send-lifecycle.ts";
 import { stageFile } from "./portability.ts";
 import { server } from "@purss/translations/server";
 
@@ -225,6 +226,7 @@ function deleteAccountRows(app: App, accountId: string): void {
   const byAccount = (table: string) => app.db.run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
   app.db.run("DELETE FROM items_fts WHERE rowid IN (SELECT seq FROM items WHERE account_id = ?)", accountId);
   app.db.run("DELETE FROM annotations_fts WHERE rowid IN (SELECT seq FROM annotations WHERE account_id = ?)", accountId);
+  deleteSendData(app, accountId);
   byAccount("filter_verdicts");
   byAccount("filters");
   byAccount("ai_usage");

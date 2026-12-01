@@ -22,6 +22,8 @@ export class HttpError extends Error {
 }
 
 export const notFound = (what = server.api.http.that) => new HttpError(404, "not_found", server.api.http.notFound(what));
+/** A 404 whose whole text is given (the translation files' sentence), not "<what> doesn't exist or isn't yours". */
+export const gone = (message: string) => new HttpError(404, "not_found", message);
 export const badRequest = (message: string, code = "invalid") => new HttpError(400, code, message);
 export const conflict = (message: string) => new HttpError(409, "conflict", message);
 

@@ -25,6 +25,7 @@ import type { RestoredCapture, RestoredVersion } from "./item-store.ts";
 import { markMembershipChanged } from "./state.ts";
 import { preferencesPatchSchema, setPreferences } from "./preferences.ts";
 import { makeSlug } from "./publications.ts";
+import { exportSendCards, exportSendPeople, importSendData } from "./send-lifecycle.ts";
 import { todayFor } from "./item-reminders.ts";
 import {
   ARCHIVE_FORMAT, ARCHIVE_OMITTED, ARCHIVE_SCHEMA_VERSION, ArchiveError, countJsonValues, parseArchive, sha256Hex,
@@ -242,6 +243,17 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
         })));
     }
 
+    // What Send keeps for the person: the addresses they sent to, and the cards sent to them.
+    const sendPeople = exportSendPeople(all, ws);
+    if (sendPeople.length) await array("sendPeople", sendPeople);
+    const sendCards = exportSendCards(all, ws);
+    if (sendCards.length) await array("sendCards", sendCards);
+    // A person can't hold more than the bound (dispatch and import keep to it), so nothing should be left out; if anything ever is, the manifest says how many.
+    const leftOut = {
+      sendPeople: Math.max(0, all<{ n: number }>("SELECT COUNT(*) AS n FROM send_people WHERE account_id = ?", ws)[0]!.n - sendPeople.length),
+      sendCards: Math.max(0, all<{ n: number }>("SELECT COUNT(*) AS n FROM received_cards WHERE account_id = ? AND removed_at IS NULL AND snapshot IS NOT NULL", ws)[0]!.n - sendCards.length),
+    };
+
     // The days set with "Remind me" on kept items, with their notes.
     if (all("SELECT 1 FROM item_reminders WHERE account_id = ? LIMIT 1", ws).length) {
       await array("itemReminders", (function* () {
@@ -260,7 +272,7 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
       })));
     }
 
-    await emitText(`,"manifest":${JSON.stringify({ algorithm: "sha256", sections: manifest })}}`, true);
+    await emitText(`,"manifest":${JSON.stringify({ algorithm: "sha256", sections: manifest, ...(leftOut.sendPeople || leftOut.sendCards ? { leftOut } : {}) })}}`, true);
     return { counts: Object.fromEntries(Object.entries(manifest).map(([k, v]) => [k, v.count])) as Record<SectionName, number>, bytes };
   } finally {
     try { snap.exec("COMMIT"); } catch { /* the snapshot is read-only; nothing to commit */ }
@@ -1006,8 +1018,8 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
   if (plan.needsEngine && !engineUser) throw badRequest(server.api.shared.notConnectedYet, "engine_pending");
 
   const result: ImportResult = {
-    created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, publications: 0, annotations: 0, reminders: 0, filters: 0 },
-    alreadyPresent: { items: plan.counts.existingItems ?? 0, sources: plan.counts.existingSources ?? 0 }, following: 0, reconnectRequired: 0,
+    created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, publications: 0, annotations: 0, reminders: 0, filters: 0, sendPeople: 0, sendCards: 0 },
+    alreadyPresent: { items: plan.counts.existingItems ?? 0, sources: plan.counts.existingSources ?? 0 }, following: 0, reconnectRequired: 0, leftOut: { sendPeople: 0, sendCards: 0 },
   };
 
   // ---- sources
@@ -1189,6 +1201,12 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
     }
     result.created.publications++;
   }
+
+  // ---- Send: remembered addresses and cards, never an email, a notification or a link to a send
+  const sent = importSendData(app, ws, doc);
+  result.created.sendPeople = sent.people;
+  result.created.sendCards = sent.cards;
+  result.leftOut = sent.leftOut;
 
   const summaryLine = server.api.portability.importSummary(result.created.items, result.created.keptPins) + (result.reconnectRequired ? server.api.portability.reconnectSuffix(result.reconnectRequired) : "");
   app.db.run("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, dedup_key, created_at) VALUES (?, ?, 'system', ?, ?, ?, ?)",

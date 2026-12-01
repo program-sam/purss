@@ -18,6 +18,7 @@ const notificationsPatch = z.object({
     problems: z.boolean(),
     reminders: z.boolean(),
     captures: z.boolean(),
+    sent: z.boolean(),
   }).partial(),
   quietStart: time,
   quietEnd: time,
@@ -40,6 +41,7 @@ export const preferencesPatchSchema = z.object({
   notifications: notificationsPatch,
   timezone: z.string().min(1).max(64).refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } }).nullable(),
   discoveryShare: z.boolean(),
+  rememberAddresses: z.boolean(),
 }).partial();
 
 export type PreferencesPatch = z.infer<typeof preferencesPatchSchema>;
@@ -72,6 +74,8 @@ export function setPreferences(app: App, accountId: string, patch: PreferencesPa
       accountId, JSON.stringify(next), nowIso());
     // Stopping (or starting) sharing for Discover reaches the suggestions at the next rebuild, which then comes soon.
     if (before.discoveryShare !== next.discoveryShare) app.db.run("UPDATE discovery_state SET dirty = 1");
+    // Turning off remembering addresses forgets the ones remembered.
+    if (before.rememberAddresses && !next.rememberAddresses) app.db.run("DELETE FROM send_people WHERE account_id = ?", accountId);
     // A new way of being told starts from now: switching to a digest does not send everything from before the switch.
     if (before.notifications.frequency !== next.notifications.frequency) {
       app.db.run(

@@ -11,6 +11,7 @@ import { checkDeviceRoute, clientGate, type Gate } from "./connect/gate.ts";
 import { handleOAuth, isOAuthPath } from "./oauth/endpoints.ts";
 import { serveAppAssociation } from "./connect/app-association.ts";
 import { handleBillingPlan } from "./billing.ts";
+import { handleSendPage } from "./routes/send-pages.ts";
 import { assertStillUsable } from "./services/deletion.ts";
 import { markSignedIn, webRoute } from "./web-routes.ts";
 import { APP_PATH } from "@purss/domain/paths";
@@ -83,6 +84,8 @@ export function publicServer(app: App, routers: Router<Ctx>[], extra: { publicPa
       if (isOAuthPath(url.pathname)) { await handleOAuth(app, raw, res, url.pathname); return; }
       // The billing service setting an account's plan (billing.ts): signed, no cookies.
       if (url.pathname === "/api/billing/plan") { await handleBillingPlan(app, raw, res); return; }
+      // The opt-out and report pages an email links to: no session, no cookies (routes/send-pages.ts).
+      if (url.pathname.startsWith("/send/") && await handleSendPage(app, raw, res, url.pathname)) return;
       // Connected apps use a device token instead of cookies on /api (connect/gate.ts).
       const gate: Gate = url.pathname.startsWith("/api/") ? clientGate(app, raw, res, url.pathname, method) : { kind: "browser" };
       if (gate.kind === "done") return;

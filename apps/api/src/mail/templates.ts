@@ -1,11 +1,20 @@
+import type { SendCardContent } from "@purss/domain";
 import type { Message } from "./mailer.ts";
+import { breakLinks } from "../services/send-text.ts";
 import { server } from "@purss/translations/server";
 
 /*
  * The messages, in the product's plain language: plain text plus a simple HTML version with the
- * same words. Nothing a person typed goes into a message except the recipient's own address,
- * for a reminder the person asked for, what they wrote on it, and in a digest, their collections' names and the titles of new items. Every link stands alone on
+ * same words. Account mail holds nothing a person typed except the recipient's own address, for a reminder the
+ * person asked for, what they wrote on it, and in a digest, their collections' names and the titles of new items. Every link stands alone on
  * its own line, so no full stop or word can end up glued to its address.
+ *
+ * `sentCardMail` (Send) is the exception, and says so: it carries words that neither the recipient nor PURSS chose. They are the
+ * sender's name, the sender's confirmed address, the sender's optional note, and the public title, summary, source name and
+ * address of what was sent. Every one of them is cleaned when it is stored (control and direction characters removed, length
+ * bounded: services/send-text.ts), escaped here, and, in both parts, broken wherever it reads as a web address, so no mail
+ * program makes a link of it. The only links are the two buttons, the source's follow link and the opt-out and report links, all
+ * built here from addresses PURSS or the public-address check produced. The subject is fixed.
  */
 
 const NAME = "PURSS";
@@ -19,8 +28,9 @@ type Part = string | { href: string; label: string };
 
 /*
  * The HTML version is a table layout with inline styles, the form mail programs render alike
- * (Gmail, Outlook and Apple Mail drop <style> blocks and most modern CSS). It loads no images
- * and nothing remote, so it looks the same with images blocked and tells no one it was opened.
+ * (Gmail, Outlook and Apple Mail drop <style> blocks and most modern CSS). It loads nothing remote, so it tells
+ * no one it was opened. The one picture Send's email can carry, a source's icon, is part of the message itself (a `cid:`
+ * image); without it the message shows coloured initials, and looks the same with images blocked.
  */
 const BRAND = "#1260ba";
 const INK = "#1d2733";
@@ -216,4 +226,114 @@ export function testMail(to: string, opts: { origin: string }): Message {
   return compose(to, server.api.mailTemplates.testSubject(NAME), [
     server.api.mailTemplates.testBody(NAME, host(opts.origin)),
   ]);
+}
+
+// ---------- Send
+
+export type SentCardMail = {
+  origin: string;
+  /** The link's token (in the address's fragment), and the scoped tokens of the opt-out and report pages. */
+  token: string;
+  optOutToken: string;
+  reportToken: string;
+  card: SendCardContent;
+  sender: { name: string; address: string };
+  note: string | null;
+  /** The source's icon as a PNG, embedded by CID; null: coloured initials. */
+  iconPngBase64: string | null;
+  /** List-Unsubscribe and its one-click form are sent (PURSS_SEND_ONE_CLICK and an https address). */
+  oneClick: boolean;
+  messageId: string;
+};
+
+/** Hex of an HSL colour; mail programs don't all read hsl(). */
+function hslHex(h: number, s: number, l: number): string {
+  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+const CARD_ICON_CID = "source-icon";
+
+/** The email of a send: the card, the sender's note, two equal buttons, and how to stop or report. Identical whoever the address belongs to. */
+export function sentCardMail(to: string, m: SentCardMail): Message {
+  const t = server.send.mail;
+  const origin = m.origin.replace(/\/$/, "");
+  const link = `${origin}/app/sent#${m.token}`;
+  const optOut = `${origin}/send/optout/${m.optOutToken}`;
+  const report = `${origin}/send/report/${m.reportToken}`;
+  const follow = m.card.followAddress ? `${origin}/follow?url=${encodeURIComponent(m.card.followAddress)}` : null;
+  const original = m.card.url;
+  // Third-party text: broken wherever it reads as an address. The sender's own address is shown whole (it is who replies go to).
+  const name = breakLinks(m.sender.name);
+  const title = breakLinks(m.card.title);
+  const summary = m.card.summary ? breakLinks(m.card.summary) : null;
+  const note = m.note ? breakLinks(m.note) : null;
+  const source = m.card.source ? breakLinks(m.card.source.title) : null;
+  const host = m.card.host ? breakLinks(m.card.host) : null;
+  const curator = m.card.curator ? breakLinks(m.card.curator) : null;
+  const kindLabel = m.card.kind === "source" ? t.sourceKind : m.card.kind === "publication" ? t.publicationKind : (m.card.itemKind && t.itemKinds[m.card.itemKind]) || t.itemKinds.link!;
+  const subline = [kindLabel, curator ? t.byCurator(curator) : null].filter(Boolean).join(" · ");
+
+  const text = [
+    `${t.from}: ${t.fromLine(name, m.sender.address)}`,
+    ...(note ? [`${t.noteLabel}:\n“${note}”`] : []),
+    [title, ...(source ? [`${t.sourceLabel} ${source}`] : []), subline, ...(summary ? [summary] : []), ...(host ? [t.opens(host)] : [])].join("\n"),
+    `${t.openInApp(NAME)}:\n${link}`,
+    ...(original ? [`${t.openOriginal}:\n${original}`] : []),
+    ...(follow ? [`${t.follow}${source ? ` ${source}` : ""}:\n${follow}`] : []),
+    t.reply(m.sender.address),
+    `${t.why(name, m.sender.address, NAME)}\n${t.unchecked(NAME)}`,
+    `${t.stop} ${t.stopLink}:\n${optOut}`,
+    `${t.report} ${t.reportLink}:\n${report}`,
+  ].join("\n\n") + `\n\n-- \n${NAME}\n`;
+
+  const tile = m.iconPngBase64
+    ? `<img src="cid:${CARD_ICON_CID}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border-radius:10px;border:0">`
+    : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="48" height="48" align="center" valign="middle" style="width:48px;height:48px;border-radius:10px;background:${hslHex(m.card.source?.hue ?? 210, 55, 38)};font-family:${FONT};font-size:17px;font-weight:700;color:#ffffff">${escape(m.card.source?.initials ?? initialsOf(m.card.title))}</td></tr></table>`;
+  const sourceLine = source
+    ? (follow ? `<a href="${escape(follow)}" style="color:${BRAND};font-weight:700;text-decoration:none">${escape(source)}</a>` : `<span style="font-weight:700;color:${INK}">${escape(source)}</span>`)
+    : `<span style="font-weight:700;color:${INK}">${escape(kindLabel)}</span>`;
+  const btn = (href: string, label: string, filled: boolean) =>
+    `<td width="50%" style="padding:0 4px"><a href="${escape(href)}" style="display:block;box-sizing:border-box;padding:12px 8px;border-radius:8px;border:2px solid ${BRAND};background:${filled ? BRAND : "#ffffff"};font-family:${FONT};font-size:15px;font-weight:600;line-height:1.2;text-align:center;color:${filled ? "#ffffff" : BRAND};text-decoration:none">${escape(label)}</a></td>`;
+  const buttons = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 8px"><tr>${btn(link, t.openInApp(NAME), true)}${original ? btn(original, t.openOriginal, false) : ""}</tr></table>`;
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${escape(t.subject)}</title></head>
+<body style="margin:0;padding:0;background:#eaf1fa;font-family:${FONT}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escape(t.previewText(name))}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eaf1fa"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:14px;border:1px solid #d5e1ef;font-family:${FONT}">
+<tr><td style="padding:20px 32px;background:${BRAND};border-radius:13px 13px 0 0"><span style="font-size:20px;font-weight:700;letter-spacing:2px;color:#ffffff">${NAME}</span> <span style="font-size:14px;color:#d6e6f8">${escape(t.eyebrow)}</span></td></tr>
+<tr><td style="padding:28px 32px 8px">
+<p style="margin:0 0 4px;font-size:13px;line-height:1.4;color:${MUTED}">${escape(t.from)}</p>
+<p style="margin:0 0 ${note ? "16" : "24"}px;font-size:16px;line-height:1.5;color:${INK}"><b>${escape(name)}</b> <span style="color:${MUTED}">${escape(m.sender.address)}</span></p>
+${note ? `<p style="margin:0 0 4px;font-size:13px;line-height:1.4;color:${MUTED}">${escape(t.noteLabel)}</p><p style="margin:0 0 24px;padding:2px 0 2px 12px;border-left:3px solid ${BRAND};font-size:16px;line-height:1.55;color:${INK}">${escape(note)}</p>` : ""}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #d5e1ef;border-radius:12px"><tr><td style="padding:16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="60" valign="top">${tile}</td><td valign="middle" style="font-size:14px;line-height:1.4;color:${MUTED}">${sourceLine}<br>${escape(subline)}</td></tr></table>
+<h1 style="margin:14px 0 8px;font-size:20px;line-height:1.3;font-weight:700;color:${INK}">${escape(title)}</h1>
+${summary ? `<p style="margin:0 0 8px;font-size:15px;line-height:1.55;color:${INK}">${escape(summary)}</p>` : ""}
+${host ? `<p style="margin:0;font-size:13px;line-height:1.5;color:${MUTED}">${escape(t.opens(host))}</p>` : ""}
+</td></tr></table>
+${buttons}
+<p style="margin:0 0 20px;font-size:13px;line-height:1.5;color:${MUTED}">${escape(t.reply(m.sender.address))}</p>
+</td></tr>
+<tr><td style="padding:0 32px 24px"><p style="margin:0 0 8px;font-size:12px;line-height:1.55;color:${MUTED}">${escape(t.why(name, m.sender.address, NAME))} ${escape(t.unchecked(NAME))}</p>
+<p style="margin:0;font-size:12px;line-height:1.55;color:${MUTED}">${escape(t.stop)} <a href="${escape(optOut)}" style="color:${BRAND}">${escape(t.stopLink)}</a> · ${escape(t.report)} <a href="${escape(report)}" style="color:${BRAND}">${escape(t.reportLink)}</a></p></td></tr>
+</table>
+</td></tr></table>
+</body></html>
+`;
+  const unsubscribe: Record<string, string> = m.oneClick ? { "List-Unsubscribe": `<${optOut}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {};
+  return {
+    to, subject: t.subject, text, html, replyTo: m.sender.address, messageId: m.messageId, headers: unsubscribe,
+    ...(m.iconPngBase64 ? { attachments: [{ cid: CARD_ICON_CID, contentType: "image/png", contentBase64: m.iconPngBase64 }] } : {}),
+  };
+}
+
+function initialsOf(title: string): string {
+  const letters = [...title.replace(/[^\p{L}\p{N}\s]/gu, " ").trim()].slice(0, 2).join("");
+  return (letters || "?").toUpperCase();
 }

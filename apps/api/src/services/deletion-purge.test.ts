@@ -47,6 +47,29 @@ function withFiles(app: App, m: Member): { secret: string; stage: string } {
   return { secret: path.join(app.config.secretsDir, "source-urls", sourceId), stage: stageFile(app, token) };
 }
 
+/**
+ * What Send holds for the member as a sender (a send waiting to go, the counts about it, a report about it, a pause) and as a recipient
+ * (a card from the owner, a block of the owner's, an address remembered), and what the owner holds about the member's sends. The owner's card from
+ * the member's send stays the owner's (its row names only the send), so it is not among the rows that must go.
+ */
+function seedSend(app: App, m: Member, owner: Member): void {
+  const later = new Date(Date.now() + 86400_000).toISOString();
+  const attempt = (sender: string, id: string) => app.db.run("INSERT INTO send_attempts (id, sender_account_id, request_id, fingerprint, recipient_key, is_new_address, created_at) VALUES (?, ?, ?, 'f', 'k', 1, ?)", id, sender, `r-${id}`, nowIso());
+  const send = (sender: string, id: string, state: string) => app.db.run("INSERT INTO sends (id, sender_account_id, kind, target_id, snapshot, sender_name, sender_address, token_hash, recipient_key, sealed_message, state, created_at, expires_at) VALUES (?, ?, 'item', 'x', '{\"title\":\"T\"}', 'N', 'n@example.org', ?, 'k', 'sealed', ?, ?, ?)", id, sender, `h-${id}`, state, nowIso(), later);
+  attempt(m.accountId, "snd_member00000000000000000a"); send(m.accountId, "snd_member00000000000000000a", "pending");
+  attempt(owner.accountId, "snd_owner000000000000000000a"); send(owner.accountId, "snd_owner000000000000000000a", "done");
+  app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES ('crd_member00000000000000000a', ?, 'snd_owner000000000000000000a', 'item', '{}', 'O', 'o@example.org', ?, ?)", m.accountId, nowIso(), later);
+  app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES ('crd_owner0000000000000000000a', ?, 'snd_member00000000000000000a', 'item', '{}', 'M', 'm@example.org', ?, ?)", owner.accountId, nowIso(), later);
+  app.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_member00000000000000000a', ?, 'friend@example.org', ?)", m.accountId, nowIso());
+  app.db.run("INSERT INTO send_blocks (id, account_id, sender_account_id, sender_name, sender_address, created_at) VALUES ('sbk_member00000000000000000a', ?, ?, 'O', 'o@example.org', ?)", m.accountId, owner.accountId, nowIso());
+  app.db.run("INSERT INTO send_blocks (id, account_id, sender_account_id, sender_name, sender_address, created_at) VALUES ('sbk_owner0000000000000000000a', ?, ?, 'M', 'm@example.org', ?)", owner.accountId, m.accountId, nowIso());
+  app.db.run("INSERT INTO send_reports (id, send_id, sender_account_id, origin, reporter_account_id, kind, snapshot, sender_name, sender_address, reason, details, created_at) VALUES ('srp_about000000000000000000a', 'snd_member00000000000000000a', ?, 'card', ?, 'item', '{}', 'M', 'm@example.org', 'spam', 'x', ?)", m.accountId, owner.accountId, nowIso());
+  app.db.run("INSERT INTO send_reports (id, send_id, sender_account_id, origin, reporter_account_id, kind, snapshot, sender_name, sender_address, reason, details, created_at, resolved_at, resolution, resolved_by) VALUES ('srp_by0000000000000000000a', 'snd_owner000000000000000000a', ?, 'card', ?, 'item', '{}', 'O', 'o@example.org', 'spam', 'x', ?, ?, 'paused', ?)", owner.accountId, m.accountId, nowIso(), nowIso(), m.accountId);
+  app.db.run("INSERT INTO send_pauses (sender_account_id, reason, paused_by, paused_at) VALUES (?, 'r', ?, ?)", m.accountId, owner.accountId, nowIso());
+  app.db.run("INSERT INTO send_pauses (sender_account_id, reason, paused_by, paused_at) VALUES (?, 'r', ?, ?)", owner.accountId, m.accountId, nowIso());
+  app.db.run("INSERT INTO send_refusals (id, sender_account_id, at, reason) VALUES ('snr_member00000000000000000a', ?, ?, 'limit')", m.accountId, nowIso());
+}
+
 /** Rows in every table that holds account data, through the real services where there is one. */
 function populate(app: App, m: Member, owner: Member): string[] {
   const p = principal(m);
@@ -87,6 +110,7 @@ function populate(app: App, m: Member, owner: Member): string[] {
   recordSyncSuccess(app, m.engineUserId);
   signIn(app, m.accountId);
   enqueue(app, "engine.sync", { engineUserId: m.engineUserId }, { accountId: m.accountId});
+  seedSend(app, m, owner);
   seedAdjacent(app, p); // connected apps, playback, annotations, browser capture, a kept picture, email, OAuth
   // A list of feeds being followed, with a private link waiting in the secrets folder.
   const list = newId("opl");

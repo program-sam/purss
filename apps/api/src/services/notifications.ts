@@ -362,13 +362,16 @@ function notifyCaptureFailures(app: App, accountId: string, timezone: string | n
   return changed;
 }
 
-/** Delete notifications older than 90 days and any beyond the newest 500. */
+/** SQL: a notification that something was sent to this person whose card they haven't dealt with. It stays until it is handled or the card expires. */
+const UNHANDLED_SENT = `n.kind = 'sent' AND EXISTS (SELECT 1 FROM received_cards c WHERE c.id = json_extract(n.data, '$.cardId') AND c.account_id = n.account_id AND c.handled_at IS NULL AND c.removed_at IS NULL)`;
+
+/** Delete notifications older than 90 days and any beyond the newest 500, except those about a card still waiting (they go when it is handled, or at 90 days). */
 export function pruneNotifications(app: App, accountId: string, now: Date = new Date()): number {
   const cutoff = new Date(now.getTime() - NOTIFICATION_KEEP_DAYS * 86_400_000).toISOString();
   let n = app.db.run("DELETE FROM notifications WHERE account_id = ? AND created_at < ?", accountId, cutoff).changes;
   n += app.db.run(
     `DELETE FROM notifications WHERE account_id = ? AND id IN (
-       SELECT id FROM notifications WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?)`, accountId, accountId, NOTIFICATION_KEEP_COUNT).changes;
+       SELECT n.id FROM notifications n WHERE n.account_id = ? AND NOT (${UNHANDLED_SENT}) ORDER BY n.created_at DESC, n.id DESC LIMIT -1 OFFSET ?)`, accountId, accountId, NOTIFICATION_KEEP_COUNT).changes;
   return n;
 }
 
@@ -385,11 +388,25 @@ function captureFailureLink(data: string | null): { listFilter?: "capture-failed
   return d?.filter === "capture-failed" ? { listFilter: "capture-failed", ...(d.basketId ? { basketId: d.basketId } : {}) } : {};
 }
 
+/** The card a notification that something was sent opens; it stays pinned in the bell while the card is unhandled, seen or not. */
+function sentLink(data: string | null, unhandled: Set<string>): { cardId?: string; pinned?: boolean } {
+  const cardId = data ? (JSON.parse(data) as { cardId?: string }).cardId : undefined;
+  return cardId ? { cardId, pinned: unhandled.has(cardId) } : {};
+}
+
+type NotificationRow = { id: string; kind: NotificationDTO["kind"]; title: string; body: string | null; item_id: string | null; source_id: string | null; data: string | null; created_at: string; seen_at: string | null };
+
+/** The newest `limit` notifications, after every one about a card still waiting (newest first): those are never cut off, and are bounded by what a person can hold (the ceiling and the 90 days). */
 export function listNotifications(app: App, p: Principal, limit = 50): NotificationDTO[] {
-  return app.db.all<{ id: string; kind: NotificationDTO["kind"]; title: string; body: string | null; item_id: string | null; source_id: string | null; data: string | null; created_at: string; seen_at: string | null }>(
-    "SELECT id, kind, title, body, item_id, source_id, data, created_at, seen_at FROM notifications WHERE account_id = ? ORDER BY created_at DESC LIMIT ?", p.accountId, limit,
-  ).map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, itemId: n.item_id, sourceId: n.source_id, createdAt: n.created_at, read: n.seen_at !== null,
-    ...captureFailureLink(n.data) }));
+  const columns = "n.id, n.kind, n.title, n.body, n.item_id, n.source_id, n.data, n.created_at, n.seen_at";
+  const waiting = app.db.all<NotificationRow>(`SELECT ${columns} FROM notifications n WHERE n.account_id = ? AND ${UNHANDLED_SENT} ORDER BY n.created_at DESC`, p.accountId);
+  const others = app.db.all<NotificationRow>(
+    `SELECT ${columns} FROM notifications n WHERE n.account_id = ? AND NOT (${UNHANDLED_SENT}) ORDER BY n.created_at DESC LIMIT ?`, p.accountId, limit);
+  const rows = [...waiting, ...others];
+  const unhandled = new Set(rows.some((n) => n.kind === "sent")
+    ? app.db.all<{ id: string }>("SELECT id FROM received_cards WHERE account_id = ? AND handled_at IS NULL AND removed_at IS NULL", p.accountId).map((c) => c.id) : []);
+  return rows.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, itemId: n.item_id, sourceId: n.source_id, createdAt: n.created_at, read: n.seen_at !== null,
+    ...captureFailureLink(n.data), ...(n.kind === "sent" ? sentLink(n.data, unhandled) : {}) }));
 }
 
 /** Unseen notifications for the bell. Digest frequency does not hide independent notices. */

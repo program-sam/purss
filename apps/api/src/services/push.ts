@@ -101,10 +101,12 @@ export function takePending(app: App, fetchToken: string): PushPending | null {
     const newItems = newItemCount(app, row.account_id);
     const latest = app.db.get<{ at: string | null }>(`SELECT MAX(COALESCE(changed_at, created_at)) AS at ${pendingSql}`, row.account_id, row.shown_until)?.at;
     if (!latest) return { notifications: [], newItems };
-    const list = app.db.all<{ id: string; title: string; body: string | null; item_id: string | null; source_id: string | null }>(
-      `SELECT id, title, body, item_id, source_id ${pendingSql} ORDER BY COALESCE(changed_at, created_at) DESC, id DESC LIMIT ?`, row.account_id, row.shown_until, MAX_PER_FETCH);
+    const list = app.db.all<{ id: string; kind: string; title: string; body: string | null; item_id: string | null; source_id: string | null; data: string | null }>(
+      `SELECT id, kind, title, body, item_id, source_id, data ${pendingSql} ORDER BY COALESCE(changed_at, created_at) DESC, id DESC LIMIT ?`, row.account_id, row.shown_until, MAX_PER_FETCH);
     app.db.run("UPDATE push_devices SET shown_until = ? WHERE device_id = ?", latest, row.device_id);
-    const notifications: PushNotice[] = list.reverse().map((n) => ({ id: n.id, title: n.title, body: prefs.notifications.previews ? n.body : null, itemId: n.item_id, sourceId: n.source_id }));
+    // What was sent to a person is named only by its card; its text (and the sender's) shows only with previews, like any body.
+    const notifications: PushNotice[] = list.reverse().map((n) => ({ id: n.id, title: n.title, body: prefs.notifications.previews ? n.body : null, itemId: n.item_id, sourceId: n.source_id,
+      ...(n.kind === "sent" && n.data ? { cardId: (JSON.parse(n.data) as { cardId: string }).cardId } : {}) }));
     return { notifications, newItems };
   });
 }
