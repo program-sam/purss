@@ -123,6 +123,7 @@ test("an episode's own cover is its picture, and its text is the same with and w
   const covered = normalizeItem({ ...base, summary: { content: `${text}${coverFigure}\n${audio}` } }).entry;
   assert.equal(covered.imageUrl, "https://x.example/c.php?e=1&w=3");
   assert.equal(covered.contentHtml, plain.contentHtml);
+  assert.notEqual(normalizeItem({ ...base, summary: { content: `${text}${coverFigure}\n${audio}` } }).contentDigest, normalizeItem({ ...base, summary: { content: `${text}\n${audio}` } }).contentDigest, "a cover that came by itself is not taken for a batch already sent");
   const other = '<figure class="enclosure"><p class="enclosure-content"><img class="enclosure-thumbnail" src="https://x.example/t.jpg" alt="" /></p></figure>';
   assert.equal(normalizeItem({ ...base, summary: { content: text + other } }).entry.contentHtml, text + other, "the publisher's own thumbnail stays as the engine wrote it");
 });

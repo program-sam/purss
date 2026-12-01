@@ -6,7 +6,7 @@ import { usePlayer } from "./PlayerProvider.tsx";
 import { queueAfter } from "./queue.ts";
 import { useDownload } from "../downloads/hooks.ts";
 import { useFace } from "../components/item-bits.tsx";
-import { playablePicture } from "../lib/items.ts";
+import { itemPicture, playablePicture } from "../lib/items.ts";
 
 const t = app.player.media;
 
@@ -26,11 +26,11 @@ export function MediaSection({ item }: { item: ItemDetail & { media: ItemMedia }
   const resume = resumePoint(playback);
   const word = media.kind === "video" ? app.words.watch : t.listen;
   // An episode without its own picture plays with the show's art, as in its row and card.
-  const art = playablePicture(item, useFace(item).iconUrl);
+  const { iconUrl } = useFace(item);
 
   const play = () => {
     if (current) player.toggle();
-    else void player.open({ id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: art, coverUrl: item.coverUrl, media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision }, { queue: queueAfter(item.id) });
+    else void player.open({ id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: playablePicture(item, iconUrl), art: itemPicture(item, iconUrl), media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision }, { queue: queueAfter(item.id) });
   };
 
   return (

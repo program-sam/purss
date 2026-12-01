@@ -44,7 +44,7 @@ export function queueCovers(app: App, itemIds: readonly string[], opts: { arrive
         if (r.url === r.image_url && (r.state !== "none" || r.checked_at! > addSeconds(-RETRY_SECONDS))) continue;
         if (!isAccountUsable(app, r.account_id)) continue;
         const job = enqueue(app, "item.cover", { itemId: r.id, url: r.image_url, showArt: r.icon ? Buffer.from(r.icon).toString("base64") : null },
-          { accountId: r.account_id, idempotencyKey: `cover:${r.id}`, maxAttempts: 3 });
+          { accountId: r.account_id, idempotencyKey: `cover:${r.id}:${createHash("sha256").update(r.image_url).digest("hex").slice(0, 16)}`, maxAttempts: 3 });
         // Covers are made in order of run_after: an episode someone opened, then a list they look at from its top, then what merely arrived.
         if (!opts.arrived) app.db.run("UPDATE jobs SET run_after = ? WHERE id = ? AND status = 'queued' AND attempts = 0 AND run_after > ?",
           addSeconds((opts.opened ? -2 : -1) * 86_400 + order.get(r.id)!), job, addSeconds(-1.5 * 86_400));
@@ -72,9 +72,8 @@ const coverResultSchema = z.union([
 export function completeCover(app: App, payload: { itemId: string; url: string }, raw: unknown): void {
   const item = app.db.get<{ account_id: string; source_id: string | null; is_private: number | null }>(
     "SELECT i.account_id, i.source_id, s.is_private FROM items i LEFT JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.image_url = ?", payload.itemId, payload.url);
-  // Its source may have been made private, or its picture changed, while this one was fetched.
-  if (!item) { queueCovers(app, [payload.itemId], { arrived: true }); return; }
-  if (item.is_private) return;
+  // Its picture may have changed (the new one has its own job), or its source been made private, while this one was fetched.
+  if (!item || item.is_private) return;
   const parsed = coverResultSchema.safeParse(raw);
   const found = parsed.success && parsed.data.found ? { small: Buffer.from(parsed.data.small, "base64"), large: Buffer.from(parsed.data.large, "base64") } : null;
   if (found && isStoredCover(found.small) && isStoredCover(found.large)) store(app, payload, item.account_id, "stored", found);

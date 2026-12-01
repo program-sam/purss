@@ -13,6 +13,7 @@ import { deleteItemNow } from "./item-store.ts";
 import { getItem, getItemDetail, listItems } from "./items.ts";
 import { createBasket } from "./collections.ts";
 import { keepItem } from "./state.ts";
+import { setSourcePrivacy } from "./sources.ts";
 import { applySyncBatch } from "./sync.ts";
 
 const COVER = "https://cdn.example.org/ep1.png";
@@ -70,9 +71,14 @@ test("a cover that comes or changes by itself is no new version: the text, its k
   answer(s.app, await found(10));
   const url = getItem(s.app, s.p, id).coverUrl;
   assert.ok(url);
+  s.sync({ ...first, imageUrl: `${COVER}?1` });
+  const stale = lease(s.app);
   s.sync({ ...first, imageUrl: `${COVER}?2` });
   assert.equal(getItem(s.app, s.p, id).coverUrl, null, "the copy of the old picture is not shown for the new one");
   assert.equal(readable(s.app, s.p, id), false);
+  // The job for the picture before it was still under way: its answer is dropped, and the new one has a job of its own.
+  assert.ok(completeLeasedJob(s.app, stale.id, stale.leaseId, await found(50)));
+  assert.equal(getItem(s.app, s.p, id).coverUrl, null);
   answer(s.app, await found(90));
   assert.notEqual(getItem(s.app, s.p, id).coverUrl, url);
 });
@@ -81,8 +87,8 @@ test("the show's art again counts as no picture of its own; a picture that can't
   const s = setup(t);
   s.sync(episode());
   answer(s.app, { found: false, reason: "show" });
-  assert.equal(s.only().imageUrl, null);
   assert.equal(s.only().coverUrl, null);
+  assert.equal(s.only().imageUrl, COVER, "the apps' players keep the publisher's picture");
 
   s.sync(episode({ imageUrl: "https://cdn.example.org/b.png", title: "B" }));
   const j = lease(s.app);
@@ -122,10 +128,12 @@ test("a private source's pictures are never fetched, and a backlog's and an old 
   assert.equal(jobs(s.app).length, 0);
   queueShownCovers(s.app, [s.only()]);
   assert.equal(jobs(s.app).length, 1);
-  // Made private meanwhile: the copy is not stored, and one stored earlier is not served.
+  // Made private meanwhile: what waits or is under way is dropped, a late answer is not stored, and a copy stored earlier is not served.
   const id = s.only().id;
-  s.app.db.run("UPDATE sources SET is_private = 1");
-  answer(s.app, await found());
+  const under = lease(s.app);
+  await setSourcePrivacy(s.app, s.p, s.sourceId, true);
+  assert.equal(completeLeasedJob(s.app, under.id, under.leaseId, await found()), false);
+  completeCover(s.app, { itemId: id, url: COVER }, await found());
   assert.equal(s.app.db.get("SELECT 1 FROM item_covers"), undefined);
   s.app.db.run("INSERT INTO item_covers (item_id, account_id, url, state, small, large, digest, checked_at) VALUES (?, ?, ?, 'stored', x'00', x'00', 'd', ?)", id, s.p.accountId, COVER, nowIso());
   assert.equal(readable(s.app, s.p, id), false);

@@ -21,10 +21,11 @@ import { onManualWorkflowChange } from "../state/workflow-intent.ts";
  * position and one kept here.
  */
 
-export type PlayableItem = { id: string; title: string; sourceTitle: string; imageUrl: string | null; coverUrl?: string | null; media: ItemMedia; playback: PlaybackPosition | null; workflow: WorkflowState; workflowRevision: number };
+/** `imageUrl` is for players outside the page (a publisher's https picture or the show's art); `art` is what the player's own bar shows. */
+export type PlayableItem = { id: string; title: string; sourceTitle: string; imageUrl: string | null; art?: string | null; media: ItemMedia; playback: PlaybackPosition | null; workflow: WorkflowState; workflowRevision: number };
 
 /** Where it plays from: the publisher's file, or a download on this device (the apps). The server keeps no media files. */
-export type NowPlaying = { itemId: string; title: string; sourceTitle: string; imageUrl: string | null; coverUrl?: string | null; kind: "audio" | "video"; from: "publisher" | "device" };
+export type NowPlaying = { itemId: string; title: string; sourceTitle: string; imageUrl: string | null; art?: string | null; kind: "audio" | "video"; from: "publisher" | "device" };
 
 /** `sleepAt`: when the sleep timer pauses playback (ms since the epoch, this device's clock), or null. */
 export type PlayerSnapshot = { now: NowPlaying | null; state: BackendState; rate: number; error: string | null; sleepAt: number | null };
@@ -332,7 +333,7 @@ export class Player {
       return;
     }
     this.#queue = [...(opts.queue ?? [])];
-    this.#current = { itemId: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: item.imageUrl, coverUrl: item.coverUrl ?? null, kind: item.media.kind, from };
+    this.#current = { itemId: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: item.imageUrl, ...(item.art !== undefined ? { art: item.art } : {}), kind: item.media.kind, from };
     this.#startWorkflowSession(item);
     const playback = this.positionFor(item.id, item.playback);
     const startAt = resumePoint(playback);

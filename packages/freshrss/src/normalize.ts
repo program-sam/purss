@@ -133,6 +133,6 @@ export function normalizeItem(raw: RawStreamItem): NormalizedItem {
   // The contract is authoritative: a mismatch here is a bug in this mapping, never something to forward.
   const parsed = syncEntrySchema.safeParse(entry);
   if (!parsed.success) throw new EngineError("protocol", "A normalised entry did not satisfy the sync contract.");
-  const contentDigest = JSON.stringify([entry.title, entry.url, entry.author, entry.contentHtml, entry.enclosures]);
+  const contentDigest = JSON.stringify([entry.title, entry.url, entry.author, entry.contentHtml, entry.imageUrl, entry.enclosures]);
   return { entry: parsed.data, crawlUsec: raw.timestampUsec, contentDigest };
 }

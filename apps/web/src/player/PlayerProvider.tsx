@@ -5,7 +5,7 @@ import type { Bootstrap, ItemDetail, PlaybackPosition } from "@purss/domain";
 import { api } from "../api/client.ts";
 import { useSession } from "../api/hooks.ts";
 import { itemDetailQuery, keys } from "../api/queries.ts";
-import { playablePicture } from "../lib/items.ts";
+import { itemPicture, playablePicture } from "../lib/items.ts";
 import { lateStore, worthRetrying } from "../lib/late-writes.ts";
 import { onResume } from "../offline/status.ts";
 import type { PlayerBackend } from "./backend.ts";
@@ -42,7 +42,7 @@ export function PlayerProvider({ children, backend }: { children: ReactNode; bac
       const item = await qc.fetchQuery({ ...itemDetailQuery(itemId), retry: false });
       if (!item.media) return null;
       const art = qc.getQueryData<Bootstrap>(keys.bootstrap)?.sources.find((s) => s.id === item.sourceId)?.iconUrl ?? null;
-      return { id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: playablePicture(item, art), coverUrl: item.coverUrl, media: item.media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision };
+      return { id: item.id, title: item.title, sourceTitle: item.sourceTitle, imageUrl: playablePicture(item, art), art: itemPicture(item, art), media: item.media, playback: item.playback, workflow: item.workflow, workflowRevision: item.workflowRevision };
     },
     // Positions the Android app's player keeps by itself: what an open item shows follows them, and one not sent yet is kept here as well.
     positionKept: (accountId, itemId, p) => {

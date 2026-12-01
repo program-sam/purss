@@ -50,7 +50,7 @@ export function toDTO(r: ItemRow, kept?: KeptDisplay): ItemDTO {
   return {
     // A private source's file address can carry its secret: it is sent only as the media to play, so an item link that is that file is left out.
     id: r.id, number: r.number, sourceId: r.source_id, sourceTitle: r.source_title ?? server.api.shared.keptLink, keptByHand: r.source_id === null || r.source_kind === "manual", kind: r.kind as ItemDTO["kind"], title: displayTitle(r.title), url: r.is_private === 1 && linkIsMedia ? null : r.url, author: displayAuthor(r.author),
-    excerpt: excerptBeyondTitle(r.title, displayExcerpt(r.excerpt)), imageUrl: r.cover?.startsWith("show:") ? null : shownImage(r), durationSeconds: r.duration_seconds, readMinutes: r.read_minutes, doi: r.doi,
+    excerpt: excerptBeyondTitle(r.title, displayExcerpt(r.excerpt)), imageUrl: shownImage(r), durationSeconds: r.duration_seconds, readMinutes: r.read_minutes, doi: r.doi,
     publishedAt: r.published_at, discoveredAt: r.discovered_at, listedAt: r.listed_at, workflow: r.workflow, revision: r.revision, workflowRevision: r.workflow_revision, playbackWorkflowSessionId: r.playback_workflow_session, stateVersion: r.state_version, isNew: r.is_new === 1,
     progress: r.progress, opened: r.opened_at !== null, basketIds: r.basket_ids ? r.basket_ids.split(",") : [], curatorNote: r.curator_note,
     ...(r.kind === "podcast" && r.is_private !== 1 ? { coverUrl: r.cover?.startsWith("stored:") ? coverUrl(r.id, r.cover.slice(7)) : null } : {}),

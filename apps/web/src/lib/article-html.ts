@@ -97,9 +97,8 @@ function pictureKey(src: string): string {
 
 /** Take a picture the reader shows above the text out of it, with the figure or paragraph that held only it. */
 function dropPicture(doc: Document, pictureUrl: string): void {
-  const key = pictureKey(pictureUrl);
   for (const img of [...doc.body.querySelectorAll("img")]) {
-    if (pictureKey(img.getAttribute("src") ?? "") !== key) continue;
+    if (img.getAttribute("src") !== pictureUrl) continue;
     let holder = img.parentElement;
     img.remove();
     while (holder && holder !== doc.body && /^(P|DIV|FIGURE)$/.test(holder.tagName) && !(holder.textContent ?? "").trim() && !holder.querySelector("img,video,audio")) {
