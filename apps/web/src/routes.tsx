@@ -58,12 +58,10 @@ const searchText = handed(200);
 const deepLink = (s: Record<string, unknown>) => ({ dialog: str(s.dialog), url: linkUrl(s.url), title: linkTitle(s.title), q: searchText(s.q) });
 const itemAndDialog = (s: Record<string, unknown>): ListSearch => compact({ item: str(s.item), ...deepLink(s) });
 const lengthOf = oneOf<"short" | "long">(["short", "long"]);
-const mutedOf = oneOf<"show">(["show"]);
 const captureOf = oneOf<"failed">(["failed"]);
-const homeSearch = (s: Record<string, unknown>): ListSearch => compact({ ...itemAndDialog(s), muted: mutedOf(s.muted) });
 const listSearch = (s: Record<string, unknown>): ListSearch => compact({
   item: str(s.item), view: view(s.view), filter: filter(s.filter), sort: sort(s.sort), source: str(s.source), without: str(s.without),
-  type: typesParam(s.type), length: lengthOf(s.length), muted: mutedOf(s.muted), capture: captureOf(s.capture), ...deepLink(s),
+  type: typesParam(s.type), length: lengthOf(s.length), capture: captureOf(s.capture), ...deepLink(s),
 });
 
 async function sessionOf(qc: QueryClient): Promise<SessionInfo> {
@@ -181,7 +179,7 @@ const shortItemRoute = createRoute({
   },
 });
 
-const homeRoute = createRoute({ getParentRoute: () => purssRoute, path: "/", validateSearch: homeSearch, component: HomePage });
+const homeRoute = createRoute({ getParentRoute: () => purssRoute, path: "/", validateSearch: itemAndDialog, component: HomePage });
 
 function listing(t: "c" | "s" | "b" | "r") {
   return createRoute({

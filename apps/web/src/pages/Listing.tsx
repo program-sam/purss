@@ -42,7 +42,6 @@ import { TableView } from "../views/TableView.tsx";
 import { TimelineView } from "../views/TimelineView.tsx";
 import { useListState } from "./list-state.ts";
 import { filterParam, isNarrowed, listFilters } from "../lib/list-filters.ts";
-import { MutedNotice } from "../components/MutedNotice.tsx";
 import { isolate } from "../lib/bidi.ts";
 import { ListTools } from "../shell/ListTools.tsx";
 import { SourceFilter } from "../shell/SourceFilter.tsx";
@@ -348,8 +347,6 @@ export function ListingPage({ place }: { place: ListPlace }) {
   }
   const newHere = place.t === "c" ? ws.collectionById.get(place.id)!.newCount : place.t === "s" ? ws.sourceById.get(place.id)!.newCount : items.filter((i) => i.isNew).length;
   const loadingFirst = q.isPending;
-  const mutedHidden = q.data?.pages[0]?.mutedHidden ?? 0;
-  const mutedAtLeast = !!q.data?.pages[0]?.mutedHiddenAtLeast;
   const hasSources = place.t === "c" ? ws.sourcesOf(ws.collectionById.get(place.id)!).length > 0 : true;
 
   let body;
@@ -388,7 +385,6 @@ export function ListingPage({ place }: { place: ListPlace }) {
         {sel.selecting ? <SelectionBar params={params} total={total} inBasket={place.t === "b"} /> : null}
         {ls.captureFailed ? <p className="fine capture-only">{t.captureOnly}<button type="button" className="link" onClick={() => nav.patchSearch({ capture: undefined })}>{t.showEverything}</button></p> : null}
         {body}
-        {loadingFirst || q.isLoadingError ? null : <MutedNotice hidden={mutedHidden} atLeast={mutedAtLeast} showing={ls.showMuted && ws.prefs.mutedWords.length > 0} />}
       </div>
     </RowContext.Provider>
   );

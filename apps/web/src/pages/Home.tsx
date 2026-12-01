@@ -2,7 +2,6 @@ import { app } from "@purss/translations/app";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
 import type { CollectionDTO, ItemDTO, Preferences } from "@purss/domain";
 import { AvatarStack, Button, Icon, useBreakpoint } from "@purss/ui";
 import { PAGE, itemListQuery, itemPreviewQuery } from "../api/queries.ts";
@@ -29,7 +28,7 @@ import { useItemActions } from "../state/actions.ts";
 import { useRowCtx } from "../components/row-context.tsx";
 import { setHints, useHints } from "../state/ui-store.ts";
 import { usePurss } from "../state/purss.tsx";
-import { HomeBand, MutedLine, WelcomeRows } from "./WelcomeBack.tsx";
+import { HomeBand, WelcomeRows } from "./WelcomeBack.tsx";
 import { DEDUPE_SLACK, boxScope, distribute, homeBoxes, isOtherBox, moreInBoxes } from "./home-boxes.ts";
 import "./home.css";
 
@@ -53,17 +52,8 @@ const ONE_COLUMN_ROWS = 5;
 const HEADLINE_ITEMS = 5;
 const GROUP_ITEMS = 25;
 
-/**
- * Home's lists show Undecided items (`new`), newest first; the Only new layout shows New items (`fresh`), Undecided first. The server orders them (`mix=home`).
- * `showMuted` lists what muted words leave out.
- */
-const homeParams = (scope: string, filter: "undecided" | "new", o: { showMuted?: boolean } = {}): ListParams =>
-  ({ scope, filter, sort: "newest", mix: "home", ...(o.showMuted ? { muted: "show" as const } : {}) });
-
-/** Whether the person asked to see the items that muted words leave out (`?muted=show`). */
-function useShowMuted(): boolean {
-  return (useSearch({ strict: false }) as { muted?: string }).muted === "show";
-}
+/** Home's lists show Undecided items (`new`), newest first; the Only new layout shows New items (`fresh`), Undecided first. The server orders them (`mix=home`). */
+const homeParams = (scope: string, filter: "undecided" | "new"): ListParams => ({ scope, filter, sort: "newest", mix: "home" });
 
 /** The Home boxes: the collections chosen for Home, and "Other sources" when it has any. */
 function useBoxes(): CollectionDTO[] {
@@ -79,8 +69,7 @@ function useBoxes(): CollectionDTO[] {
  * the box holds beyond those Home shows (see `moreInBoxes`).
  */
 function useBoxLists(boxes: readonly CollectionDTO[], filter: "undecided" | "new", limit: number, rows: readonly number[] = boxes.map(() => limit)): { items: ItemDTO[]; pending: boolean; more: number | null }[] {
-  const showMuted = useShowMuted();
-  const results = useQueries({ queries: boxes.map((c) => itemPreviewQuery(homeParams(boxScope(c), filter, { showMuted }), limit + DEDUPE_SLACK)) });
+  const results = useQueries({ queries: boxes.map((c) => itemPreviewQuery(homeParams(boxScope(c), filter), limit + DEDUPE_SLACK)) });
   const held = useOpenHold();
   const fetched = results.map((r) => withOpenItem(r.data?.items ?? [], (i) => matchesFilter(i, filter), held));
   const lists = distribute(fetched, rows);
@@ -217,8 +206,7 @@ function CollectionsLayout() {
 
 /** Everything in one list, paged by the server and strictly newest first: the sources of the boxes shown on Home, whichever boxes are hidden. */
 function useFeedItems(): { items: ItemDTO[]; loading: boolean; more: (() => void) | null } {
-  const showMuted = useShowMuted();
-  const paged = useInfiniteQuery(itemListQuery(homeParams("home", "undecided", { showMuted })));
+  const paged = useInfiniteQuery(itemListQuery(homeParams("home", "undecided")));
   const held = useOpenHold();
   return useMemo(
     () => ({
@@ -371,7 +359,6 @@ export function HomePage() {
         ) : (
           <>
             <WelcomeRows />
-            <MutedLine />
             {layout === "collections" ? <CollectionsLayout /> : layout === "feed" ? <FeedLayout /> : layout === "new" ? <NewLayout /> : <FrontLayout />}
           </>
         )}

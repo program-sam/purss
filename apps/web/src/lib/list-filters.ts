@@ -11,13 +11,12 @@ import type { ListState } from "../pages/list-state.ts";
 export type ItemTypeFilter = "articles" | "videos" | "podcasts";
 
 /** The parts of a list request that come from the page's address besides its scope, filter and sort. */
-export function listFilters(ls: ListState): Pick<ListParams, "source" | "without" | "type" | "length" | "muted" | "capture"> {
+export function listFilters(ls: ListState): Pick<ListParams, "source" | "without" | "type" | "length" | "capture"> {
   return {
     ...(ls.source ? { source: ls.source } : {}),
     ...(ls.without ? { without: ls.without } : {}),
     ...(ls.types.length ? { type: ls.types.join(",") } : {}),
     ...(ls.length ? { length: ls.length } : {}),
-    ...(ls.showMuted ? { muted: "show" as const } : {}),
     ...(ls.captureFailed ? { capture: "failed" as const } : {}),
   };
 }

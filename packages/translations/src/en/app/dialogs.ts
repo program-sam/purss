@@ -1,5 +1,4 @@
 // App copy: The dialogs (apps/web/src/dialogs): adding sources, baskets, collections, settings and the rest.
-import { words } from "./words.ts";
 export default {
   dialogs: {
     addSource: {
@@ -242,16 +241,6 @@ export default {
       followedSources: { before: "You follow ", after: ", which publishes on this site." },
       alreadyThere: " (already there)",
       keepNote: "Keeping saves the link and its title. The original page may change or disappear.",
-    },
-    mutedWords: {
-      hint: "Items with one of these words or phrases in the title or summary are hidden from Home and lists for the time you choose. They stay in your PURSS, and search still finds them. Each list shows how many it hid.",
-      until: (date: string) => `until ${date}`,
-      untilRemoved: "until you remove it",
-      wordLabel: "Word or phrase",
-      placeholder: "for example: transfer news",
-      howLong: "How long",
-      forLabels: { week: words.forAWeek, month: words.forAMonth, forever: "Until I remove it" },
-      mute: "Mute",
     },
     notificationSettings: {
       tellMe: "Tell me about new items",

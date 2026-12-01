@@ -33,7 +33,6 @@ import { PAGE_VERSION, versionLine } from "../lib/version.ts";
 import { hasPage } from "../plugins.ts";
 import { NotificationSettings } from "./NotificationSettings.tsx";
 import { fkeys } from "../features/shared/api.ts";
-import { MutedWordsField } from "./MutedWords.tsx";
 import { AiSettingsField } from "./AiFilter.tsx";
 import { DeleteAccountSection } from "../features/account/DeleteAccount.tsx";
 import { PlanTab } from "../features/account/PlanTab.tsx";
@@ -118,7 +117,6 @@ function GeneralTab() {
         <SoundsField />
         <OfflineField />
       </section>
-      <MutedWordsField />
       <AiSettingsField />
       <div className="field" style={{ gap: 2 }}>
         <Check checked={p.reminders} onChange={(v) => void save({ reminders: v })} hint={t.general.anniversaryHint}>{t.general.anniversary}</Check>

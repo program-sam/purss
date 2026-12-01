@@ -12,7 +12,6 @@
 .wb .mod-t [aria-expanded="true"] .fold{transform:rotate(90deg)}
 @media (prefers-reduced-motion:reduce){.wb .mod-t .fold{transition:none}}
 .wb-n{font-size:0.7812rem;font-weight:800;color:var(--ink-3);background:var(--hover);border-radius:999px;padding:1px 8px}
-.muted-notice{margin:0 0 14px}
 .wb-more{padding:0 14px 12px}
 .wb-attn li{border-bottom:1px solid var(--line)}
 .wb-attn li:last-child{border-bottom:0}

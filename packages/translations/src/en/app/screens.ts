@@ -336,13 +336,6 @@ export default {
       starting: "Getting your PURSS ready. New items will appear soon. You can already add sources and organise them.",
       delayed: "New items are delayed. Everything you have is still here.",
     },
-    mutedNotice: {
-      showing: "Showing items that match your muted words.",
-      hidden: (text: string) => `${text}.`,
-      hideThem: "Hide them again",
-      showIt: "Show it",
-      showThem: "Show them",
-    },
     comingUp: {
       title: "Coming up",
     },
@@ -561,13 +554,6 @@ export default {
       bytes: {
         small: (n: number) => `${n} B`,
         units: ["KB", "MB", "GB", "TB"],
-      },
-    },
-    mutedWords: {
-      furtherDown: "Items further down may be hidden by muted words",
-      hidden: (count: number, formatted: string, atLeast: boolean) => {
-        const items = `${formatted} ${count === 1 ? "item" : "items"}`;
-        return `${atLeast ? "At least " : ""}${items} hidden by muted words`;
       },
     },
     planLimits: {

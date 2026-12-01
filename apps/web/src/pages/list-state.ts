@@ -23,8 +23,6 @@ export type ListState = {
   /** Item types the list is limited to (articles, videos, podcasts), and short or long ones. */
   types: ItemTypeFilter[];
   length: "short" | "long" | undefined;
-  /** Items that match muted words show too. */
-  showMuted: boolean;
   /** Only items whose text could not be saved. */
   captureFailed: boolean;
   itemId: string | undefined;
@@ -66,7 +64,6 @@ export function useListState(place: Place | null): ListState {
     without: search.without,
     types: search.type ? (search.type.split(",") as ItemTypeFilter[]) : [],
     length: search.length,
-    showMuted: search.muted === "show",
     captureFailed: search.capture === "failed",
     itemId: search.item,
   };

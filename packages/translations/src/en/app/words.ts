@@ -108,7 +108,6 @@ export const words = {
   looking: "Looking…",
   markAllAsSeen: "Mark all as seen",
   more: "More",
-  mutedWords: "Muted words",
   n30Days: "30 days",
   n90Days: "90 days",
   name: "Name",

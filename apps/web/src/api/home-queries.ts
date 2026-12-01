@@ -24,7 +24,7 @@ export function homeOverviewQuery() {
       // Changes not yet sent show here as they do in every list.
       await outbox.ready;
       // The answer may be the copy kept for offline use from before To watch was a row of its own: that one has none.
-      const toWatch = o.toWatch ?? { items: [], total: 0, totalAtMost: false };
+      const toWatch = o.toWatch ?? { items: [], total: 0 };
       return { ...o, toRead: { ...o.toRead, items: outbox.overlay(o.toRead.items) }, toWatch: { ...toWatch, items: outbox.overlay(toWatch.items) }, toListen: { ...o.toListen, items: outbox.overlay(o.toListen.items) } };
     },
     staleTime: 20_000,

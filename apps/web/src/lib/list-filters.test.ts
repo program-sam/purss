@@ -10,12 +10,12 @@ const c = app.lib.constants;
 const shortLabel = (length: "short" | "long") => l.lengths[length].split(" (")[0]!;
 
 const state = (over: Partial<ListState> = {}): ListState => ({
-  scope: "all", view: "list", modes: ["list"], filter: "all", defaultFilter: "all", sort: "newest", source: undefined, without: undefined, types: [], length: undefined, showMuted: false, captureFailed: false, itemId: undefined, ...over,
+  scope: "all", view: "list", modes: ["list"], filter: "all", defaultFilter: "all", sort: "newest", source: undefined, without: undefined, types: [], length: undefined, captureFailed: false, itemId: undefined, ...over,
 });
 
 test("a list's address becomes the request's filters, and only what is set", () => {
   assert.deepEqual(listFilters(state()), {});
-  assert.deepEqual(listFilters(state({ source: "src_1", types: ["videos", "podcasts"], length: "short", showMuted: true })), { source: "src_1", type: "videos,podcasts", length: "short", muted: "show" });
+  assert.deepEqual(listFilters(state({ source: "src_1", types: ["videos", "podcasts"], length: "short" })), { source: "src_1", type: "videos,podcasts", length: "short" });
   assert.deepEqual(listFilters(state({ without: "src_2" })), { without: "src_2" });
   assert.equal(isNarrowed(state()), false);
   for (const over of [{ source: "s" }, { without: "s" }, { types: ["articles" as const] }, { length: "long" as const }]) assert.equal(isNarrowed(state(over)), true);

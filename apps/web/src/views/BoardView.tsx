@@ -45,7 +45,7 @@ const BoardCard = memo(function BoardCard({ item, onDragStart, onDragEnd }: { it
 
 type ColumnKey = WorkflowState;
 
-export type BoardParams = Pick<ListParams, "scope" | "sort" | "source" | "without" | "type" | "length" | "muted">;
+export type BoardParams = Pick<ListParams, "scope" | "sort" | "source" | "without" | "type" | "length">;
 
 /** One column's query, paged from the server, with the server's total for the count. */
 function useColumn(params: BoardParams, k: ColumnKey) {

@@ -11,8 +11,8 @@ export type Place = { t: "home" } | { t: "c" | "s" | "b" | "r"; id: string };
 /** `dialog` with `url`, `title` or `q` are deep links: the shell opens the popup they name and removes them from the address. */
 export type ListSearch = {
   item?: string; view?: ViewMode; filter?: ListFilter; sort?: Sort; source?: string; dialog?: string; url?: string; title?: string; q?: string;
-  /** A source left out of the list, the item types and length it is limited to, and whether items that match muted words show. */
-  without?: string; type?: string; length?: "short" | "long"; muted?: "show";
+  /** A source left out of the list, and the item types and length it is limited to. */
+  without?: string; type?: string; length?: "short" | "long";
   /** Only items whose text could not be saved (opened from a "Couldn't save the text" notification). */
   capture?: "failed";
 };
