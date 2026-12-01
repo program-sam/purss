@@ -202,10 +202,10 @@ export function dropFromScope(qc: QueryClient, scope: string, id: string): void 
   });
 }
 
-/** Latest cached copy of an item, wherever it is loaded. */
+/** Latest cached copy of an item, wherever it is loaded. A cover that was made meanwhile moves no state: of two copies as new, the one with it is later. */
 export function findItem(qc: QueryClient, id: string): ItemDTO | undefined {
   let best: ItemDTO | undefined;
-  const consider = (it: ItemDTO) => { if (it.id === id && (!best || isNewerCopy(it, best))) best = it; };
+  const consider = (it: ItemDTO) => { if (it.id === id && (!best || isNewerCopy(it, best) || (it.coverUrl && !best.coverUrl && !isNewerCopy(best, it)))) best = it; };
   for (const [, data] of qc.getQueriesData({ queryKey: keys.items })) {
     if (isInfinite(data)) data.pages.forEach((p) => p.items.forEach(consider));
     else if (data && typeof data === "object" && "items" in data) (data as ItemPage).items.forEach(consider);

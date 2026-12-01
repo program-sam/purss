@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ItemDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
-import { belongsInList, displayAuthors, isNewerCopy, isTimeBased, isYouTube, itemDate, itemExcerpt, itemPicture, lengthText, matchesFilter, newMarkerCleared, offeredLink, originalLink, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
+import { belongsInList, displayAuthors, isNewerCopy, isTimeBased, isYouTube, itemDate, itemExcerpt, bannerCover, itemPicture, lengthText, matchesFilter, newMarkerCleared, offeredLink, originalLink, ownCover, playablePicture, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
 import { workflowLabel } from "./constants.ts";
 
 const base: ItemDTO = {
@@ -231,4 +231,19 @@ test("an item's picture shows from https or as its kept copy on this server, not
   assert.equal(itemPicture({ kind: "post", imageUrl: kept }, null), kept, "an Instagram post's picture arrives as its kept copy");
   for (const bad of ["/api/items/itm_1/images/img_2/../../x", "/api/sources/s/icon", "//evil.example/api/items/a/images/b", "javascript:alert(1)", "http://plain.example/a.jpg"])
     assert.equal(itemPicture({ kind: "post", imageUrl: bad }, null), null, bad);
+});
+
+test("an episode shows the cover this PURSS serves, and in a list never the publisher's big file", () => {
+  const art = "/api/sources/src_1/icon?v=abc";
+  const coverUrl = "/api/items/itm_1/cover?v=0123abcd";
+  const item = { kind: "podcast", imageUrl: "https://cdn.example/ep.png", coverUrl };
+  assert.equal(itemPicture(item, art), coverUrl);
+  assert.equal(ownCover(item, "large"), `${coverUrl}&size=large`);
+  assert.deepEqual(bannerCover(item), { src: `${coverUrl}&size=large`, small: coverUrl });
+  const waiting = { ...item, coverUrl: null };
+  assert.equal(itemPicture(waiting, art), art, "the show's art until there is a copy");
+  assert.equal(bannerCover(waiting), null);
+  assert.equal(playablePicture(waiting, art), "https://cdn.example/ep.png", "the apps' own players take the publisher's picture");
+  assert.equal(bannerCover({}), null, "anything but a podcast");
+  for (const bad of ["https://evil.example/cover?v=1", "//evil.example/api/items/x/cover?v=1", "/api/items/itm_1/cover", "/api/items/itm_1/cover?v=1&x=2"]) assert.equal(ownCover({ coverUrl: bad }), null, bad);
 });

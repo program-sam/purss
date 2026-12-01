@@ -86,8 +86,9 @@ made small (WebP, at most 720 px wide). A basket that keeps readable text stores
 while Instagram's addresses for them are valid, a few days, and afterwards the first picture (a video's still);
 a post nobody kept loads nothing from Instagram.
 
-A source's icon is also stored (one small WebP per source, re-found weekly); it can be rebuilt, so it is neither
-counted nor exported.
+A source's icon is also stored (one small WebP per source, re-found weekly), and for a podcast episode with a cover of its own two small
+WebP copies of it (160 and 512 px, about 25 KB together). They can be rebuilt, so they are neither counted nor exported. A cover's copies
+are forgotten 90 days after they were made, unless the episode is in a basket, To listen or In progress, and made again when it is shown.
 
 ### What is not stored
 
@@ -114,7 +115,7 @@ Each object is counted once. An item in three baskets has one version and one se
 extra basket adds one pin record of about 120 bytes. Taking an item out of a basket releases its pin record and
 leaves the other objects as they are.
 
-Not counted: the search indexes, source icons, the definitions of sources, collections and baskets,
+Not counted: the search indexes, source icons, episode covers, the definitions of sources, collections and baskets,
 preferences, reminders, notifications, shared-page settings and public notes, sessions, jobs, logs, Discovery's
 data, the engine's data, and backups. A media file is not counted because the server holds none.
 
@@ -199,7 +200,7 @@ and sharing settings with public notes.
 **Never in the file:** passwords, passkeys, sessions and access tokens; service secrets, FreshRSS's data and
 identifiers; how a source was found and when it was unfollowed; private source links and any link, picture or media address of an item from a private source;
 addresses that carry a password or access key; readable copies still in progress, undo history, pending confirmations,
-notifications, Discovery's previews and dismissals; Smart filters, playback positions and source icons; and anything never
+notifications, Discovery's previews and dismissals; Smart filters, playback positions, source icons and episode covers; and anything never
 captured (pages, pictures, audio and video that stayed at the publisher).
 
 A private source is exported as a reference without its link and comes back as *needs reconnecting*: the person

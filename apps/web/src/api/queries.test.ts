@@ -82,3 +82,12 @@ test("a list reload answered from an older saved copy doesn't put back a state c
   const newer = item({ workflow: "undecided", stateVersion: 9 });
   assert.equal((share({ pages: [page([shown])], pageParams: [undefined] }, { pages: [page([newer])], pageParams: [undefined] }) as { pages: { items: ItemDTO[] }[] }).pages[0]!.items[0]!.workflow, "undecided", "a newer answer wins");
 });
+
+test("a cover that was made meanwhile is found whichever copy has it, and never over a newer state", () => {
+  const before = item({ kind: "podcast", coverUrl: null });
+  const made = item({ kind: "podcast", coverUrl: "/api/items/itm_a/cover?v=1" });
+  assert.equal(findItem(cacheWith(before, made), "itm_a")!.coverUrl, made.coverUrl);
+  assert.equal(findItem(cacheWith(made, before), "itm_a")!.coverUrl, made.coverUrl);
+  const later = item({ kind: "podcast", coverUrl: null, stateVersion: 5, isNew: false });
+  assert.equal(findItem(cacheWith(later, made), "itm_a")!.isNew, false);
+});

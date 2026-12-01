@@ -7,7 +7,7 @@
 export const SHELL_CACHE_PREFIX = "purss-shell:";
 /** Reading copies of API answers. One per account, so another account never sees them. */
 export const DATA_CACHE_PREFIX = "purss-api:";
-/** Pictures PURSS serves to the account (source icons, pictures kept with copies). One per account, beside its reading copies. */
+/** Pictures PURSS serves to the account (source icons, episode covers, pictures kept with copies). One per account, beside its reading copies. */
 export const PICTURE_CACHE_PREFIX = "purss-pictures:";
 /** The worker's own small memory (which account, whether offline reading is on). */
 export const STATE_CACHE = "purss-worker-state";
@@ -66,17 +66,24 @@ export function foreignDataCaches(names: readonly string[], accountId: string | 
 
 /**
  * Pictures whose address changes with their bytes, so a saved one is good for good: a source's icon (its address carries
- * the icon's digest) and a picture kept with a copy.
+ * the icon's digest), an episode's cover (the same) and a picture kept with a copy.
  */
 const ICON = /^\/api\/sources\/[^/]+\/icon$/;
 const KEPT_PICTURE = /^\/api\/items\/([^/]+)\/images\/[^/]+$/;
+const COVER = /^\/api\/items\/([^/]+)\/cover$/;
 export function isSavedPicture(pathname: string, search: string): boolean {
-  return KEPT_PICTURE.test(pathname) || (ICON.test(pathname) && /^\?v=[\w-]+$/.test(search));
+  return KEPT_PICTURE.test(pathname) || (ICON.test(pathname) && /^\?v=[\w-]+$/.test(search)) || (COVER.test(pathname) && /^\?v=[\w-]+(?:&size=large)?$/.test(search));
 }
 
 /** The item a kept picture belongs to, or null for any other address. */
 export function pictureItem(pathname: string): string | null {
   const m = KEPT_PICTURE.exec(pathname);
+  return m ? decodeURIComponent(m[1]!) : null;
+}
+
+/** The episode a cover belongs to, or null for any other address. */
+export function coverItem(pathname: string): string | null {
+  const m = COVER.exec(pathname);
   return m ? decodeURIComponent(m[1]!) : null;
 }
 

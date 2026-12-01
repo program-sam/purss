@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { app } from "@purss/translations/app";
 import { Avatar, Icon, IconButton } from "@purss/ui";
+import { useCachedItem } from "../api/use-item.ts";
+import { useRowLookups } from "../state/purss.tsx";
 import { nameFace } from "../components/item-bits.tsx";
 import { useNav } from "../nav.ts";
 import { usePopups } from "../state/popups.tsx";
 import { RATES, SKIP_BACK_SECONDS, SKIP_FORWARD_SECONDS, SLEEP_MINUTES, clock, rateLabel, seekKeyStep, sleepMinutesLeft, sourceLabel } from "./logic.ts";
 import { usePlayer } from "./PlayerProvider.tsx";
-import { playerArtwork } from "../lib/items.ts";
+import { itemPicture, playerArtwork } from "../lib/items.ts";
 import { hasKeyboard } from "../lib/returning.ts";
 
 const t = app.player.bar;
@@ -83,6 +85,8 @@ export function PlayerBar() {
     return !m;
   });
   const now = snap.now;
+  const item = useCachedItem(now?.itemId);
+  const lookups = useRowLookups();
   // Closing the player gives focus back to what had it when the player opened (the Listen or Play button).
   const opener = useRef<HTMLElement | null>(null);
   const open = !!now;
@@ -126,7 +130,8 @@ export function PlayerBar() {
   const { position, duration, playing, buffering } = snap.state;
   const max = duration ?? Math.max(position, 1);
   const face = nameFace(now.sourceTitle);
-  const art = playerArtwork(now.imageUrl);
+  // The item as it is now, so the cover it has here shows whatever started the player; the picture the player was given is for players outside the page.
+  const art = item ? itemPicture(item, item.sourceId ? lookups.source(item.sourceId)?.iconUrl : null) : playerArtwork(now.imageUrl);
   return (
     <>
     {status}

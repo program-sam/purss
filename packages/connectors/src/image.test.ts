@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { isStoredIcon, sniffImage } from "./icon-format.ts";
-import { normalizeIcon } from "./image.ts";
+import { isStoredCover } from "./icon-format.ts";
+import { COVER_LARGE, COVER_SMALL, makeCover, normalizeIcon } from "./image.ts";
 
 const solid = (width: number, height: number, format: "png" | "jpeg" | "gif" | "webp", alpha = 1) =>
   sharp({ create: { width, height, channels: 4, background: { r: 200, g: 40, b: 40, alpha } } })[format]().toBuffer();
@@ -118,4 +119,33 @@ test("only WebP passes the API's stored-icon check", async () => {
   assert.equal(isStoredIcon(await solid(32, 32, "webp")), true);
   assert.equal(sniffImage(Buffer.from("RIFF\0\0\0\0WEBPVP8 ")), "webp");
   assert.equal(isStoredIcon(Buffer.alloc(70_000)), false);
+});
+
+const picture = (width: number, height: number, hue: number) => sharp(Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="hsl(${hue},70%,50%)"/><circle cx="30%" cy="40%" r="20%" fill="#fff"/><rect x="60%" y="60%" width="30%" height="30%" fill="#111"/></svg>`));
+
+test("a cover becomes two small WebP copies in its own proportions, never enlarged", async () => {
+  const r = await makeCover(await picture(1400, 1400, 20).png().toBuffer(), null);
+  assert.ok(r.found && isStoredCover(r.small) && isStoredCover(r.large));
+  assert.deepEqual([(await sharp(r.small).metadata()).width, (await sharp(r.large).metadata()).width], [COVER_SMALL, COVER_LARGE]);
+  const wide = await makeCover(await picture(1280, 720, 20).jpeg().toBuffer(), null);
+  assert.ok(wide.found);
+  assert.equal((await sharp(wide.large).metadata()).height, 288);
+  const little = await makeCover(await picture(300, 300, 20).png().toBuffer(), null);
+  assert.ok(little.found);
+  assert.equal((await sharp(little.large).metadata()).width, 300);
+  // See-through, black-and-white and palette pictures.
+  for (const odd of [await sharp({ create: { width: 400, height: 400, channels: 4, background: { r: 9, g: 9, b: 9, alpha: 0 } } }).png().toBuffer(), await picture(400, 400, 20).grayscale().png().toBuffer(), await picture(400, 400, 20).png({ palette: true }).toBuffer()]) {
+    assert.ok((await makeCover(odd, await picture(128, 128, 200).webp().toBuffer())).found);
+  }
+});
+
+test("the show's art again is told from a cover of its own, and what no cover could be is refused", async () => {
+  const art = (await normalizeIcon(await picture(3000, 3000, 20).jpeg().toBuffer()));
+  assert.ok(art.ok);
+  assert.deepEqual(await makeCover(await picture(1400, 1400, 20).jpeg({ quality: 60 }).toBuffer(), art.data), { found: false, reason: "show" });
+  assert.ok((await makeCover(await picture(1400, 1400, 200).jpeg().toBuffer(), art.data)).found);
+  for (const bad of [await picture(100, 100, 20).png().toBuffer(), await picture(1200, 300, 20).png().toBuffer(), Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), Buffer.from("<!doctype html>"), (await picture(400, 400, 20).png().toBuffer()).subarray(0, 300)]) {
+    assert.deepEqual(await makeCover(bad, null), { found: false, reason: "unusable" });
+  }
 });

@@ -15,6 +15,7 @@ export const JOB_KINDS = [
   "capture.fulltext", // readable-text capture for a kept item
   "capture.images", // fetch the pictures of an item kept with its readable text
   "source.icon", // find and normalize a source's icon
+  "item.cover", // fetch an episode's own cover and make its small copies
   "engine.delete_user", // remove a deleted account's engine user, then finalize the deletion
   "filter.judge", // ask Jev whether new posts pass the Smart filters that apply to them
 ] as const;
@@ -36,6 +37,8 @@ export const jobPayloadSchemas = {
   "capture.images": z.object({ itemId: z.string(), urls: z.array(z.string().max(2048)).min(1).max(20), maxBytes: z.number().int().positive(), shrink: z.boolean().optional() }),
   // feedUrl is null for private sources: their secret link is never fetched for an icon.
   "source.icon": z.object({ sourceId: z.string(), kind: z.string(), feedUrl: z.string().nullable(), siteUrl: z.string().nullable() }),
+  // showArt: the source's icon (base64 WebP), to tell a cover that is only the show's art again; null when it has none.
+  "item.cover": z.object({ itemId: z.string(), url: z.string().max(2048), showArt: z.string().max(90_000).nullable() }),
   "engine.delete_user": z.object({ engineUserId: z.string(), username: z.string() }),
   // The posts to judge; the API answers with what to ask about them when the job runs, so a filter edited meanwhile is asked as it is now.
   // announce: the posts arrived just now, and the ones that stay are announced as new (a re-check announces nothing).
@@ -49,7 +52,7 @@ export type JobPayload<K extends JobKind> = z.infer<(typeof jobPayloadSchemas)[K
  * the API refuses ends the job for good (the worker takes a 400 as a failure that will not pass on a retry), so only what the
  * API cannot complete without is checked: the stream id of a subscription, and a Smart filter answer. Metadata about the
  * run (an engine identity, a word about the feed) is `unknown` here, and the API acts on it only in the shape it expects. The
- * results of `capture.fulltext`, `capture.images` and `source.icon` are any object here: what the worker fetched is checked
+ * results of `capture.fulltext`, `capture.images`, `source.icon` and `item.cover` are any object here: what the worker fetched is checked
  * where it is stored (captured text, pictures and icon bytes), and a result that fails there settles the copy, picture or
  * icon check, rather than refusing a request the worker would retry.
  */
@@ -66,6 +69,7 @@ export const jobResultSchemas = {
   "capture.fulltext": anyResult,
   "capture.images": anyResult,
   "source.icon": anyResult,
+  "item.cover": anyResult,
   "engine.delete_user": anyResult,
   "filter.judge": aiJudgeResultSchema,
 } satisfies Record<JobKind, z.ZodType>;

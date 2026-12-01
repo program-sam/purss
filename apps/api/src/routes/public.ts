@@ -41,6 +41,7 @@ import { getPreferences, preferencesPatchSchema, setPreferences } from "../servi
 import { pausedReason } from "../services/storage.ts";
 import { planUsage } from "../services/plans.ts";
 import { listNotifications, markNotificationsRead, unseenCount } from "../services/notifications.ts";
+import { queueShownCovers, readCover } from "../services/covers.ts";
 import { readIcon } from "../services/icons.ts";
 import { emailSchema } from "../services/account-email.ts";
 import { DELETION_COOKIE, keepAccount, leaveDeletion, pendingDeletion, requestDeletion } from "../services/deletion.ts";
@@ -468,7 +469,9 @@ export function publicRouter(): Router<Ctx> {
     // Home's lists (mix=home) have their own order and are not searched: asking for either is refused rather than answered
     // by a list that follows none of Home's rules.
     if (q.mix && (q.q || q.sort !== "newest")) throw badRequest(server.api.publicRoute.homeListsOrder);
-    return listItems(ctx.app, p, q);
+    const list = listItems(ctx.app, p, q);
+    queueShownCovers(ctx.app, list.items);
+    return list;
   });
   /** "Select all" on a list: every item it shows, in its order (not Home's lists, which aren't selected from). */
   r.get("/api/items/ids", (req, ctx) => {
@@ -488,7 +491,12 @@ export function publicRouter(): Router<Ctx> {
     const { number } = parse(z.object({ number: z.string().regex(/^[1-9][0-9]{0,14}$/).transform(Number) }), { number: req.params.number });
     return itemIdByNumber(ctx.app, requirePrincipal(ctx), number);
   });
-  r.get("/api/items/:id", (req, ctx) => getItemDetail(ctx.app, requirePrincipal(ctx), req.params.id!));
+  r.get("/api/items/:id", (req, ctx) => {
+    const item = getItemDetail(ctx.app, requirePrincipal(ctx), req.params.id!);
+    queueShownCovers(ctx.app, [item], { opened: true });
+    return item;
+  });
+  r.get("/api/items/:id/cover", (req, ctx, res) => sendIcon(req.raw, res, readCover(ctx.app, requirePrincipal(ctx), req.params.id!, req.query.get("size") === "large" ? "large" : "small", req.query.get("v") ?? "")));
   r.patch("/api/items/:id/state", (req, ctx) => changeState(ctx.app, requirePrincipal(ctx), req.params.id!, parse(stateChangeSchema, req.body)));
   r.put("/api/items/:id/baskets/:basketId", (req, ctx) => keepWithUndo(ctx.app, requirePrincipal(ctx), req.params.id!, req.params.basketId!, true));
   r.delete("/api/items/:id/baskets/:basketId", (req, ctx) => keepWithUndo(ctx.app, requirePrincipal(ctx), req.params.id!, req.params.basketId!, false));

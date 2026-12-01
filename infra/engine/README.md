@@ -44,10 +44,16 @@ at every container start; both exit with "already exists" when there is nothing 
 3. Wait until the install marker exists and the API answers.
 4. Make sure the engine's administrator can log in: if the user is missing the container is restarted (the entrypoint creates it);
    if it exists but cannot log in, its API password is reset to the stored one. Anything beyond that is reported, not guessed.
-5. Verify the proxy settings in `data/config.php` and correct them in place if they drifted.
+5. Verify the proxy settings and the enabled extension in `data/config.php` and correct them in place if they drifted.
 
 An `up` that died half-way is resumed by running `up` again: the same credentials are reused and nothing is reinstalled.
 The admin password is passed to `podman run` through the process environment (`--env NAME`), not on the command line.
+
+## The extension
+
+`image/extensions/xExtension-PurssCovers` is the only extension: it passes an episode's own cover (`itunes:image`) on as the
+entry's thumbnail (see [architecture](../../docs/architecture.md)). The Compose image has it built in; `up` mounts the directory
+read-only. It makes no requests and writes nothing.
 
 ## All feed fetches go through the egress proxy
 
@@ -99,7 +105,7 @@ Never delete the data directory to apply a setting.
 
 `packages/freshrss` runs a closed set of operations through `PURSS_ENGINE_EXEC`
 (default `podman exec --user www-data purss-freshrss`): `create-user.php`, `update-user.php` (API password), `list-users.php`,
-`actualize-user.php`, `delete-user.php` (removing a deleted account's engine user), and three fixed `php -r` snippets (identity hash, archiving read, proxy keys). Arguments are structured
+`actualize-user.php`, `delete-user.php` (removing a deleted account's engine user), and three fixed `php -r` snippets (identity hash, archiving read, proxy and extension keys). Arguments are structured
 (`--option=value`), usernames and passwords are validated against a strict alphabet first, and nothing is interpreted by a shell.
 `PURSS_ENGINE_EXEC` is whitespace-separated words, or a JSON array of strings when a word contains spaces.
 Engine users are created without a web password and without default feeds, so they can authenticate to the GReader API only.

@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { ENGINE_FETCH_CACHE_MIN_SECONDS, EngineError, GReaderClient, normalizeItem, resolveEgressProxy, runSync } from "@purss/freshrss";
+import { ENGINE_EXTENSION, ENGINE_FETCH_CACHE_MIN_SECONDS, EngineError, GReaderClient, normalizeItem, resolveEgressProxy, runSync } from "@purss/freshrss";
 import type { SyncBatchDraft } from "@purss/freshrss";
 import type { SyncEntry } from "@purss/domain";
 import { execFile } from "node:child_process";
@@ -496,6 +496,41 @@ describe("entries: shape, paging, incremental sync", () => {
     assert.equal(after.title, "Title ed 1 (corrected)");
     assert.equal(after.contentHtml?.includes("Corrected body"), true);
     assert.ok(second.entries >= 2, "the edited entry came back with the new one");
+  });
+
+  test("an episode's own cover arrives as its picture and never in its text, and reaches episodes the engine already had", async () => {
+    const enable = (on: boolean) => engine.php('$p = "/var/www/FreshRSS/data/config.php"; $c = require $p; $c["extensions_enabled"][$argv[1]] = $argv[2] === "1"; file_put_contents($p, "<?php\n return " . var_export($c, true) . ";\n"); echo "ok";', ENGINE_EXTENSION, on ? "1" : "0");
+    const u = await engine.newUser("cover");
+    const audio = (n: number) => ({ url: `https://cdn.example.invalid/${n}.mp3`, type: "audio/mpeg", length: 1000 });
+    const cover = (n: number) => `https://cdn.example.invalid/cover.php?e=${n}&w=3000`;
+    const list: FeedItem[] = items(3, "cv").map((it, n) => ({ ...it, enclosure: audio(n), cover: cover(n) }));
+    list[2] = { ...list[2]!, enclosure: undefined }; // not an episode
+    const store = productStore();
+    const opts = { client: u.client, engineUserId: "eu_cv", engineIdentity: await engine.admin.engineIdentity(), submit: store.submit, overlapSeconds: 0 };
+    const by = (title: string) => [...store.byExternalId.values()].find((e) => e.title === title)!;
+    await enable(false);
+    await sleep(3000); // the web server holds the settings it last read for two seconds
+    try {
+      const feed = newFeed("Covers", list);
+      const sid = await subscribeAndFetch(u, feed.url);
+      await runSync({ ...opts, checkpoint: null });
+      const before = { ...by("Title cv 0") };
+      assert.equal(before.imageUrl, null, "the engine alone does not read itunes:image");
+      await enable(true);
+      await sleep(3000);
+      engine.feeds.setFeed({ path: feed.path, title: "Covers", items: [...list, { ...items(1, "cv", 3)[0]!, enclosure: audio(3), cover: cover(3) }] });
+      await engine.refresh(u.username, sid);
+      await runSync({ ...opts, checkpoint: store.checkpoint });
+      const after = by("Title cv 0");
+      assert.equal(after.imageUrl, cover(0));
+      assert.equal(after.contentHtml, before.contentHtml, "an episode's text is the same with and without its cover");
+      assert.equal(after.externalId, before.externalId);
+      assert.equal(by("Title cv 3").imageUrl, cover(3));
+      assert.ok(!by("Title cv 3").contentHtml!.includes("cover.php"));
+      assert.equal(by("Title cv 2").imageUrl, null, "only an item with a file to play");
+    } finally {
+      await enable(true);
+    }
   });
 
   test("upstream removal of an article does not remove it from the engine", async () => {

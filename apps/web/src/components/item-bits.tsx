@@ -2,10 +2,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { app } from "@purss/translations/app";
 import type { ItemDTO, ItemKind, KeptCopy } from "@purss/domain";
-import { Icon } from "@purss/ui";
+import { Icon, usePicture } from "@purss/ui";
 import type { IconName } from "@purss/ui";
 import { workflowLabel } from "../lib/constants.ts";
-import { isTimeBased, isYouTube, itemExcerpt, itemPicture, lengthText, manualSiteName, safeHref } from "../lib/items.ts";
+import { isTimeBased, isYouTube, itemExcerpt, itemPicture, lengthText, ownCover, manualSiteName, safeHref } from "../lib/items.ts";
 import { usePendingMark } from "../outbox/hooks.ts";
 import { useRowLookups } from "../state/purss.tsx";
 
@@ -139,12 +139,16 @@ function TextArt({ title, excerpt }: { title: string; excerpt: string | null }) 
  *  else without one leads with its title and excerpt. The play mark is only drawn where something answers it. */
 export function Art({ item, face, playable = false }: { item: ItemDTO; face: Face; playable?: boolean }) {
   const [broken, setBroken] = useState(false);
-  const src = itemPicture(item, face.iconUrl);
+  // A cover is square and the slot is wide: it is shown whole, on a blurred copy of itself.
+  const cover = ownCover(item);
+  const src = usePicture(ownCover(item, "large") ?? itemPicture(item, face.iconUrl));
+  const backdrop = usePicture(cover);
   const vid = isTimeBased(item.kind);
   const badge = lengthText(item);
   if ((!src || broken) && !vid) return <TextArt title={item.title} excerpt={itemExcerpt(item)} />;
   return (
-    <span className={`art${vid ? " vid" : ""}`} style={{ "--ah": face.hue } as CSSProperties} aria-hidden="true">
+    <span className={`art${vid ? " vid" : ""}${cover ? " own-cover" : ""}`} style={{ "--ah": face.hue } as CSSProperties} aria-hidden="true">
+      {backdrop && src && !broken ? <img className="blur" src={backdrop} alt="" loading="lazy" decoding="async" /> : null}
       {src && !broken ? <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : null}
       {vid && playable ? <span className="play"><Icon name="play" /></span> : null}
       {badge ? <span className="badge">{badge}</span> : null}

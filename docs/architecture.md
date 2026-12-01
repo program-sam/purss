@@ -51,7 +51,7 @@ the whole system again. The names are the [glossary](glossary.md)'s.
 | Browser extension | `apps/extension` | Popup, right-click menu, address-bar search and browser-assisted capture in the person's browser; talks only to the installation it is connected to, with a device token |
 | Public site | `apps/site` | Static public site, served by the API at `/` in hosted mode; self-hosted, `/` opens the app |
 | API | `apps/api` | Sessions, authorization, product database, search, storage ledger, job queue, share pages, maintenance tick |
-| Worker | `apps/worker` | Leases jobs over the internal listener; talks to the engine; runs readable-text capture, kept-picture and source-icon fetches and Smart-filter judging; never opens the database |
+| Worker | `apps/worker` | Leases jobs over the internal listener; talks to the engine; runs readable-text capture, kept-picture, source-icon and episode-cover fetches and Smart-filter judging; never opens the database |
 | Engine | `infra/engine` (FreshRSS), `packages/freshrss` (its adapter) | FreshRSS fetches feeds on a schedule and holds recent entries, a bounded buffer and not a library; the adapter is the GReader client, sync walk, fixed admin commands and local engine lifecycle |
 | Bridge | `infra/compose.yaml` (`bridge`), `scripts/bridge.ts` | RSS-Bridge turns the public pages of a few services without feeds (Telegram, Bandcamp, SoundCloud, Twitch, Mixcloud, Rutube, Apple Music, Instagram, MangaDex, VK Video), and a list of posts found on a page that has no feed (XPathBridge, [Page lists](sources.md#page-lists)), into feeds; pinned upstream image, only the listed bridges enabled |
 | Egress | `apps/egress` | Forward proxy enforcing address rules for the engine and the bridge; feed gateway (trimmed versions of big feeds); bridge router and its fetch log; control listener |
@@ -135,7 +135,7 @@ opened, each in its own transaction and recorded in `schema_migrations`.
 | Accounts | `accounts`, `sessions`, `sign_in_methods`, `auth_challenges`, `role_grants`, `invites`, `email_tokens`, `signup_requests`, `account_deletions` | The account (the unit every product row belongs to), sign-in methods, sessions, administrator grants, invitations, email links, deletion requests |
 | Credentials of other programs | `device_tokens`, `connect_codes`, `assistant_tokens`, `oauth_grants`, `oauth_access_tokens`, `oauth_refreshes`, `push_devices` | Connected apps, assistants and phones; only SHA-256 of each secret |
 | Sources and the engine | `sources`, `source_icons`, `engine_users`, `sync_checkpoints`, `applied_batches`, `external_ids`, `item_tombstones`, `reconciliation_queue`, `opml_imports`, `opml_import_entries` | What is followed (a private source's link is a file, not a column), each account's FreshRSS user, where the sync walk stands, the batches already applied, entry-to-item mappings, deleted entries, entries waiting for review |
-| Items | `items`, `item_versions`, `item_state`, `state_log`, `captures`, `item_images`, `annotations`, `playback_positions`, `item_reminders`, `reminders` | An item (kind, link, `url_key`, `link_key`, date, current version), its immutable versions, its workflow state and progress, workflow history, readable copies, kept pictures, the person's highlights and notes, playback position, reminders |
+| Items | `items`, `item_versions`, `item_state`, `state_log`, `captures`, `item_images`, `item_covers`, `annotations`, `playback_positions`, `item_reminders`, `reminders` | An item (kind, link, `url_key`, `link_key`, date, current version), its immutable versions, its workflow state and progress, workflow history, readable copies, kept pictures, small copies of episodes' covers, the person's highlights and notes, playback position, reminders |
 | Search | `items_fts`, `annotations_fts`, `search_index_state` | Full-text indexes over items and the person's notes, and how far a rebuild got |
 | Organising | `baskets`, `basket_items`, `collections`, `collection_sources`, `preferences`, `undo_tokens`, `confirm_tokens`, `import_stages` | Baskets and their pins (each names the version it keeps), collections and their query trees, preferences, 15-minute undo records, preview tokens for confirmed actions, staged imports |
 | Sharing | `shares`, `share_notes`, `share_reports` | Public pages of baskets and collections, the person's public notes, reports about a page |
@@ -428,6 +428,17 @@ that finds nothing keeps the stored icon. The web app loads it from
 cached privately and sent with a sandboxing CSP. Icons are re-derivable, so they are not
 exported or counted against the storage allowance.
 
+**Episode covers.** FreshRSS reads a picture from `media:thumbnail` only, so PURSS's one engine extension
+(`infra/engine/image/extensions`) gives an RSS item with an enclosure and an `itunes:image` that image as its thumbnail, marked
+`#purss-cover`; the adapter takes a marked picture as the item's `image_url` and out of its text. A cover that comes or changes by
+itself makes no new version of the item. An `item.cover` job has the worker fetch the picture and make two WebP copies (160 and
+512 px); the API checks they are small WebPs and stores them in `item_covers` with the address they were made from, or that the
+picture is the show's art again, or no usable cover. Copies are asked for when an episode that isn't Ignored arrives (discovered
+in the last 30 days), and otherwise when a list or the item is read. Cover jobs are leased after every other kind and two at a
+time, an opened episode's first. `GET /api/items/:id/cover?v=<digest>[&size=large]` serves them to the owning account only, a private
+source's episodes' as well. They are re-derivable: not exported, not counted, forgotten after 90 days unless the episode
+is kept, To listen or In progress.
+
 **Storage ledger.** Usage is the sum of measured, live stored objects (item versions, readable copies,
 kept pictures, small records). Admission happens inside the
 writing transaction against the allowance plus reservations; small state writes get a bounded
@@ -480,9 +491,9 @@ local storage (`purss-late:`), the latest per item. All three belong to the acco
 each does at sign-out, when another account signs in and when an app is disconnected is in the
 [web app's README](../apps/web/README.md#unsent-writes-on-this-device). Another account, sign-out, an
 expired session or turning the setting off deletes the offline copies. Pictures PURSS serves whose
-address changes with their bytes (a source's icon, versioned by its digest, and a picture stored with a
+address changes with their bytes (a source's icon and an episode's cover, versioned by their digests, and a picture stored with a
 kept item) are kept in a second cache of the account's (`purss-pictures:`), served from there before the network, and deleted
-with the offline copies; the pack saves every source's icon and the stored pictures of the kept items it saves,
+with the offline copies; the pack saves every source's icon, the covers of the items it saves and the stored pictures of the kept ones,
 and lets go of the rest. Publishers' own images in an article are not saved.
 
 **Sharing.** A basket or a collection can be shared as a public page and an Atom feed (`shares`,

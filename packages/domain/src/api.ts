@@ -238,6 +238,11 @@ export type ItemDTO = {
   author: string | null;
   excerpt: string | null; // plain text, ≤ 300 chars
   imageUrl: string | null;
+  /**
+   * An episode's own cover as this PURSS serves it, small (`/api/items/:id/cover?v=…`, `&size=large` for the bigger copy); null while there is no copy
+   * of it, or it has no cover of its own (`imageUrl` may then be the show's art). Absent for anything but a podcast.
+   */
+  coverUrl?: string | null;
   durationSeconds: number | null;
   readMinutes: number | null;
   doi: string | null;

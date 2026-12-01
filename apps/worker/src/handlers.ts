@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import type { CoverResult } from "@purss/connectors/covers";
 import type { AiJudgeResult, SyncBatch } from "@purss/domain";
 import { askJevEach, jevKeyFingerprint, JevError } from "@purss/connectors";
 import type { JevConfig } from "@purss/connectors";
@@ -27,6 +28,7 @@ export type IconResult =
   | { ok: true; icon: { data: Buffer; width: number; from: string }; tried: number }
   | { ok: false; tried: number; reasons: string[] };
 export type IconFn = (input: { kind: string; feedUrl: string | null; siteUrl: string | null }, opts?: { signal?: AbortSignal }) => Promise<IconResult>;
+export type CoverFn = (url: string, showArt: Buffer | null, opts: { signal?: AbortSignal }) => Promise<CoverResult>;
 
 /** The slice of the GReader client the handlers use; tests substitute an in-memory engine. */
 export type EngineClient = Pick<
@@ -64,6 +66,8 @@ export type HandlerDeps = {
   isLargeFeed?: (url: string, opts: { signal: AbortSignal }) => Promise<boolean | null>;
   /** Absent when the connectors package does not provide icon lookup; such jobs are then not leased at all. */
   icon?: IconFn;
+  /** Makes the small copies of an episode's cover; absent in tests that don't need it, and then not leased. */
+  cover?: CoverFn;
   /** Jev for Smart filters: the administrator's address (keys are read from the secrets folder). Absent: not leased. */
   jev?: { config: JevConfig; fetch?: (url: string, init: RequestInit) => Promise<Response> };
   syncPageSize: number;
@@ -368,7 +372,7 @@ export function createHandlers(deps: HandlerDeps): Handlers {
 
     ...(deps.icon
       ? {
-          // One lookup at a time: decoding large artwork is the worker's biggest memory use.
+          // One lookup or cover at a time: decoding large artwork is the worker's biggest memory use.
           "source.icon": async ({ payload, signal }: HandlerArgs<"source.icon">) =>
             lock.run("source.icon", async () => {
               const result = await deps.icon!({ kind: payload.kind, feedUrl: payload.feedUrl, siteUrl: payload.siteUrl }, { signal });
@@ -376,6 +380,16 @@ export function createHandlers(deps: HandlerDeps): Handlers {
               return result.ok
                 ? { found: true, data: result.icon.data.toString("base64"), width: result.icon.width, from: result.icon.from }
                 : { found: false, reasons: result.reasons.slice(0, 10) };
+            }),
+        }
+      : {}),
+
+    ...(deps.cover
+      ? {
+          "item.cover": async ({ payload, signal }: HandlerArgs<"item.cover">) =>
+            lock.run("source.icon", async () => {
+              const result = await deps.cover!(payload.url, payload.showArt ? Buffer.from(payload.showArt, "base64") : null, { signal });
+              return result.found ? { found: true, small: result.small.toString("base64"), large: result.large.toString("base64") } : { found: false, reason: result.reason };
             }),
         }
       : {}),

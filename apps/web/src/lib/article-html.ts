@@ -95,6 +95,20 @@ function pictureKey(src: string): string {
   return video ? `vi:${video[1]}` : src.trim().replace(/^https?:\/\/[^/]+/, "").split("?")[0]!;
 }
 
+/** Take a picture the reader shows above the text out of it, with the figure or paragraph that held only it. */
+function dropPicture(doc: Document, pictureUrl: string): void {
+  for (const img of [...doc.body.querySelectorAll("img")]) {
+    if (img.getAttribute("src") !== pictureUrl) continue;
+    let holder = img.parentElement;
+    img.remove();
+    while (holder && holder !== doc.body && /^(P|DIV|FIGURE)$/.test(holder.tagName) && !(holder.textContent ?? "").trim() && !holder.querySelector("img,video,audio")) {
+      const up: HTMLElement | null = holder.parentElement;
+      holder.remove();
+      holder = up;
+    }
+  }
+}
+
 /** What the reader shows around a video's description: the feed's download mark and the picture it repeats, and the
  *  links and sponsor lines the description opens with, are left out. */
 function tidyVideoDescription(doc: Document, pictureUrl: string | null): void {
@@ -110,12 +124,14 @@ function tidyVideoDescription(doc: Document, pictureUrl: string | null): void {
 
 /** `dropCitation`: the reader already shows the item's DOI and date above the article, so a leading
  *  citation paragraph that only repeats them is left out (only when more content follows).
- *  `video`: the item is a video, shown above with its own picture (`pictureUrl`). */
-export function prepareArticleHtml(html: string, opts: { dropCitation?: boolean; video?: { pictureUrl: string | null } } = {}): string {
+ *  `video`: the item is a video, shown above with its own picture (`pictureUrl`).
+ *  `cover`: the episode's cover is shown above, so the text does not show it again. */
+export function prepareArticleHtml(html: string, opts: { dropCitation?: boolean; video?: { pictureUrl: string | null }; cover?: string | null } = {}): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const first = doc.body.firstElementChild;
   if (opts.dropCitation && first?.tagName === "P" && isCitationLead(first.textContent ?? "") && (doc.body.textContent ?? "").trim().length > (first.textContent ?? "").trim().length) first.remove();
   if (opts.video) tidyVideoDescription(doc, opts.video.pictureUrl);
+  if (opts.cover) dropPicture(doc, opts.cover);
   stackPictureTables(doc);
   doc.querySelectorAll(DROP).forEach((el) => el.remove());
   softenWordSpacing(doc);

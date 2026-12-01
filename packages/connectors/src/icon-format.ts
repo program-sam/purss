@@ -20,6 +20,14 @@ export function isStoredIcon(b: Uint8Array): boolean {
   return b.length <= MAX_ICON_BYTES && sniffImage(b) === "webp";
 }
 
+/** Largest file the API accepts and stores for one copy of a cover. */
+export const MAX_COVER_BYTES = 200 * 1024;
+
+/** True when stored bytes really are a WebP image of a cover copy's size. */
+export function isStoredCover(b: Uint8Array): boolean {
+  return b.length > 0 && b.length <= MAX_COVER_BYTES && sniffImage(b) === "webp";
+}
+
 export function ascii(b: Uint8Array, at: number, len: number): string {
   return String.fromCharCode(...b.subarray(at, at + len));
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dataCacheName, foreignDataCaches, pictureItem, isPageMessage, parseServiceWorkerState, shellCacheName, staleShellCaches } from "./protocol.ts";
+import { coverItem, isSavedPicture, dataCacheName, foreignDataCaches, pictureItem, isPageMessage, parseServiceWorkerState, shellCacheName, staleShellCaches } from "./protocol.ts";
 
 test("cache names say what they hold and whose", () => {
   assert.equal(dataCacheName("acc_1"), "purss-api:acc_1");
@@ -44,4 +44,8 @@ test("an account's pictures are its own data: they stay with it and go with it",
   assert.deepEqual(foreignDataCaches(names, null), ["purss-api:acc_1", "purss-pictures:acc_1", "purss-pictures:acc_2"]);
   assert.equal(pictureItem("/api/items/itm_1/images/img_2"), "itm_1");
   assert.equal(pictureItem("/api/sources/src_1/icon"), null);
+  assert.equal(coverItem("/api/items/itm_1/cover"), "itm_1");
+  assert.equal(isSavedPicture("/api/items/itm_1/cover", "?v=ab12"), true);
+  assert.equal(isSavedPicture("/api/items/itm_1/cover", "?v=ab12&size=large"), true);
+  assert.equal(isSavedPicture("/api/items/itm_1/cover", ""), false, "an address without its version is not good for good");
 });

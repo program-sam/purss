@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ENGINE_FETCH_CACHE_MIN_SECONDS, EngineAdmin, nodeExec } from "./admin.ts";
+import { ENGINE_EXTENSION, ENGINE_FETCH_CACHE_MIN_SECONDS, EngineAdmin, nodeExec } from "./admin.ts";
 import type { ExecResult, ExecRunner } from "./admin.ts";
 import { EngineError } from "./errors.ts";
 import { GReaderClient } from "./greader.ts";
@@ -53,6 +53,8 @@ export type EngineConfig = {
   /** Bind-mounted FreshRSS data directory (config, users, SQLite files). */
   engineDir: string;
   secretsDir: string;
+  /** PURSS's engine extensions, mounted read-only (the Compose image has them built in). */
+  extensionsDir: string;
   /** HTTP forward proxy all feed fetches must use. Host must be an IP literal or `host.containers.internal`. */
   egressProxy: string;
   cronMin: string;
@@ -70,6 +72,7 @@ export function loadEngineConfig(repoRoot: string, env: NodeJS.ProcessEnv = proc
     hostPort: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_ENGINE_PORT,
     engineDir: path.join(dataDir, "engine"),
     secretsDir: path.join(dataDir, "secrets"),
+    extensionsDir: path.join(repoRoot, "infra/engine/image/extensions"),
     egressProxy: env.PURSS_EGRESS_PROXY ?? DEFAULT_EGRESS_PROXY,
     cronMin: env.PURSS_ENGINE_CRON_MIN ?? "3,18,33,48",
     adminUsername: "purss-engine-admin",
@@ -135,6 +138,9 @@ return [
 	'limits' => [
 		'cache_duration_min' => ${ENGINE_FETCH_CACHE_MIN_SECONDS},
 	],
+	'extensions_enabled' => [
+		${phpString(ENGINE_EXTENSION)} => true,
+	],
 ];
 `;
 }
@@ -172,6 +178,7 @@ export function buildContainerSpec(cfg: EngineConfig): ContainerSpec {
     cfg.containerName,
     cfg.hostPort,
     cfg.engineDir,
+    cfg.extensionsDir,
     cfg.cronMin,
     cfg.memoryLimit,
     labels,
@@ -192,6 +199,7 @@ export function buildContainerSpec(cfg: EngineConfig): ContainerSpec {
     "--network", `pasta:--map-host-loopback,${HOST_LOOPBACK_ALIAS}`,
     "--publish", `127.0.0.1:${cfg.hostPort}:80`,
     "--volume", `${cfg.engineDir}:/var/www/FreshRSS/data:Z`,
+    "--volume", `${cfg.extensionsDir}:/var/www/FreshRSS/extensions:ro,z`,
     "--memory", cfg.memoryLimit,
     "--pids-limit", "512",
     "--pull", "missing",

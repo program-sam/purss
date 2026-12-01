@@ -7,7 +7,7 @@ import { redactText } from "./redact.ts";
  * prefix (`PURSS_ENGINE_EXEC`, default `podman exec --user www-data purss-freshrss`). Every operation is a
  * constant program plus structured arguments handed to `execFile`: there is no shell, and no caller text is
  * ever interpreted as a command. Nothing here touches the engine's database: the operations are FreshRSS's own
- * CLI scripts plus three fixed `php -r` snippets (identity hash, archiving read, egress proxy and fetch-cache keys in config.php).
+ * CLI scripts plus three fixed `php -r` snippets (identity hash, archiving read, and the egress proxy, fetch-cache and extension keys in config.php).
  */
 
 
@@ -19,6 +19,9 @@ import { redactText } from "./redact.ts";
  * so holding a fetch for 800 s makes the users' refreshes of one feed share a single request without anything going stale.
  */
 export const ENGINE_FETCH_CACHE_MIN_SECONDS = 800;
+
+/** The engine extension that passes an episode's own cover on (infra/engine/image/extensions), by the name its metadata gives. */
+export const ENGINE_EXTENSION = "PURSS covers";
 
 /**
  * The only inline PHP the admin operations run. Exported so the engine image's HTTP helper can allow
@@ -32,8 +35,8 @@ export const ADMIN_SNIPPETS = {
   egress:
     '$p = rtrim(getenv("DATA_PATH") ?: "/var/www/FreshRSS/data", "/") . "/config.php"; $c = require $p; $proxy = $argv[1]; ' +
       '$want = [CURLOPT_PROXYTYPE => CURLPROXY_HTTP, CURLOPT_PROXY => $proxy]; ' +
-      `if (($c["curl_options"] ?? null) === $want && ($c["internal_host_allowlist"] ?? null) === [$proxy] && ($c["limits"]["cache_duration_min"] ?? null) === ${ENGINE_FETCH_CACHE_MIN_SECONDS}) { echo "unchanged"; exit(0); } ` +
-      `if ($argv[2] === "apply") { $c["curl_options"] = $want; $c["internal_host_allowlist"] = [$proxy]; $c["limits"]["cache_duration_min"] = ${ENGINE_FETCH_CACHE_MIN_SECONDS}; $t = $p . ".tmp"; ` +
+      `if (($c["curl_options"] ?? null) === $want && ($c["internal_host_allowlist"] ?? null) === [$proxy] && ($c["limits"]["cache_duration_min"] ?? null) === ${ENGINE_FETCH_CACHE_MIN_SECONDS} && ($c["extensions_enabled"]["${ENGINE_EXTENSION}"] ?? null) === true) { echo "unchanged"; exit(0); } ` +
+      `if ($argv[2] === "apply") { $c["curl_options"] = $want; $c["internal_host_allowlist"] = [$proxy]; $c["limits"]["cache_duration_min"] = ${ENGINE_FETCH_CACHE_MIN_SECONDS}; $c["extensions_enabled"]["${ENGINE_EXTENSION}"] = true; $t = $p . ".tmp"; ` +
       'if (file_put_contents($t, "<?php\n return " . var_export($c, true) . ";\n") === false || !rename($t, $p)) { exit(1); } } echo "updated";',
 } as const;
 
@@ -253,8 +256,8 @@ export class EngineAdmin {
 
   /**
    * Makes the engine's system config use exactly one outbound HTTP proxy, allow only that proxy's address as an
-   * internal host, and keep every fetched feed in its shared cache for at least `ENGINE_FETCH_CACHE_MIN_SECONDS` (the
-   * engine's other `limits` keep their defaults). Applied in place to `data/config.php` (the file FreshRSS itself writes),
+   * internal host, keep every fetched feed in its shared cache for at least `ENGINE_FETCH_CACHE_MIN_SECONDS` (the
+   * engine's other `limits` keep their defaults), and run PURSS's extension (`ENGINE_EXTENSION`). Applied in place to `data/config.php` (the file FreshRSS itself writes),
    * so changing the proxy never needs a new volume. With `dryRun` nothing is written; "updated" then means "would change".
    */
   async applyEgressConfig(input: { proxyHostPort: string; dryRun?: boolean }): Promise<"unchanged" | "updated"> {

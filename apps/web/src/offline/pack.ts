@@ -1,7 +1,7 @@
 import { isQueued } from "@purss/domain/workflow";
 import type { ItemDTO } from "@purss/domain";
 import { itemDate } from "../lib/items.ts";
-import { pictureItem } from "../sw/protocol.ts";
+import { coverItem, pictureItem } from "../sw/protocol.ts";
 
 /**
  * The offline pack: the reading queue this device keeps so it can be read without a connection.
@@ -145,10 +145,11 @@ export function picturesIn(itemId: string, texts: readonly (string | null | unde
 
 /**
  * Saved pictures that are no longer wanted: icons of sources no longer followed (or of an icon since replaced), and kept
- * pictures of items no longer saved for reading offline. `saved` are the saved pictures' paths with their query.
+ * pictures and covers of items no longer saved for reading offline. `saved` are the saved pictures' paths with their query.
  */
-export function picturesToForget(saved: readonly string[], icons: ReadonlySet<string>, keptItems: ReadonlySet<string>): string[] {
+export function picturesToForget(saved: readonly string[], icons: ReadonlySet<string>, keptItems: ReadonlySet<string>, covers: ReadonlySet<string>): string[] {
   return saved.filter((path) => {
+    if (coverItem(path.split("?")[0]!) !== null) return !covers.has(path);
     const item = pictureItem(path.split("?")[0]!);
     return item === null ? !icons.has(path) : !keptItems.has(item);
   });

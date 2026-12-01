@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./covers": "./src/covers.ts",
     "./icons": "./src/icons.ts",
     "./image": "./src/image.ts"
   },

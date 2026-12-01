@@ -36,4 +36,6 @@
 [data-display="eink"] .player-seek input::-moz-range-track{height:8px;border:1.5px solid #000;background:linear-gradient(to right,#000 var(--pct,0%),#fff var(--pct,0%))}
 [data-display="eink"] .player-seek input::-webkit-slider-thumb{margin-top:-5px;border-color:#fff;box-shadow:0 0 0 1.5px #000}
 [data-display="eink"] .player-progress{background:#fff;border-top:1.5px solid #000;height:5px}
+[data-display="eink"] :is(.cover-bg,.art.own-cover img.blur){display:none}
+[data-display="eink"] .p-head .cover{box-shadow:none;border:1.5px solid #000}
 [data-display="eink"] .player-progress i{background:#000}

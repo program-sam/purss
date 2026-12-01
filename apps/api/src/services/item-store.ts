@@ -5,6 +5,7 @@ import { nowIso } from "../http.ts";
 import { StorageFull, admitObject, markPaused, recordObject, releaseObject, releaseReservation } from "./storage.ts";
 import { NO_TITLE, contentHash, excerpt, readMinutes, sanitize, toText } from "./content.ts";
 import { linkKey, urlKey } from "./url-key.ts";
+import { queueCovers } from "./covers.ts";
 import { firstImage } from "./first-image.ts";
 import { foldForSearch } from "./search-text.ts";
 import { forgetPlayback } from "./media.ts";
@@ -258,6 +259,7 @@ export function insertItem(app: App, n: NewItem): { id: string; versionId: strin
     bytes: versionBytes({ title, url: n.url, author: n.author, summaryHtml, contentHtml, imageUrl: n.imageUrl, enclosures: n.enclosures, publishedAt: n.publishedAt }),
     reason: n.reason,
   });
+  if (n.kind === "podcast" && n.imageUrl) queueCovers(app, [id], { arrived: true });
   return { id, versionId, seq };
 }
 
@@ -316,7 +318,12 @@ export function updateItem(app: App, accountId: string, itemId: string, entry: I
   const contentOmitted = entry.contentOmitted === true && !keepText;
   const title = headlineOf(entry.title, summaryHtml, contentHtml);
   const hash = contentHash(title, entry.url, summaryHtml, contentHtml);
-  if (hash === cur.content_hash) return false;
+  if (hash === cur.content_hash) {
+    // An episode's cover is no part of its text: one that came or changed by itself makes no new version.
+    if (cur.kind !== "podcast" || !entry.imageUrl || app.db.run("UPDATE items SET image_url = ?, updated_at = ? WHERE id = ? AND image_url IS NOT ?", entry.imageUrl, nowIso(), itemId, entry.imageUrl).changes === 0) return false;
+    queueCovers(app, [itemId], { arrived: true });
+    return true;
+  }
   const d = derive(cur.kind, summaryHtml, contentHtml);
   const versionId = newId("ver");
   const now = nowIso();
@@ -341,6 +348,7 @@ export function updateItem(app: App, accountId: string, itemId: string, entry: I
       // The new text is what the reader shows unless a readable copy or a kept version is: the reading time follows what is shown.
       refreshReadingTime(app, itemId, { versionId, text: d.text });
     });
+    queueCovers(app, [itemId], { arrived: true });
     return true;
   } catch (err) {
     if (err instanceof StorageFull) { markPaused(app, err); return false; } // deferred while growth is paused
@@ -376,7 +384,7 @@ export function deleteItemNow(app: App, p: Pick<Principal, "accountId">, id: str
   app.db.run("DELETE FROM items_fts WHERE rowid = ?", item.seq);
   deleteItemAnnotations(app, id);
   forgetItemVerdicts(app, id);
-  for (const table of ["basket_items", "captures", "item_images", "external_ids", "item_state", "state_log", "reminders"]) {
+  for (const table of ["basket_items", "captures", "item_images", "item_covers", "external_ids", "item_state", "state_log", "reminders"]) {
     app.db.run(`DELETE FROM ${table} WHERE item_id = ?`, id);
   }
   app.db.run("DELETE FROM share_notes WHERE item_id = ?", id);

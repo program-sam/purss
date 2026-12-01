@@ -73,6 +73,7 @@ function populate(app: App, m: Member, owner: Member): string[] {
   app.db.run("INSERT INTO notification_state (account_id, window_end) VALUES (?, ?)", m.accountId, nowIso()); // digest watermark
   app.db.run("INSERT OR IGNORE INTO signup_creations (account_id, address_hash, created_at) VALUES (?, 'address', ?)", m.accountId, nowIso()); // counted against the sign-up limit
   app.db.run("INSERT INTO reconciliation_queue (id, account_id, engine_user_id, entry, created_at) VALUES (?, ?, ?, '{}', ?)", newId("rec"), m.accountId, m.engineUserId, nowIso());
+  app.db.run("INSERT INTO item_covers (item_id, account_id, url, state, checked_at) VALUES (?, ?, 'https://example.org/c.png', 'none', ?)", lib.itemIds[0]!, m.accountId, nowIso());
   app.db.run("INSERT INTO source_icons (source_id, account_id, bytes, digest, found_url, updated_at) VALUES (?, ?, x'00', 'd', 'https://example.org/i.png', ?)", lib.publicSource, m.accountId, nowIso());
   app.db.run("INSERT INTO item_tombstones (engine_user_id, external_id, deleted_at) VALUES (?, 'gone', ?)", m.engineUserId, nowIso());
   app.db.run("INSERT INTO auth_challenges (id, purpose, account_id, challenge, expires_at) VALUES (?, 'register', ?, 'c', ?)", newId("chl"), m.accountId, new Date(Date.now() + 300_000).toISOString());
