@@ -135,14 +135,14 @@ opened, each in its own transaction and recorded in `schema_migrations`.
 | Accounts | `accounts`, `sessions`, `sign_in_methods`, `auth_challenges`, `role_grants`, `invites`, `email_tokens`, `signup_requests`, `account_deletions` | The account (the unit every product row belongs to), sign-in methods, sessions, administrator grants, invitations, email links, deletion requests |
 | Credentials of other programs | `device_tokens`, `connect_codes`, `assistant_tokens`, `oauth_grants`, `oauth_access_tokens`, `oauth_refreshes`, `push_devices` | Connected apps, assistants and phones; only SHA-256 of each secret |
 | Sources and the engine | `sources`, `source_icons`, `engine_users`, `sync_checkpoints`, `applied_batches`, `external_ids`, `item_tombstones`, `reconciliation_queue`, `opml_imports`, `opml_import_entries` | What is followed (a private source's link is a file, not a column), each account's FreshRSS user, where the sync walk stands, the batches already applied, entry-to-item mappings, deleted entries, entries waiting for review |
-| Items | `items`, `item_versions`, `item_state`, `state_log`, `captures`, `item_images`, `item_covers`, `annotations`, `playback_positions`, `item_reminders`, `reminders` | An item (kind, link, `url_key`, `link_key`, date, current version), its immutable versions, its workflow state and progress, workflow history, readable copies, kept pictures, small copies of episodes' covers, the person's highlights and notes, playback position, reminders |
+| Items | `items`, `item_versions`, `item_state`, `state_log`, `captures`, `item_images`, `item_covers`, `annotations`, `playback_positions`, `item_reminders`, `reminders` | An item (kind, link, `url_key`, `link_key`, date, categories, current version), its immutable versions, its workflow state and progress, workflow history, readable copies, kept pictures, small copies of episodes' covers, the person's highlights and notes, playback position, reminders |
 | Search | `items_fts`, `annotations_fts`, `search_index_state` | Full-text indexes over items and the person's notes, and how far a rebuild got |
 | Organising | `baskets`, `basket_items`, `collections`, `collection_sources`, `preferences`, `undo_tokens`, `confirm_tokens`, `import_stages` | Baskets and their pins (each names the version it keeps), collections and their query trees, preferences, 15-minute undo records, preview tokens for confirmed actions, staged imports |
 | Sharing | `shares`, `share_notes`, `share_reports` | Public pages of baskets and collections, the person's public notes, reports about a page |
 | Storage ledger | `storage_accounts`, `stored_objects`, `usage_events`, `reservations` | Allowance and used bytes per account, each measured stored object, its byte history, reservations held by jobs in flight |
 | Work | `jobs` | Durable background work with leases, attempts and idempotency keys |
 | Notifications and mail | `notifications`, `notification_state`, `mail_queue`, `mail_log` | The bell, digests, queued and logged outgoing messages |
-| Smart filters | `ai_filters`, `ai_filter_verdicts`, `ai_usage` | Filters, what they decided about each post, weekly use |
+| Filters | `filters`, `filter_verdicts`, `ai_usage` | Smart and Basic filters, what they decided about each post, weekly Smart filter use |
 | Installation | `installation`, `news_posts`, `news_deliveries`, `audit_events`, `discovery_*` | Installation settings, the news feed and its deliveries, the audit log, Discovery's aggregates (counts only), the routes link lookup used and the sites people could not follow |
 
 Every table that holds a person's data carries `account_id`, or reaches one through
@@ -311,7 +311,7 @@ edit has since replaced it, else the current version. The reader and the reading
 again after anything that changes which text is shown or what it says: an edit, a readable copy completed or saved, a basket
 keeping a version or letting it go, an import. Deleting an
 item releases its objects, drops its search entry, remembers the engine's entry as deleted so it does not come
-back, and takes its highlights and notes, playback position and Smart filter answers with it. Callers pass inputs and
+back, and takes its highlights and notes, playback position and filter verdicts with it. Callers pass inputs and
 never write these rows; `item-store.test.ts` recomputes them from the current version after each path.
 
 **Keeping.** An item's content lives in immutable `item_versions`. Keeping inserts a basket
@@ -392,7 +392,7 @@ the finish point (95% of the length or its last two minutes, whichever comes fir
 an item that is New, To read or In progress becomes Finished; an unknown length gives In progress only. Such a
 change carries `playbackSessionId`, `expectedWorkflowRevision` and `playbackStartedWorkflowRevision`, only
 with In progress or Finished, and the server accepts it only if the workflow has not been changed by
-hand since playback started (any device, a bulk change, an Undo or a Smart filter all count, even when
+hand since playback started (any device, a bulk change, an Undo or a filter all count, even when
 the state was set back to what playback had made) and only forward. Otherwise it answers 409 and the
 session ends.
 

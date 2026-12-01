@@ -554,6 +554,9 @@ Links in messages are single-use: a confirmation works for 48 hours, a reset lin
 
 ## Smart filters
 
+[Basic filters](user-guide.md#basic-filters) (words, authors and categories) need no setup and are on every plan; this is
+about the ones that use AI.
+
 A source or collection can have a Smart filter that marks the posts the person who set it doesn't want
 as Ignored. Filters are off until someone adds one, and they ask
 [Jev](https://docs.typesafe.ai), TypeSafe AI's decision model, about each new post: its title,

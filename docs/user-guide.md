@@ -499,6 +499,23 @@ drop-down below it, set to *All sources*. Untick a busy source to leave it out, 
 to a source to show just that one, and choose *All sources* to bring every source back. All of this
 changes only what the list shows.
 
+### Basic filters
+
+A Basic filter keeps or drops a source's or collection's posts by words, author or category. Every plan has it, and
+no AI is used. Open the source's or collection's *Manage* (or *More*) menu and choose *Basic filter…*:
+
+- **Keep only posts with** and **Drop posts with** each take any number of conditions up to 200. A post passes when it has
+  one of the first (or there are none) and none of the second.
+- A condition looks in the **title**, in the **title or text** (the text the feed gives), at the **author** or at the
+  **category**. Words are found whole and in any case, unless you untick *Whole words only* or tick *Match case*.
+- For authors and categories you get the full list for that source or collection, each with how many of its posts have
+  it, the most used first. Press one to add it, or press it again to take it out. Typing narrows the list, and you can add one
+  that isn't there yet. The list is of the posts already in your PURSS; a field none of them has isn't offered.
+- **Try on the latest 20 posts** shows what the filter would keep and drop.
+- **Turn on**: what a filter drops, what it leaves alone and what changing or removing it does is the same as for a
+  [Smart filter](#smart-filters). A source or collection can have one of each: a post then has to pass both, and a post the
+  Basic filter drops is never sent to the Smart filter.
+
 ### Smart filters
 
 For a source that floods your lists, or a collection of sources you want curated, an **AI
@@ -725,7 +742,7 @@ feeds, and the app doesn't read anything into them.
 - **Workflow states:** how many items are in each state, as a count with its share of the
   source's items, such as "31 (24%)". The count always comes first. A source followed from now has the
   posts it already had under Ignored.
-- **Filtered out by a Smart filter:** of the Ignored items, those a Smart filter moved there and
+- **Filtered out:** of the Ignored items, those a Basic or Smart filter moved there and
   whose workflow you haven't changed since. It appears only when there are some, also after the
   filter is turned off; deleting the filter removes its record, so its posts then count as plain
   Ignored. Moved to Ignored in the last 30 days includes the filter's moves.

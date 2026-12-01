@@ -42,7 +42,10 @@ platform APIs.
 | **Kept links** | Links a person kept by hand, and the export of them | `keptLinks` | saved links |
 | **List** | The compact view layout | `list` | a Home section, a source |
 | **State filter** | The chips that narrow a list by state | `all`, `all_with_ignored`, `new`, a workflow state | bare "filter" |
-| **Smart filter** | The AI filter on a source or collection | `ai_filters` | bare "filter" |
+| **Smart filter** | The AI filter on a source or collection | `filters`, kind `smart` | bare "filter" |
+| **Basic filter** | The filter by words, authors and categories on a source or collection | `filters`, kind `basic` | bare "filter" |
+| **Condition** | One word, author or category a Basic filter looks for | `conditions` | rule, keyword |
+| **Category** | What a feed files a post under | `categories` | tag, topic |
 
 ## Reading state
 
