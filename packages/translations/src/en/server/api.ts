@@ -449,9 +449,6 @@ export default {
       titleEmpty: "A title can't be empty.",
       onlyHandKeptRenamed: "Only links you kept by hand can be renamed here.",
     },
-    preferences: {
-      mutedOnce: "Each muted word is listed once.",
-    },
     newsAddress: {
       newsTitle: (name: string) => `${name} news`,
       newsFeed: "News feed",

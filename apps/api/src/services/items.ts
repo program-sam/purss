@@ -10,7 +10,6 @@ import { indexedWord, searchTerms } from "./search-text.ts";
 import { looksLikeSummary } from "./teaser.ts";
 import { searchBody, shownText } from "./item-store.ts";
 import { onHomeItem } from "./home-sources.ts";
-import { NOT_MUTED_ROW, countMuted, accountMuted } from "./muted.ts";
 import { copyOnlyPicture, partialReasonText } from "@purss/connectors";
 import type { PartialReason } from "@purss/connectors";
 import { coverUrl } from "./covers.ts";
@@ -187,13 +186,10 @@ export type ListOptions = {
   homeVisible?: boolean;
 };
 
-type ListResult = { items: ItemDTO[]; nextCursor: string | null; total: number | null; mutedHidden?: number; mutedHiddenAtLeast?: boolean };
+type ListResult = { items: ItemDTO[]; nextCursor: string | null; total: number | null };
 
 export function listItems(app: App, p: Principal, input: ItemListQuery, opts: ListOptions = {}): ListResult {
-  const q = itemListQuerySchema.parse(input);
-  // Muted words leave items out of lists. Search still finds them, and so do baskets: what someone kept is theirs to see.
-  const muted = q.q || q.scope.startsWith("basket:") || q.muted === "show" ? null : accountMuted(app, p.accountId);
-  return listPage(app, p, q, opts, muted);
+  return listPage(app, p, itemListQuerySchema.parse(input), opts);
 }
 
 /** What a list (its page and its "Select all") is narrowed by: its scope, state filter, chips, search and Home's rules. */
@@ -211,30 +207,23 @@ function listConditions(app: App, p: Principal, q: Omit<z.infer<typeof itemListQ
 }
 
 /**
- * Every item a list shows, in its order, for "Select all": the same conditions and muted words as its pages, at most
+ * Every item a list shows, in its order, for "Select all": the same conditions as its pages, at most
  * MAX_BULK_ITEMS, with how many there are in all when that's no more. Past it the total is null: counting the rest would
- * read (and test the muted words against) every item in the list, seconds for a large library.
+ * read every item in the list, seconds for a large library.
  */
 export function listItemIds(app: App, p: Principal, input: ItemIdsQuery, opts: ListOptions = {}): ItemIds {
   const q = itemIdsQuerySchema.parse(input);
-  const muted = q.q || q.scope.startsWith("basket:") || q.muted === "show" ? null : accountMuted(app, p.accountId);
   const { where, params } = listConditions(app, p, q, opts, null);
   const sort = listSort(app, p, q);
-  const ordered = `SELECT ${ITEM_COLUMNS}, ${sort.key} AS sort_key ${VIEW_FROM} WHERE ${where.join(" AND ")} ${orderBy(sort, "sort_key")}`;
-  const shown = muted ? `SELECT id FROM (${ordered} LIMIT -1) WHERE ${NOT_MUTED_ROW}` : `SELECT id FROM (${ordered} LIMIT -1)`;
-  const args = muted ? [...params, muted] : params;
-  const rows = app.db.all<{ id: string }>(`${shown} LIMIT ?`, ...args, MAX_BULK_ITEMS + 1);
+  const rows = app.db.all<{ id: string }>(
+    `SELECT i.id AS id, ${sort.key} AS sort_key ${VIEW_FROM} WHERE ${where.join(" AND ")} ${orderBy(sort, "sort_key")} LIMIT ?`, ...params, MAX_BULK_ITEMS + 1);
   return { ids: rows.slice(0, MAX_BULK_ITEMS).map((r) => r.id), total: rows.length > MAX_BULK_ITEMS ? null : rows.length };
 }
 
 type SortedRow = ItemRow & { sort_key: string };
 
-/**
- * Up to `limit` rows in the order `sort`, after the position `cur` (a sort key and an id) when given. Muted items are left out
- * after the rows are in order, not before: the words are then asked about only as many rows as it takes to fill the page. (A
- * subquery with a LIMIT is not folded into the query around it, so its WHERE does not run on every candidate.)
- */
-function sortedRows(app: App, where: string[], params: SqlParam[], sort: ListSort, cur: [string, string] | null, limit: number, muted: string | null): SortedRow[] {
+/** Up to `limit` rows in the order `sort`, after the position `cur` (a sort key and an id) when given. */
+function sortedRows(app: App, where: string[], params: SqlParam[], sort: ListSort, cur: [string, string] | null, limit: number): SortedRow[] {
   const w = [...where];
   const ps = [...params];
   if (cur) {
@@ -243,13 +232,11 @@ function sortedRows(app: App, where: string[], params: SqlParam[], sort: ListSor
     ps.push(cur[0], cur[0], cur[1]);
   }
   const ordered = `SELECT ${ITEM_COLUMNS}, ${sort.key} AS sort_key ${VIEW_FROM} WHERE ${w.join(" AND ")} ${orderBy(sort, "sort_key")}`;
-  return muted
-    ? app.db.all<SortedRow>(`SELECT * FROM (${ordered} LIMIT -1) WHERE ${NOT_MUTED_ROW} LIMIT ?`, ...ps, muted, limit)
-    : app.db.all<SortedRow>(`${ordered} LIMIT ?`, ...ps, limit);
+  return app.db.all<SortedRow>(`${ordered} LIMIT ?`, ...ps, limit);
 }
 
-/** One page of a list; `muted`: the muted words (see `accountMuted`) whose items the list leaves out. */
-function listPage(app: App, p: Principal, q: z.infer<typeof itemListQuerySchema>, opts: ListOptions, muted: string | null): ListResult {
+/** One page of a list. */
+function listPage(app: App, p: Principal, q: z.infer<typeof itemListQuerySchema>, opts: ListOptions): ListResult {
   // Home's lists and the queue come in runs (see HOME_RUNS, QUEUE_RUNS). Home's also read the items that existed when paging began
   // (a sequence number), so an arrival, even a backdated one, cannot join a page already past its place.
   const home = q.mix === "home";
@@ -275,10 +262,10 @@ function listPage(app: App, p: Principal, q: z.infer<typeof itemListQuerySchema>
   let rows: (SortedRow & { run?: number })[] = [];
   if (runs) {
     for (let r = run; r < runs.length && rows.length < want; r++) {
-      rows.push(...sortedRows(app, [...where, runs[r]!], params, sort, r === run ? cur : null, want - rows.length, muted).map((row) => ({ ...row, run: r })));
+      rows.push(...sortedRows(app, [...where, runs[r]!], params, sort, r === run ? cur : null, want - rows.length).map((row) => ({ ...row, run: r })));
     }
   } else {
-    rows = sortedRows(app, where, params, sort, cur, want, muted);
+    rows = sortedRows(app, where, params, sort, cur, want);
   }
   const page = rows.slice(0, q.limit);
   const last = page[page.length - 1];
@@ -286,25 +273,14 @@ function listPage(app: App, p: Principal, q: z.infer<typeof itemListQuerySchema>
   const kept = keptDisplays(app, p.accountId, page.filter((r) => r.basket_ids).map((r) => r.id));
   // A list narrowed by more than its scope and state has no total: counting it would read every item the narrowing looks at.
   // A Home box's list (a collection or "Other sources") is the exception: its total says how many more it holds than the box shows.
-  // Every source of a box is on Home, so the box holds what its scope holds, less what the muted words match; Home's one feed has no total.
+  // Every source of a box is on Home, so the box holds what its scope holds; Home's one feed has no total.
   const homeBox = home && (q.scope.startsWith("collection:") || q.scope === "loose");
-  const narrowed = !!(q.type || q.length || q.without || q.capture || opts.homeVisible || (home && !homeBox) || (muted && !homeBox));
+  const narrowed = !!(q.type || q.length || q.without || q.capture || opts.homeVisible || (home && !homeBox));
   // Without a search or chips the total is added up from the PURSS's counts when that is the cheaper way (item-view.ts).
-  let total = q.cursor || narrowed ? null
+  const total = q.cursor || narrowed ? null
     : (q.q || q.source ? null : viewTotal(app, p, q))
       ?? app.db.get<{ n: number }>(`SELECT COUNT(*) AS n ${VIEW_FROM} WHERE ${where.join(" AND ")}`, ...params)!.n;
-  const out: ListResult = { items: page.map((r) => toDTO(r, kept.get(r.id))), nextCursor, total };
-  if (muted && !q.cursor) {
-    // What the list leaves out, counted among the first candidates it would hold without the muted words (see `mutedScan`).
-    // In the date order, so the candidates are found the way the page finds them (by its scope's narrowest index).
-    const { hidden, atLeast } = countMuted(app, muted, VIEW_FROM, where.join(" AND "), params, orderBy(sort, sort.key));
-    out.mutedHidden = hidden;
-    if (atLeast) out.mutedHiddenAtLeast = true;
-    // A box's total leaves the muted items out; counted in part, it is unknown.
-    if (total !== null) total = atLeast ? null : total - hidden;
-    out.total = total;
-  }
-  return out;
+  return { items: page.map((r) => toDTO(r, kept.get(r.id))), nextCursor, total };
 }
 
 /**

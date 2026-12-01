@@ -7,17 +7,15 @@ import { nowIso } from "../http.ts";
 import { listItemIds, listItems } from "./items.ts";
 import { changeState, keepItem } from "./state.ts";
 import { createBasket, createCollection } from "./collections.ts";
-import { getPreferences, preferencesPatchSchema, setPreferences } from "./preferences.ts";
+import { setPreferences } from "./preferences.ts";
 import { homeOverview } from "./home.ts";
-import { activeMutedWords, mutedScan } from "./muted.ts";
-import { matchesMuted, mutedPatterns } from "./muted-match.ts";
 import { insertItem } from "./item-store.ts";
 import type { NewItem } from "./item-store.ts";
 
 /*
  * What Home's sections and lists show: items of collections hidden on Home stay out of Home's feed and
  * filter collections; the one feed is in strict date order;
- * muted words; type and length filters; hiding one source from a list.
+ * type and length filters; hiding one source from a list.
  */
 
 const DAY = 86_400_000;
@@ -239,19 +237,15 @@ test("Home's one feed leaves out hidden collections and what was dealt with, and
   assert.deepEqual(feed(), [f]);
 });
 
-test("a Home box's list says how many items its box holds, less the muted ones; Home's one feed has no total", (t) => {
+test("a Home box's list says how many items its box holds; Home's one feed has no total", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   const { work, workBox } = twoCollections(app, p);
-  const items = [1, 2, 3, 4].map(() => addItem(app, p, work));
-  const muted = addItem(app, p, work, { title: "Football news" });
+  const items = [1, 2, 3, 4, 5].map(() => addItem(app, p, work));
   workflow(app, p, items[0]!, "finished");
   const box = () => listItems(app, p, { scope: `collection:${workBox.id}`, filter: "undecided", mix: "home", limit: 2 });
   assert.equal(box().total, 4, "the Undecided items, not the finished one");
   assert.equal(listItems(app, p, { scope: "home", filter: "undecided", mix: "home", limit: 2 }).total, null);
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "football", until: null }] });
-  assert.equal(box().total, 3, "the muted item is not counted");
-  assert.ok(!ids(box().items).includes(muted));
   const next = box().nextCursor!;
   assert.equal(listItems(app, p, { scope: `collection:${workBox.id}`, filter: "undecided", mix: "home", limit: 2, cursor: next }).total, null, "only the first page counts");
 });
@@ -323,147 +317,6 @@ test("lists can be limited to articles, videos or podcasts, and to short or long
   assert.throws(() => listItems(app, p, { scope: "all", type: "books" as never }), /./);
 });
 
-// ---------- muted words ----------
-
-test("muted words last for the time chosen, are listed once each, and a word with nothing to match is left out", () => {
-  const now = new Date("2026-05-01T12:00:00Z");
-  const words = [{ text: "a", until: null }, { text: "b", until: "2026-05-02T00:00:00.000Z" }, { text: "c", until: "2026-04-30T00:00:00.000Z" }];
-  assert.deepEqual(activeMutedWords(words, now).map((w) => w.text), ["a", "b"]);
-  assert.equal(mutedPatterns(["???", " "]), null, "no letters or digits, nothing to match");
-  assert.equal(mutedPatterns(["Café  Racer", "???"]), JSON.stringify([["cafe", "racer"]]));
-  assert.ok(preferencesPatchSchema.safeParse({ mutedWords: [{ text: "Football", until: null }, { text: "football", until: null }] }).error, "each word once");
-  assert.ok(preferencesPatchSchema.safeParse({ mutedWords: [{ text: "Football", until: "2026-12-01T00:00:00.000Z" }] }).success);
-  assert.ok(preferencesPatchSchema.safeParse({ mutedWords: [{ text: " ", until: null }] }).error);
-});
-
-test("items that match a muted word stay stored but are left out of Home and lists, with a count and a way to show them", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const { work, fun } = twoCollections(app, p);
-  const basket = createBasket(app, p, { name: "Keep", captureMode: "metadata" });
-  const title = addItem(app, p, work, { title: "Football transfer news", summaryHtml: "<p>Nothing else.</p>" });
-  const summary = addItem(app, p, work, { title: "Match report", summaryHtml: "<p>A long FOOTBALL weekend.</p>" });
-  const accent = addItem(app, p, fun, { title: "Café culture", summaryHtml: "<p>Coffee.</p>" });
-  const phrase = addItem(app, p, fun, { title: "The great bake off recap", summaryHtml: "<p>Cake.</p>" });
-  const stays = addItem(app, p, fun, { title: "Footballers' wives", summaryHtml: "<p>Not the same word.</p>" });
-  const bakeSeparate = addItem(app, p, fun, { title: "Bake sale off the high street", summaryHtml: "<p>Words apart.</p>" });
-  const kept = addItem(app, p, work, { title: "Football history", summaryHtml: "<p>Kept.</p>" });
-  keepItem(app, p, kept, basket.id);
-  workflow(app, p, title, "toread"); workflow(app, p, stays, "toread");
-  const lists = () => new Set(ids(listItems(app, p, { scope: "all", limit: 50 }).items));
-  const everything = new Set([title, summary, accent, phrase, stays, bakeSeparate, kept]);
-  assert.deepEqual(lists(), everything);
-  assert.equal(listItems(app, p, { scope: "all", limit: 50 }).mutedHidden, undefined, "nothing muted, nothing to say");
-
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "football", until: null }, { text: "CAFE", until: null }, { text: "bake off", until: ago(-7 * DAY) }] });
-  assert.deepEqual(lists(), new Set([stays, bakeSeparate]), "title, summary, accents, a phrase; not other words nor the same words apart");
-  const page = listItems(app, p, { scope: "all", limit: 50 });
-  assert.equal(page.mutedHidden, 5);
-  assert.equal(page.total, null);
-  const one = listItems(app, p, { scope: "all", limit: 1 });
-  assert.equal(listItems(app, p, { scope: "all", limit: 1, cursor: one.nextCursor! }).mutedHidden, undefined, "said once, with the first page");
-  assert.deepEqual(new Set(ids(listItems(app, p, { scope: "all", limit: 50, muted: "show" }).items)), everything, "shown on request");
-  assert.deepEqual(new Set(ids(listItems(app, p, { scope: "all", limit: 50, q: "football" }).items)), new Set([title, summary, stays, kept]), "search still finds them (and, as always, words that start with it)");
-  assert.deepEqual(ids(listItems(app, p, { scope: `basket:${basket.id}`, limit: 50 }).items), [kept], "so does a basket: what was kept is yours to see");
-  assert.deepEqual(listItems(app, p, { scope: `source:${work}`, limit: 50 }).items.length, 0);
-  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM items")!.n, 7, "all stored");
-
-  // Home: a box, the one feed, and the sections above them.
-  const box = pageAll(app, p, { scope: `collection:${app.db.get<{ id: string }>("SELECT id FROM collections WHERE name = 'Fun'")!.id}`, limit: 10, mix: "home", filter: "undecided" });
-  assert.deepEqual(box, [bakeSeparate], "the To read item that stays is in its row");
-  assert.deepEqual(pageAll(app, p, { scope: "home", limit: 10, mix: "home", filter: "undecided" }), [bakeSeparate]);
-  const o = homeOverview(app, p);
-  assert.deepEqual(ids(o.toRead.items), [stays], "To read leaves out a To read item that matches too");
-  assert.equal(o.toRead.total, 1);
-  assert.equal(o.mutedHidden, 5 - 0, "Home says how many it left out");
-
-  // A word that has ended no longer mutes, and is dropped the next time the list is saved.
-  app.db.run("UPDATE preferences SET value = ? WHERE account_id = ?", JSON.stringify({ ...getPreferences(app, p.accountId), mutedWords: [{ text: "football", until: ago(1000) }] }), p.accountId);
-  assert.deepEqual(lists(), everything);
-  setPreferences(app, p.accountId, { theme: "dark" });
-  assert.deepEqual(getPreferences(app, p.accountId).mutedWords, []);
-});
-
-test("a muted Arabic word matches after Arabic punctuation, with or without its article", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const { work } = twoCollections(app, p);
-  const hit = addItem(app, p, work, { title: "الكتاب،المدينة", summaryHtml: "<p>نص</p>" });
-  const summary = addItem(app, p, work, { title: "مقال", summaryHtml: "<p>عن المدرسة؛ والمكتبة</p>" });
-  const keep = addItem(app, p, work, { title: "حديقة", summaryHtml: "<p>زهور</p>" });
-  for (const word of ["المدينة", "مدينة", "المكتبة"]) {
-    setPreferences(app, p.accountId, { mutedWords: [{ text: word, until: null }] });
-    const shown = new Set(ids(listItems(app, p, { scope: "all", limit: 10 }).items));
-    assert.ok(!shown.has(word === "المكتبة" ? summary : hit), `${word} is left out`);
-    assert.ok(shown.has(keep));
-  }
-});
-
-test("the count of items muted words left out looks at a bounded number of candidates, and says when it stopped early", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const { work } = twoCollections(app, p);
-  const garden = addItem(app, p, work, { title: "Garden" });
-  for (let i = 0; i < 8; i++) addItem(app, p, work, { title: `Football ${i}`, summaryHtml: "<p>x</p>" });
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "football", until: null }] });
-  const whole = listItems(app, p, { scope: "all", limit: 10 });
-  assert.deepEqual([ids(whole.items), whole.mutedHidden, whole.mutedHiddenAtLeast], [[garden], 8, undefined], "a list within the bound is counted whole");
-  assert.deepEqual([homeOverview(app, p).mutedHidden, homeOverview(app, p).mutedHiddenAtLeast], [8, false]);
-  const before = mutedScan.rows;
-  mutedScan.rows = 4;
-  try {
-    const part = listItems(app, p, { scope: "all", limit: 10 });
-    assert.ok(part.mutedHidden! >= 1 && part.mutedHidden! <= 5, `counted among the first candidates (${part.mutedHidden})`);
-    assert.equal(part.mutedHiddenAtLeast, true, "and says there may be more");
-    const home = homeOverview(app, p);
-    assert.equal(home.mutedHiddenAtLeast, true);
-    assert.ok(home.mutedHidden >= 1 && home.mutedHidden <= 5);
-  } finally { mutedScan.rows = before; }
-});
-
-test("Home's To read neither asks the muted words about every To read item nor counts them all", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const { work } = twoCollections(app, p);
-  const read: string[] = [];
-  for (let i = 0; i < 120; i++) {
-    const id = at(app, p, work, ago((200 - i) * 60_000), { title: i % 4 === 0 ? `Football ${i}` : `Garden ${i}` });
-    workflow(app, p, id, "toread");
-    read.push(id);
-  }
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "football", until: null }] });
-  // Every question put to the muted words, counted where the database asks it.
-  let asked = 0;
-  app.db.raw.function("purss_muted", { deterministic: true }, (patterns, title, excerpt) => { asked++; return matchesMuted(String(patterns), title, excerpt) ? 1 : 0; });
-  const before = mutedScan.rows;
-  mutedScan.rows = 20;
-  try {
-    const o = homeOverview(app, p);
-    assert.deepEqual(ids(o.toRead.items), read.filter((_, i) => i % 4 !== 0).slice(0, 6), "the oldest To read items the words do not match");
-    assert.ok(asked <= 80, `${asked} questions put to the muted words for 120 To read items`);
-    assert.equal(o.toRead.totalAtMost, true, "the total was made in part: it may be too high");
-    assert.ok(o.toRead.total >= 90 - 5 && o.toRead.total <= 120, `a total near the truth (${o.toRead.total})`);
-    mutedScan.rows = 1000;
-    asked = 0;
-    const whole = homeOverview(app, p);
-    assert.deepEqual([whole.toRead.total, whole.toRead.totalAtMost], [90, false], "a short list is counted whole");
-    assert.ok(asked >= 120, "and then every item was looked at");
-  } finally { mutedScan.rows = before; }
-});
-
-test("muted words are the PURSS's own", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const other = makeOwner(app, { admin: false });
-  const mine = makeSource(app, p, "Mine", "feed/mine");
-  const theirs = makeSource(app, other, "Theirs", "feed/theirs");
-  addItem(app, p, mine, { title: "football" });
-  const t2 = addItem(app, other, theirs, { title: "football" });
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "football", until: null }] });
-  assert.deepEqual(listItems(app, p, { scope: "all", limit: 10 }).items, []);
-  assert.deepEqual(ids(listItems(app, other, { scope: "all", limit: 10 }).items), [t2]);
-});
-
 // ---------- plans ----------
 
 /** The statements a function runs, with their parameters. */
@@ -476,11 +329,10 @@ function statements(app: App, fn: () => void): { sql: string; params: unknown[] 
   return seen;
 }
 
-test("Home's one feed and a list that leaves out muted items read the date index, and ask nothing of the search index or of other PURSSes", (t) => {
+test("Home's one feed and a list read the date index, and ask nothing of the search index or of other PURSSes", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   twoCollections(app, p);
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "football", until: null }] });
   const seen = statements(app, () => {
     listItems(app, p, { scope: "home", mix: "home", filter: "undecided", limit: 50 });
     listItems(app, p, { scope: "all", limit: 50 });

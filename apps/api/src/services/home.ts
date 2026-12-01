@@ -6,9 +6,8 @@ import { ITEM_COLUMNS, toDTO } from "./items.ts";
 import { QUEUE_STATES_SQL, VIEW_FROM, VISIBLE_SOURCE } from "./item-view.ts";
 import type { ItemRow } from "./items.ts";
 import { getPreferences } from "./preferences.ts";
-import { inHomeBox, onHomeItem } from "./home-sources.ts";
+import { inHomeBox } from "./home-sources.ts";
 import { itemCounts } from "./counts.ts";
-import { countMuted, mutedScan, accountMuted } from "./muted.ts";
 import { server } from "@purss/translations/server";
 
 /*
@@ -72,7 +71,7 @@ function itemsByIds(app: App, accountId: string, ids: string[]): ItemDTO[] {
 }
 
 /** Everything Home says before its boxes. */
-export function homeOverview(app: App, p: Principal, now: Date = new Date()): HomeOverview {
+export function homeOverview(app: App, p: Principal): HomeOverview {
   // Reading Home never changes anything: the visit is recorded by touchVisit, called from any page.
   const lastVisitAt = app.db.get<{ last_visit_at: string | null }>("SELECT last_visit_at FROM accounts WHERE id = ?", p.accountId)?.last_visit_at ?? null;
   const ws = p.accountId;
@@ -104,28 +103,15 @@ export function homeOverview(app: App, p: Principal, now: Date = new Date()): Ho
     if (total) since = { total, boxes: [...boxes.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)) };
   }
 
-  // To read, To watch and To listen are the queue: what the person put aside and what they started, wherever it came from; all leave
-  // out what the muted words match.
-  const homeParams: SqlParam[] = [];
-  const onHome = onHomeItem(app, ws, homeParams);
-  const muted = accountMuted(app, ws, now);
-
-  // To read (articles), To watch (videos) and To listen (podcasts) are three rows, each the started items of its kind first, then the
-  // oldest of the rest, and how many there are, in one pass over them.
-  // With muted words the first thousand are read (see `mutedScan`) and each is asked about them, so a row takes the first unmuted
-  // ones and its total leaves out those they match; with more items than that, the total is made in part and may be too high.
+  // To read (articles), To watch (videos) and To listen (podcasts) are the queue: what the person put aside and what they started,
+  // wherever it came from. Each is a row: the started items of its kind first, then the oldest of the rest, and how many there are,
+  // in one pass over them.
   const putAside = (kind: string) => {
-    const rows = app.db.all<{ id: string; n: number; m: number }>(
-      `SELECT id, n, ${muted ? "purss_muted(?, title, excerpt)" : "0"} AS m FROM (
-         SELECT i.id AS id, i.title AS title, i.excerpt AS excerpt, COUNT(*) OVER () AS n ${VIEW_FROM}
-         WHERE st.account_id = ? AND i.account_id = ? AND ${QUEUE_STATES_SQL} AND ${kind} AND ${VISIBLE_SOURCE}
-         ORDER BY st.workflow = 'inprogress' DESC, i.listed_at ASC, i.id ASC LIMIT ${muted ? mutedScan.rows + 1 : ROW_ITEMS})`,
-      ...(muted ? [muted] : []), ws, ws);
-    return {
-      ids: rows.filter((r) => !r.m).map((r) => r.id).slice(0, ROW_ITEMS),
-      total: (rows[0]?.n ?? 0) - rows.reduce((sum, r) => sum + r.m, 0),
-      totalAtMost: muted !== null && rows.length > mutedScan.rows,
-    };
+    const rows = app.db.all<{ id: string; n: number }>(
+      `SELECT i.id AS id, COUNT(*) OVER () AS n ${VIEW_FROM}
+       WHERE st.account_id = ? AND i.account_id = ? AND ${QUEUE_STATES_SQL} AND ${kind} AND ${VISIBLE_SOURCE}
+       ORDER BY st.workflow = 'inprogress' DESC, i.listed_at ASC, i.id ASC LIMIT ${ROW_ITEMS}`, ws, ws);
+    return { ids: rows.map((r) => r.id), total: rows[0]?.n ?? 0 };
   };
   const toRead = putAside("i.kind NOT IN ('video', 'podcast')");
   const toWatch = putAside("i.kind = 'video'");
@@ -140,26 +126,16 @@ export function homeOverview(app: App, p: Principal, now: Date = new Date()): Ho
   const boxParams: SqlParam[] = [ws];
   const onBoxes = app.db.all<{ id: string }>(`SELECT s.id FROM sources s WHERE s.account_id = ? AND s.followed = 1 AND ${inHomeBox(app, ws, boxParams)}`, ...boxParams).map((r) => r.id);
   const unseen = counts.sum(onBoxes, (w, isNew) => w === "undecided" && !isNew);
-  // What the muted words left out of Home: the newest open items it would show, counted among the first thousand (see `mutedScan`).
-  // The items are read newest first from the date index and stop at the thousandth; led by the state instead, the planner sorts
-  // every open item first.
-  const hidden = muted
-    ? countMuted(app, muted, "FROM items i CROSS JOIN item_state st ON st.item_id = i.id LEFT JOIN sources s ON s.id = i.source_id",
-      `st.account_id = ? AND i.account_id = ? AND st.workflow IN ('undecided', 'toread') AND ${VISIBLE_SOURCE} AND ${onHome}`,
-      [ws, ws, ...homeParams], "ORDER BY i.listed_at DESC, i.id DESC")
-    : { hidden: 0, atLeast: false };
 
   const dtos = new Map(itemsByIds(app, ws, putAsideIds).map((d) => [d.id, d]));
   const pick = (ids: string[]) => ids.flatMap((id) => dtos.get(id) ?? []);
   return {
     lastVisitAt,
     since,
-    toRead: { items: pick(toRead.ids), total: toRead.total, totalAtMost: toRead.totalAtMost },
-    toWatch: { items: pick(toWatch.ids), total: toWatch.total, totalAtMost: toWatch.totalAtMost },
-    toListen: { items: pick(toListen.ids), total: toListen.total, totalAtMost: toListen.totalAtMost },
+    toRead: { items: pick(toRead.ids), total: toRead.total },
+    toWatch: { items: pick(toWatch.ids), total: toWatch.total },
+    toListen: { items: pick(toListen.ids), total: toListen.total },
     isNew,
     unseen,
-    mutedHidden: hidden.hidden,
-    mutedHiddenAtLeast: hidden.atLeast,
   };
 }
