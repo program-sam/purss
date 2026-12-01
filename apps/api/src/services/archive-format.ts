@@ -162,7 +162,7 @@ const itemSchema = z.object({
   createdAt: iso,
   enclosures: z.array(z.object({ url: text(4000), type: text(200).nullable().default(null), length: z.number().nullable().default(null) })).max(10).default([]),
   /** The categories the feed gave the item, as it wrote them. */
-  categories: z.array(text(100)).max(30).default([]),
+  categories: z.array(text(200)).max(100).default([]),
   currentVersionId: id.nullable().default(null),
   versions: z.array(versionSchema).max(50).default([]),
   captures: z.array(captureSchema).max(50).default([]),

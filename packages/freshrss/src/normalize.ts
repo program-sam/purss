@@ -82,7 +82,7 @@ function unescapeHtml(v: string): string {
   return v.replace(/&(?:amp|quot|#0?39|lt|gt);/g, (m) => ESCAPED[m] ?? m);
 }
 
-const CATEGORIES_MAX = 30;
+const CATEGORIES_MAX = 100;
 /** The end of a character reference (`&#039;`) whose start the engine took for another category: it splits an entry's categories at "#". */
 const SPLIT_REFERENCE = /^(?:\d{1,6}|x[0-9a-f]{1,6});/i;
 
@@ -95,7 +95,8 @@ function categoriesOf(raw: readonly unknown[] | undefined): string[] {
     if (before !== undefined && /&(?:amp;)?$/.test(before) && SPLIT_REFERENCE.test(c)) given[given.length - 1] = `${before.replace(/&(?:amp;)?$/, "&")}#${c}`;
     else given.push(c);
   }
-  const names = given.map((c) => clamp(unescapeHtml(restoreEscapedText(c)).replace(/\s+/g, " ").trim(), 100)).filter(Boolean);
+  // It splits at commas too, and "storms, & floods" leaves "& floods".
+  const names = given.map((c) => clamp(unescapeHtml(restoreEscapedText(c)).replace(/\s+/g, " ").trim().replace(/^& /, ""), 200)).filter(Boolean);
   return [...new Set(names)].slice(0, CATEGORIES_MAX);
 }
 

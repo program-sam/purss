@@ -99,7 +99,7 @@ export const syncEntrySchema = z.object({
   imageUrl: z.string().max(4000).nullable(),
   enclosures: z.array(z.object({ url: z.string().max(4000), type: z.string().max(200).nullable(), length: z.number().nullable() })).max(10),
   /** The categories the feed gave the entry, as it wrote them; left out by a worker that doesn't send them. */
-  categories: z.array(z.string().max(100)).max(30).optional(),
+  categories: z.array(z.string().max(200)).max(100).optional(),
   /** The feed's full text was too large to send, so it was left out; the summary stands in for it. */
   contentOmitted: z.boolean().optional(),
 });

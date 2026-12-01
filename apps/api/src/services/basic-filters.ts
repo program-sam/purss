@@ -3,6 +3,7 @@ import type { AiFilterScope, BasicFilterCondition, BasicFilterDTO, BasicFilterPr
 import type { App, Principal } from "../app.ts";
 import { emit } from "../app.ts";
 import { badRequest } from "../http.ts";
+import { fullTextAvailable, queueAutoCapture } from "./captures.ts";
 import { NO_TITLE, authorNames, displayTitle, toText } from "./content.ts";
 import { applyFilters, filterBasics, filterRow, filteredItem, filtersBySource, latestPosts, queueJudging, recheckItems, recordVerdict, saveFilterRow, scopeSources } from "./filters.ts";
 import type { FilterRow, FilteredItem, Owner } from "./filters.ts";
@@ -77,24 +78,27 @@ function drops(rule: BasicFilterRule, post: Post): boolean {
   return rule.drop.some((c) => matches(post, c)) || (rule.keep.length > 0 && !rule.keep.some((c) => matches(post, c)));
 }
 
-/** Whether a Basic filter that applies to the post drops it, recording what each decides. Null when none applies. */
-function judge(app: App, owner: Owner, item: Pick<FilteredItem, "id" | "source_id">, filters: readonly FilterRow[]): boolean | null {
+type Judgement = { dropping: boolean; loosened: boolean };
+
+/** What these filters decide about a post, recorded: whether one drops it, and whether one that dropped it now keeps it. Null with no filters. */
+function judge(app: App, itemId: string, filters: readonly FilterRow[]): Judgement | null {
   if (!filters.length) return null;
-  const post = postOf(app, item.id);
-  let dropping = false;
+  const post = postOf(app, itemId);
+  const out: Judgement = { dropping: false, loosened: false };
   for (const f of filters) {
     const dropped = drops(ruleOf(f), post);
-    recordVerdict(app, f, item.id, dropped, null);
-    dropping ||= dropped;
+    const before = recordVerdict(app, f, itemId, dropped, null);
+    out.dropping ||= dropped;
+    out.loosened ||= before && !dropped;
   }
-  return dropping;
+  return out;
 }
 
 const filtersOf = (app: App, owner: Owner, sourceId: string | null) => (sourceId ? filtersBySource(app, owner.accountId, "basic", [sourceId]).get(sourceId) ?? [] : []);
 
-/** Whether a Basic filter drops the post, as the filters are now. */
-export function dropsByBasic(app: App, owner: Owner, item: FilteredItem): boolean {
-  return judge(app, owner, item, filtersOf(app, owner, item.source_id)) === true;
+/** What the Basic filters that apply to a post decide, as they are now. */
+export function judgeBasic(app: App, owner: Owner, item: Pick<FilteredItem, "id" | "source_id">): Judgement | null {
+  return judge(app, item.id, filtersOf(app, owner, item.source_id));
 }
 
 /**
@@ -106,8 +110,8 @@ export function arrivalFilter(app: App, owner: Owner): (itemId: string, sourceId
   return (itemId, sourceId) => {
     let filters = bySource.get(sourceId);
     if (!filters) bySource.set(sourceId, (filters = filtersOf(app, owner, sourceId)));
-    if (judge(app, owner, { id: itemId, source_id: sourceId }, filters) !== true) return false;
-    return applyFilters(app, owner, filteredItem(app, owner, itemId)!, true) === "ignored";
+    if (!judge(app, itemId, filters)?.dropping) return false;
+    return applyFilters(app, owner, filteredItem(app, owner, itemId)!, true, false) === "ignored";
   };
 }
 
@@ -120,13 +124,17 @@ export function settleBasic(app: App, owner: Owner, itemIds: readonly string[]):
   const unanswered: string[] = [];
   for (const itemId of itemIds) {
     const item = filteredItem(app, owner, itemId);
-    const dropping = item && judge(app, owner, item, filtersOf(app, owner, item.source_id));
-    if (!item || dropping === null || dropping === undefined) continue; // the filter was turned off or removed meanwhile
+    const basic = item && judgeBasic(app, owner, item);
+    if (!item || !basic) continue; // the filter was turned off or removed meanwhile
     const smart = item.source_id ? filtersBySource(app, owner.accountId, "smart", [item.source_id]).get(item.source_id) ?? [] : [];
     const answers = smart.map((f) => app.db.get<{ dropped: number }>("SELECT dropped FROM filter_verdicts WHERE filter_id = ? AND item_id = ? AND version = ?", f.id, itemId, f.version));
-    const to = applyFilters(app, owner, item, dropping || answers.some((a) => a?.dropped === 1));
+    const to = applyFilters(app, owner, item, basic.dropping || answers.some((a) => a?.dropped === 1), basic.loosened);
     if (to) changed = true;
-    if (to === "undecided" && answers.some((a) => !a)) unanswered.push(itemId);
+    if (to !== "undecided") continue;
+    if (answers.some((a) => !a)) unanswered.push(itemId);
+    // Dropped on arrival, it had no readable copy made by itself.
+    const source = app.db.get<{ url: string | null; full_text: number; kind: string; is_private: number }>("SELECT i.url, s.full_text, s.kind, s.is_private FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?", itemId);
+    if (source?.full_text && fullTextAvailable(source)) queueAutoCapture(app, { accountId: owner.accountId, itemId, url: source.url });
   }
   return { changed, unanswered };
 }

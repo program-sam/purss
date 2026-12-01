@@ -5,7 +5,7 @@ import type { App, Principal } from "../app.ts";
 import { emit } from "../app.ts";
 import { HttpError } from "../http.ts";
 import { aiSettings, keyFor, markKeyRejected, recordUsage, serverKeyReady } from "./ai-access.ts";
-import { dropsByBasic, settleBasic } from "./basic-filters.ts";
+import { judgeBasic, settleBasic } from "./basic-filters.ts";
 import { applyFilters, filterBasics, filterRow, filteredItem, filteredSources, filtersBySource, latestPosts, queueJudging, recheckItems, recordVerdict, saveFilterRow } from "./filters.ts";
 import type { FilterRow, LatestPost, Owner } from "./filters.ts";
 import { enqueue } from "./jobs.ts";
@@ -133,13 +133,16 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
   if (result.route) recordUsage(app, owner.accountId, result.verdicts.reduce((n, v) => n + v.inputTokens, 0), result.verdicts.length);
 
   const filters = new Map(app.db.all<FilterRow>("SELECT * FROM filters WHERE account_id = ? AND kind = 'smart'", owner.accountId).map((f) => [f.id, f]));
+  // Posts that a filter dropped until this answer, which keeps them.
+  const loosened = new Set<string>();
   for (const v of result.verdicts) {
-    if (!itemIds.includes(v.itemId)) continue;
+    if (!itemIds.includes(v.itemId) || !filteredItem(app, owner, v.itemId)) continue; // deleted while Jev was asked
     for (const [key, p] of Object.entries(v.answers)) {
       const k = parseJudgeQuestionKey(key);
       const f = k && filters.get(k.filterId);
       if (!f || f.version !== k.version || !f.enabled) continue;
-      recordVerdict(app, f, v.itemId, dropsPost(p, f.when_unsure), p);
+      const dropped = dropsPost(p, f.when_unsure);
+      if (recordVerdict(app, f, v.itemId, dropped, p) && !dropped) loosened.add(v.itemId);
     }
   }
 
@@ -157,6 +160,12 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
     if (unfinished.includes(itemId) && !result.keyRejected) continue;
     const item = filteredItem(app, owner, itemId);
     if (!item) continue;
+    // A Basic filter changed while the post waited for Jev drops it, whatever Jev says or doesn't.
+    const basic = judgeBasic(app, owner, item);
+    if (basic?.dropping) {
+      if (applyFilters(app, owner, item, true, false)) changed = true;
+      continue;
+    }
     const fresh = item.workflow === "undecided" && item.is_new === 1;
     if (unjudged) {
       if (fresh) keep(item.source_id, itemId);
@@ -172,8 +181,8 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
     }
     // Decided once every filter that applies has answered as it is now; a filter changed meanwhile has queued its own re-check.
     if (current.length < applying.length) continue;
-    const dropping = current.some((x) => x.dropped === 1) || dropsByBasic(app, owner, item);
-    if (applyFilters(app, owner, item, dropping)) changed = true;
+    const dropping = current.some((x) => x.dropped === 1);
+    if (applyFilters(app, owner, item, dropping, loosened.has(itemId) || basic?.loosened === true)) changed = true;
     else if (!dropping && fresh) keep(item.source_id, itemId);
   }
   // The preview title is one of the posts that stayed, never one a later job may still drop.

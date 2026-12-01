@@ -179,22 +179,29 @@ export function filteredItem(app: App, owner: Owner, itemId: string): FilteredIt
      FROM items i JOIN item_state st ON st.item_id = i.id WHERE i.id = ? AND i.account_id = ?`, itemId, owner.accountId);
 }
 
-/** Record what a filter decided about a post. */
-export function recordVerdict(app: App, f: FilterRow, itemId: string, dropped: boolean, keepProbability: number | null): void {
+/**
+ * Record what a filter decides about a post; returns whether it dropped the post until now. A filter's first verdict takes over the
+ * revision the other filters left, so the post stays untouched when one of them is removed.
+ */
+export function recordVerdict(app: App, f: FilterRow, itemId: string, dropped: boolean, keepProbability: number | null): boolean {
+  const before = app.db.get<{ dropped: number }>("SELECT dropped FROM filter_verdicts WHERE filter_id = ? AND item_id = ?", f.id, itemId);
   app.db.run(
-    `INSERT INTO filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, applied_revision, judged_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
+    `INSERT INTO filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, applied_revision, judged_at)
+     VALUES (?, ?, ?, ?, ?, ?, (SELECT MAX(applied_revision) FROM filter_verdicts WHERE item_id = ?), ?)
      ON CONFLICT(filter_id, item_id) DO UPDATE SET version = excluded.version, keep_probability = excluded.keep_probability, dropped = excluded.dropped, judged_at = excluded.judged_at`,
-    f.id, itemId, f.account_id, f.version, keepProbability, dropped ? 1 : 0, nowIso());
+    f.id, itemId, f.account_id, f.version, keepProbability, dropped ? 1 : 0, itemId, nowIso());
+  return before?.dropped === 1;
 }
 
 /**
  * Mark a post Ignored when a filter drops it and it is still Undecided, or give it back (Undecided) when none drops it and it is still
- * as a filter left it. The person's own change to a post is their last word on it, and opening or keeping one is their touch
+ * as a filter left it. Only a filter that dropped it and now keeps it gives it back (`loosened`): what a filter that has since been
+ * turned off dropped stays Ignored. The person's own change to a post is their last word on it, and opening or keeping one is their touch
  * all the same, though it doesn't move its revision: such a post stays as it is. Returns what it became, or null.
  */
-export function applyFilters(app: App, owner: Owner, item: FilteredItem, dropping: boolean): WorkflowState | null {
+export function applyFilters(app: App, owner: Owner, item: FilteredItem, dropping: boolean, loosened: boolean): WorkflowState | null {
   if (item.revision !== (item.applied_revision ?? 0) || item.opened_at || item.kept) return null;
-  const to = dropping && item.workflow === "undecided" ? "ignored" : !dropping && item.workflow === "ignored" && item.applied_revision !== null ? "undecided" : null;
+  const to = dropping && item.workflow === "undecided" ? "ignored" : !dropping && loosened && item.workflow === "ignored" && item.applied_revision !== null ? "undecided" : null;
   if (!to) return null;
   const revision = setWorkflowByFilter(app, owner, item.id, item.workflow, to);
   app.db.run("UPDATE filter_verdicts SET applied_revision = ? WHERE item_id = ?", revision, item.id);

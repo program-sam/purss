@@ -132,8 +132,8 @@ test("an entry's categories are the publisher's, without the engine's states and
   const categories = (given: string[]) => normalizeItem({ ...base, categories: given }).entry.categories;
   assert.deepEqual(categories(["user/-/state/com.google/reading-list", "user/-/label/My folder", "Climate", "Hazards &amp; Disasters", "  two   words ", "Climate", ""]), ["Climate", "Hazards & Disasters", "two words"]);
   assert.deepEqual(categories(["Geology", "Earth&amp;", "039;s mantle", "R＆D"]), ["Geology", "Earth's mantle", "R&D"], "an apostrophe the engine split at its number sign");
-  assert.deepEqual(categories(["Q&amp;", "Answers"]), ["Q&", "Answers"]);
-  assert.equal(categories(Array.from({ length: 50 }, (_, i) => `c${i}`))!.length, 30);
+  assert.deepEqual(categories(["Q&amp;", "Answers", "&amp; floods"]), ["Q&", "Answers", "floods"]);
+  assert.equal(categories(Array.from({ length: 150 }, (_, i) => `c${i}`))!.length, 100);
   assert.deepEqual(normalizeItem(base).entry.categories, []);
   assert.notEqual(normalizeItem({ ...base, categories: ["a"] }).contentDigest, normalizeItem(base).contentDigest, "new categories are not taken for a batch already sent");
 });

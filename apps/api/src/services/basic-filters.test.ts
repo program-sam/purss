@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { server as copy } from "@purss/translations/server";
 import { basicFilterSaveSchema } from "@purss/domain";
 import type { AiFilterScope, AiJudgeResult } from "@purss/domain";
+import { Database, migrate } from "../db/database.ts";
 import type { App, Principal } from "../app.ts";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
 import { call, signIn, startTestServer } from "../features-testing.ts";
@@ -12,6 +15,7 @@ import { judgeInput, saveFilter } from "./ai-filters.ts";
 import { getBasicFilter, saveBasicFilter } from "./basic-filters.ts";
 import { createBasket, createCollection, deleteCollection, listCollections } from "./collections.ts";
 import { deleteFilter } from "./filters.ts";
+import { deleteItemNow } from "./item-store.ts";
 import { cancelJob, completeLeasedJob, leaseJobs } from "./jobs.ts";
 import { parseArchive } from "./archive-format.ts";
 import { applyImport, stageImport, streamExport } from "./portability.ts";
@@ -200,6 +204,58 @@ test("a post both kinds of filter cover comes back only when neither drops it, a
   assert.equal(states(app)["Late sponsored"], "ignored");
 });
 
+test("what a filter that is off or gone dropped stays Ignored, and a post dropped by both stays the other's when one goes", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Sponsored"));
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  const input = judgeInput(app, app.db.get<{ account_id: string; payload: string }>("SELECT account_id, payload FROM jobs WHERE id = ?", job.id)!);
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  runJudging(app);
+  assert.equal(states(app).Sponsored, "ignored");
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")], enabled: false });
+  completeLeasedJob(app, job.id, job.leaseId, { route: "server", model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: input.requests.map((r) => ({ itemId: r.itemId, inputTokens: 1, answers: Object.fromEntries(Object.keys(r.questions).map((k) => [k, 1])) })) });
+  assert.equal(states(app).Sponsored, "ignored", "a Smart answer to keep doesn't restore what a Basic filter, now off, dropped");
+
+  sync(app, p, fresh("feed/1", "Tabloid giveaway"));
+  runJudging(app, () => 0);
+  assert.equal(states(app)["Tabloid giveaway"], "ignored");
+  save(app, p, { sourceId: source }, { drop: [word("giveaway")], enabled: true });
+  saveFilter(app, p, { sourceId: source }, { keep: "other words", drop: null, whenUnsure: "keep", enabled: true });
+  runJudging(app, () => 1); // the Smart filter now keeps it, the Basic one drops it
+  assert.equal(states(app)["Tabloid giveaway"], "ignored");
+  deleteFilter(app, p, "smart", { sourceId: source });
+  assert.ok(getBasicFilter(app, p, { sourceId: source })!.droppedCount >= 1, "still a filter's doing");
+  save(app, p, { sourceId: source }, { drop: [word("nothing like it")] });
+  runJudging(app);
+  assert.equal(states(app)["Tabloid giveaway"], "undecided", "and given back by the filter that holds it");
+});
+
+test("a post a changed Basic filter drops while Jev can't be asked is not announced, and one deleted meanwhile holds nothing up", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  app.db.run("UPDATE sources SET notify = 'on', full_text = 1 WHERE id = ?", source);
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Sponsored"), fresh("feed/1", "Deleted"), fresh("feed/1", "Tabloid"));
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  const input = judgeInput(app, app.db.get<{ account_id: string; payload: string }>("SELECT account_id, payload FROM jobs WHERE id = ?", job.id)!);
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  app.db.tx(() => deleteItemNow(app, p, post(app, "Deleted").id));
+  completeLeasedJob(app, job.id, job.leaseId, { route: "server", model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: input.requests.map((r) => ({ itemId: r.itemId, inputTokens: 1, answers: Object.fromEntries(Object.keys(r.questions).map((k) => [k, 0])) })) });
+  assert.deepEqual(states(app), { Sponsored: "ignored", Tabloid: "ignored" });
+  assert.equal(app.db.get("SELECT 1 FROM notifications WHERE kind = 'arrivals'"), undefined);
+
+  // Dropped on arrival, given back: it gets the readable copy it would have had.
+  sync(app, p, fresh("feed/1", "Sponsored again"));
+  const id = post(app, "Sponsored again").id;
+  assert.equal(app.db.get("SELECT 1 FROM captures WHERE item_id = ?", id), undefined);
+  deleteFilter(app, p, "smart", { sourceId: source });
+  save(app, p, { sourceId: source }, { drop: [word("nothing like it")] });
+  runJudging(app);
+  assert.ok(app.db.get("SELECT 1 FROM captures WHERE item_id = ?", id));
+});
+
 test("a re-check an administrator cancels leaves posts as they are and announces nothing", (t) => {
   const { app, p, source } = setup(t);
   app.db.run("UPDATE sources SET notify = 'on' WHERE id = ?", source);
@@ -299,4 +355,27 @@ test("filters travel in an export: Basic as they were, Smart turned off, and one
   save(b.app, pb, { sourceId: mine }, { drop: [word("mine")] });
   assert.equal(importAll().created.filters, 0);
   assert.equal(getBasicFilter(b.app, pb, { sourceId: mine })!.drop[0]!.value, "mine", "a filter already there is kept");
+});
+
+test("Smart filters and what they decided come through the migration, and a stored preference that is gone is taken out", (t) => {
+  const dir = path.join(import.meta.dirname, "../db/migrations");
+  const db = new Database(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT");
+  for (const file of ["001_schema.sql", "002_episode_covers.sql"]) {
+    db.exec(readFileSync(path.join(dir, file), "utf8"));
+    db.run("INSERT INTO schema_migrations VALUES (?, '')", file);
+  }
+  // What the rows belong to.
+  db.run("INSERT INTO accounts (id, created_at) VALUES ('a', '')");
+  db.run("INSERT INTO sources (id, account_id, kind, title, origin, health, created_at) VALUES ('s', 'a', 'feed', 's', '', 'ok', '')");
+  db.run("INSERT INTO items (id, number, account_id, source_id, kind, title, discovered_at, listed_at, created_at, updated_at) VALUES ('i', 1, 'a', 's', 'article', 't', '', '', '', '')");
+  db.run("INSERT INTO ai_filters (id, account_id, source_id, keep_text, drop_text, when_unsure, enabled, version, created_at, updated_at) VALUES ('f', 'a', 's', 'keep', 'drop', 'drop', 0, 3, 'c', 'u')");
+  db.run("INSERT INTO ai_filter_verdicts VALUES ('f', 'i', 'a', 3, 0.2, 1, 5, 'j')");
+  db.run("INSERT INTO preferences (account_id, value, updated_at) VALUES ('a', ?, '')", JSON.stringify({ density: "compact", mutedWords: [] }));
+  migrate(db);
+  assert.deepEqual({ ...db.get<object>("SELECT * FROM filters") }, { id: "f", account_id: "a", kind: "smart", source_id: "s", collection_id: null, keep_text: "keep", drop_text: "drop", when_unsure: "drop", conditions: null, enabled: 0, version: 3, created_at: "c", updated_at: "u" });
+  assert.deepEqual({ ...db.get<object>("SELECT * FROM filter_verdicts") }, { filter_id: "f", item_id: "i", account_id: "a", version: 3, keep_probability: 0.2, dropped: 1, applied_revision: 5, judged_at: "j" });
+  assert.equal(db.get<{ value: string }>("SELECT value FROM preferences")!.value, '{"density":"compact"}');
+  assert.equal(db.get("SELECT 1 FROM sqlite_master WHERE name LIKE 'ai_filter%'"), undefined);
 });
