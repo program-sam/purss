@@ -27,11 +27,12 @@ export const MAX_COPIES = 600;
 /** Most saved pictures per account, a backstop to the offline pack's own tidying; the oldest go first. */
 export const MAX_PICTURES = 4000;
 
-export type ServiceWorkerState = { accountId: string | null; enabled: boolean };
-export const EMPTY_STATE: ServiceWorkerState = { accountId: null, enabled: false };
+/** `shared`: this browser signed in as a shared computer, where the bell is never kept (it can hold what someone sent to the person). */
+export type ServiceWorkerState = { accountId: string | null; enabled: boolean; shared: boolean };
+export const EMPTY_STATE: ServiceWorkerState = { accountId: null, enabled: false, shared: false };
 
 export type PageMessage =
-  | { type: "state"; accountId: string | null; enabled: boolean }
+  | { type: "state"; accountId: string | null; enabled: boolean; shared?: boolean }
   | { type: "wipe" }
   | { type: "skip-waiting" };
 
@@ -39,7 +40,7 @@ export function isPageMessage(v: unknown): v is PageMessage {
   if (!v || typeof v !== "object") return false;
   const m = v as Record<string, unknown>;
   if (m.type === "wipe" || m.type === "skip-waiting") return true;
-  return m.type === "state" && (m.accountId === null || typeof m.accountId === "string") && typeof m.enabled === "boolean";
+  return m.type === "state" && (m.accountId === null || typeof m.accountId === "string") && typeof m.enabled === "boolean" && (m.shared === undefined || typeof m.shared === "boolean");
 }
 
 export function parseServiceWorkerState(raw: unknown): ServiceWorkerState {
@@ -48,6 +49,7 @@ export function parseServiceWorkerState(raw: unknown): ServiceWorkerState {
   return {
     accountId: typeof v.accountId === "string" && v.accountId ? v.accountId : null,
     enabled: v.enabled === true,
+    shared: v.shared === true,
   };
 }
 
@@ -57,6 +59,9 @@ export const isShellCache = (name: string): boolean => name.startsWith(SHELL_CAC
 export const pictureCacheName = (accountId: string): string => `${PICTURE_CACHE_PREFIX}${accountId}`;
 /** A cache holding an account's own data: its reading copies or its pictures. */
 export const isDataCache = (name: string): boolean => name.startsWith(DATA_CACHE_PREFIX) || name.startsWith(PICTURE_CACHE_PREFIX);
+
+/** The bell's answer: it can hold a notification that someone sent the person something, so a copy is never kept in it whole (or at all, on a shared computer). */
+export const BELL_PATH = "/api/notifications";
 
 /** The data caches that do not belong to this account (all of them when there is none). */
 export function foreignDataCaches(names: readonly string[], accountId: string | null): string[] {

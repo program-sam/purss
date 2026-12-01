@@ -320,3 +320,61 @@ test("pictures: the saved one first, kept only as a picture, only while offline 
   assert.equal(t.caches.stores.get("purss-pictures:acc_1"), undefined, "another account never sees them");
   await assert.rejects(t.get("/api/items/itm_1/images/img_1", "picture"));
 });
+
+// ---------- what was sent to a person is never kept on the device
+
+const notes = [
+  { id: "ntf_1", kind: "arrivals", title: "New in Reading", body: null, itemId: null, sourceId: null, createdAt: "2026-11-04T10:00:00.000Z", read: false },
+  { id: "ntf_2", kind: "sent", title: "Someone sent you something", body: "Ann sent you “Tidal flats”", itemId: null, sourceId: null, createdAt: "2026-11-04T10:01:00.000Z", read: false, cardId: "crd_1", pinned: true },
+];
+
+test("the saved bell holds no notification that something was sent, though the live answer does", async () => {
+  const t = setup();
+  await t.worker.message(on());
+  t.network.routes.set("/api/notifications", () => json(notes));
+  const live = await (await t.get("/api/notifications")).json() as typeof notes;
+  assert.deepEqual(live.map((n) => n.id), ["ntf_1", "ntf_2"], "the page is given everything");
+  const saved = await (await dataCache(t)!.match(`${ORIGIN}/api/notifications`))!.json() as typeof notes;
+  assert.deepEqual(saved.map((n) => n.id), ["ntf_1"], "the copy has no card's notification");
+  assert.equal(JSON.stringify(saved).includes("Someone sent"), false);
+  t.network.offline = true;
+  const offline = await (await t.get("/api/notifications")).json() as typeof notes;
+  assert.deepEqual(offline.map((n) => n.id), ["ntf_1"], "offline, the bell shows what was kept and no card");
+  t.network.offline = false;
+  t.network.routes.set("/api/notifications", () => new Response("not a list", { headers: { "content-type": "application/json" } }));
+  await t.get("/api/notifications");
+  assert.equal(JSON.stringify(await (await dataCache(t)!.match(`${ORIGIN}/api/notifications`))!.json()).includes("sent"), false, "an answer that can't be read is not kept as it came");
+});
+
+test("on a shared computer the bell is network-only: nothing of it is kept or served from a copy", async () => {
+  const t = setup();
+  await t.worker.message({ ...on(), shared: true });
+  t.network.routes.set("/api/notifications", () => json(notes));
+  t.network.routes.set("/api/bootstrap", () => json({ ok: 1 }));
+  await t.get("/api/notifications");
+  await t.get("/api/bootstrap");
+  assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined, "no copy of the bell");
+  assert.ok(await dataCache(t)!.match(`${ORIGIN}/api/bootstrap`), "the rest is kept as before");
+  await (await t.caches.open("purss-api:acc_1")).put(`${ORIGIN}/api/notifications`, json(notes));
+  t.network.offline = true;
+  await assert.rejects(t.get("/api/notifications"), /Failed to fetch/, "even a copy that is there is not served");
+  t.network.offline = false;
+  // Becoming a shared computer's session drops a copy kept before.
+  const other = setup();
+  await other.worker.message(on());
+  await (await other.caches.open("purss-api:acc_1")).put(`${ORIGIN}/api/notifications`, json(notes));
+  await other.worker.message({ ...on(), shared: true });
+  assert.equal(await dataCache(other)!.match(`${ORIGIN}/api/notifications`), undefined, "the copy kept before is dropped");
+});
+
+test("a new build clears the bell copies already on the device, in every account's cache, and keeps the rest", async () => {
+  const t = setup();
+  await t.worker.message(on());
+  const cache = await t.caches.open("purss-api:acc_1");
+  await cache.put(`${ORIGIN}/api/notifications`, json(notes));
+  await cache.put(`${ORIGIN}/api/bootstrap`, json({ ok: 1 }));
+  const restarted = new OfflineServiceWorker(t.env);
+  await restarted.activate();
+  assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined, "the old copy, which may hold a card, is gone");
+  assert.ok(await dataCache(t)!.match(`${ORIGIN}/api/bootstrap`), "everything else stays");
+});

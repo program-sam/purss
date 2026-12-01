@@ -31,11 +31,18 @@ test("page messages are checked before the worker acts on them", () => {
   assert.equal(isPageMessage("wipe"), false);
 });
 
+test("a page's state message may say the session is a shared computer's, and nothing else about it is accepted", () => {
+  assert.equal(isPageMessage({ type: "state", accountId: "a", enabled: true, shared: true }), true);
+  assert.equal(isPageMessage({ type: "state", accountId: "a", enabled: true }), true, "a page from before has no such field");
+  assert.equal(isPageMessage({ type: "state", accountId: "a", enabled: true, shared: "yes" }), false);
+});
+
 test("a damaged remembered state means nothing is kept", () => {
-  assert.deepEqual(parseServiceWorkerState(null), { accountId: null, enabled: false });
-  assert.deepEqual(parseServiceWorkerState({ accountId: 7, enabled: "yes" }), { accountId: null, enabled: false });
-  assert.deepEqual(parseServiceWorkerState({ accountId: "a", enabled: true }), { accountId: "a", enabled: true });
-  assert.deepEqual(parseServiceWorkerState({ accountId: "", enabled: true }), { accountId: null, enabled: true });
+  assert.deepEqual(parseServiceWorkerState(null), { accountId: null, enabled: false, shared: false });
+  assert.deepEqual(parseServiceWorkerState({ accountId: 7, enabled: "yes", shared: "yes" }), { accountId: null, enabled: false, shared: false });
+  assert.deepEqual(parseServiceWorkerState({ accountId: "a", enabled: true }), { accountId: "a", enabled: true, shared: false });
+  assert.deepEqual(parseServiceWorkerState({ accountId: "a", enabled: true, shared: true }), { accountId: "a", enabled: true, shared: true }, "a shared computer is remembered");
+  assert.deepEqual(parseServiceWorkerState({ accountId: "", enabled: true }), { accountId: null, enabled: true, shared: false });
 });
 
 test("an account's pictures are its own data: they stay with it and go with it", () => {
