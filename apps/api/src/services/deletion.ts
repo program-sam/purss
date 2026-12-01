@@ -225,8 +225,8 @@ function deleteAccountRows(app: App, accountId: string): void {
   const byAccount = (table: string) => app.db.run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
   app.db.run("DELETE FROM items_fts WHERE rowid IN (SELECT seq FROM items WHERE account_id = ?)", accountId);
   app.db.run("DELETE FROM annotations_fts WHERE rowid IN (SELECT seq FROM annotations WHERE account_id = ?)", accountId);
-  byAccount("ai_filter_verdicts");
-  byAccount("ai_filters");
+  byAccount("filter_verdicts");
+  byAccount("filters");
   byAccount("ai_usage");
   byAccount("annotations");
   byAccount("playback_positions");

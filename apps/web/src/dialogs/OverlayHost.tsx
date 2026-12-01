@@ -34,6 +34,7 @@ const ShortcutsDialog = popup(() => import("./Shortcuts.tsx"), (m) => m.Shortcut
 const MoveSourceDialog = popup(() => import("./Sources.tsx"), (m) => m.MoveSourceDialog);
 const RenameSourceDialog = popup(() => import("./Sources.tsx"), (m) => m.RenameSourceDialog);
 const UnfollowDialog = popup(() => import("./Sources.tsx"), (m) => m.UnfollowDialog);
+const BasicFilterDialog = popup(() => import("./BasicFilter.tsx"), (m) => m.BasicFilterDialog);
 const AiFilterDialog = popup(() => import("./AiFilter.tsx"), (m) => m.AiFilterDialog);
 
 /** Fetch every popup's code when the browser is idle after start-up. */
@@ -71,6 +72,7 @@ function Overlay({ o }: { o: NonNullable<ReturnType<typeof useOverlays>["overlay
     case "move-source": return <MoveSourceDialog key={`mv-${o.id}`} id={o.id} />;
     case "rename-source": return <RenameSourceDialog key={`rn-${o.id}`} id={o.id} />;
     case "unfollow": return <UnfollowDialog key={`uf-${o.id}`} id={o.id} />;
+    case "basic-filter": return <BasicFilterDialog key={`bf-${o.sourceId ?? o.collectionId}`} scope={o.sourceId ? { sourceId: o.sourceId } : { collectionId: o.collectionId! }} />;
     case "ai-filter": return <AiFilterDialog key={`aif-${o.sourceId ?? o.collectionId}`} scope={o.sourceId ? { sourceId: o.sourceId } : { collectionId: o.collectionId! }} />;
     case "keep-in": return <KeepInDialog key="keep" itemIds={o.itemIds} />;
     case "delete-items": return <DeleteItemsDialog key="del" itemIds={o.itemIds} />;

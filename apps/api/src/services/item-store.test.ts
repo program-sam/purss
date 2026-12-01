@@ -213,8 +213,8 @@ test("deleting an item takes everything that belongs to it: pins, notes, playbac
   setItemReminder(app, p, id, { remindOn: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), note: "Look again" });
   setShareNote(app, p, shareRow(app, p, "basket", basket), id, "Worth it.");
   const filter = newId("flt");
-  app.db.run("INSERT INTO ai_filters (id, account_id, source_id, keep_text, created_at, updated_at) VALUES (?, ?, ?, 'maps', ?, ?)", filter, p.accountId, source, nowIso(), nowIso());
-  app.db.run("INSERT INTO ai_filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, judged_at) VALUES (?, ?, ?, 1, 0.9, 0, ?)", filter, id, p.accountId, nowIso());
+  app.db.run("INSERT INTO filters (id, kind, account_id, source_id, keep_text, created_at, updated_at) VALUES (?, 'smart', ?, ?, 'maps', ?, ?)", filter, p.accountId, source, nowIso(), nowIso());
+  app.db.run("INSERT INTO filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, judged_at) VALUES (?, ?, ?, 1, 0.9, 0, ?)", filter, id, p.accountId, nowIso());
   assert.ok(rowsAbout(app, id).length >= 8, "the item has rows in many tables to begin with");
 
   app.db.tx(() => deleteItemNow(app, p, id));

@@ -52,8 +52,6 @@ export type ListParams = {
   /** Item types, comma separated: articles, videos, podcasts. */
   type?: string;
   length?: "short" | "long";
-  /** Show the items that muted words leave out. */
-  muted?: "show";
   /** Only items whose text could not be saved. */
   capture?: "failed";
 };

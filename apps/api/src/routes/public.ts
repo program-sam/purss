@@ -6,7 +6,7 @@ import {
   browserCaptureSchema, collectionPatchSchema, linkLookupSchema, followSchema, itemIdsQuerySchema, itemListQuerySchema, manualKeepSchema, MAX_BULK_ITEMS, nameSearchSchema, sourcePatchSchema, sourcePrivacySchema,
   stateChangeSchema, undoSchema,
 } from "@purss/domain";
-import type { Bootstrap, SearchResult } from "@purss/domain";
+import type { Bootstrap, Preferences, SearchResult } from "@purss/domain";
 import { appUrl } from "@purss/domain";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@simplewebauthn/server";
 import type { App, Ctx, Principal } from "../app.ts";
@@ -137,6 +137,9 @@ export function sendIcon(raw: IncomingMessage, res: ServerResponse, icon: { byte
   res.end(icon.bytes);
   return undefined;
 }
+
+/** An installed app whose interface can't be replaced opens its Settings with this list, so it is always there, and empty. */
+const preferencesForApps = (p: Preferences) => ({ ...p, mutedWords: [] });
 
 export function publicRouter(): Router<Ctx> {
   const r = new Router<Ctx>();
@@ -440,7 +443,7 @@ export function publicRouter(): Router<Ctx> {
       collections: listCollections(ctx.app, p),
       sources: listSources(ctx.app, p),
       baskets: listBaskets(ctx.app, p),
-      preferences: getPreferences(ctx.app, p.accountId),
+      preferences: preferencesForApps(getPreferences(ctx.app, p.accountId)),
       planUsage: planUsage(ctx.app, p.accountId),
       paused: pausedReason(ctx.app, p.accountId),
       unseenNotifications: unseenCount(ctx.app, p.accountId),
@@ -459,8 +462,8 @@ export function publicRouter(): Router<Ctx> {
     };
   });
 
-  r.get("/api/preferences", (_req, ctx) => getPreferences(ctx.app, requirePrincipal(ctx).accountId));
-  r.patch("/api/preferences", (req, ctx) => setPreferences(ctx.app, requirePrincipal(ctx).accountId, parse(preferencesPatchSchema, req.body)));
+  r.get("/api/preferences", (_req, ctx) => preferencesForApps(getPreferences(ctx.app, requirePrincipal(ctx).accountId)));
+  r.patch("/api/preferences", (req, ctx) => preferencesForApps(setPreferences(ctx.app, requirePrincipal(ctx).accountId, parse(preferencesPatchSchema, req.body))));
 
   // ---------- items ----------
   r.get("/api/items", (req, ctx) => {

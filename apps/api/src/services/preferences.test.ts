@@ -19,3 +19,15 @@ test("time zone: an exported unset zone imports cleanly; unknown zones are refus
   assert.equal(preferencesPatchSchema.safeParse({ timezone: null, density: "compact" }).success, true);
   assert.equal(preferencesPatchSchema.safeParse({ timezone: "Mars/Olympus" }).success, false);
 });
+
+test("a preference this version does not have is left out of what is saved, not refused", (t) => {
+  const { app, cleanup } = makeTestApp();
+  t.after(cleanup);
+  const p = makeOwner(app);
+  const parsed = preferencesPatchSchema.safeParse({ density: "compact", retiredSetting: [{ text: "one", until: null }] });
+  assert.ok(parsed.success);
+  assert.deepEqual(parsed.data, { density: "compact" });
+  setPreferences(app, p.accountId, parsed.data);
+  assert.equal(getPreferences(app, p.accountId).density, "compact");
+  assert.ok(!("retiredSetting" in getPreferences(app, p.accountId)));
+});

@@ -3,7 +3,6 @@ import type { Preferences } from "@purss/domain";
 import { z } from "zod";
 import type { App } from "../app.ts";
 import { nowIso } from "../http.ts";
-import { server } from "@purss/translations/server";
 
 const time = z.string().regex(/^\d{2}:\d{2}$/).nullable();
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -39,8 +38,6 @@ export const preferencesPatchSchema = z.object({
   newDays: z.number().int().min(0).max(365),
   welcomeAsked: z.boolean(),
   notifications: notificationsPatch,
-  mutedWords: z.array(z.object({ text: z.string().trim().min(1).max(80), until: z.iso.datetime().nullable() })).max(100).refine(
-    (words) => new Set(words.map((w) => w.text.toLowerCase())).size === words.length, server.api.preferences.mutedOnce),
   timezone: z.string().min(1).max(64).refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } }).nullable(),
   discoveryShare: z.boolean(),
 }).partial();
@@ -70,8 +67,6 @@ function merge(base: Preferences, patch: Partial<Preferences> | PreferencesPatch
 export function setPreferences(app: App, accountId: string, patch: PreferencesPatch): Preferences {
   const before = getPreferences(app, accountId);
   const next = merge(before, patch);
-  // Muted words that have ended are dropped when the list is next saved.
-  next.mutedWords = next.mutedWords.filter((w) => w.until === null || Date.parse(w.until) > Date.now());
   app.db.tx(() => {
     app.db.run("INSERT INTO preferences (account_id, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
       accountId, JSON.stringify(next), nowIso());

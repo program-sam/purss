@@ -69,15 +69,15 @@ function addItem(b: Awaited<ReturnType<typeof boot>>, sourceId: string, title: s
   })).id;
 }
 
-test("lists take the type, length and source filters and Home's order; muted words are a preference that lists and Home honour", async (t) => {
+test("lists take the type, length and source filters and Home's order", async (t) => {
   const b = await boot();
   t.after(b.close);
   const s = signIn(b.app, b.owner.accountId);
   const a = makeSource(b.app, b.owner, "A", "feed/1");
   const other = makeSource(b.app, b.owner, "B", "feed/2");
-  const kept = addItem(b, a, "Football roundup");
+  addItem(b, a, "Cooking roundup");
   const plain = addItem(b, other, "Garden notes");
-  const list = async (query: string) => (await call(b.app, b.server.base, "GET", `/api/items?${query}`, s)).json as { items: { id: string }[]; mutedHidden?: number };
+  const list = async (query: string) => (await call(b.app, b.server.base, "GET", `/api/items?${query}`, s)).json as { items: { id: string }[] };
   assert.equal((await list("scope=all&limit=10&type=articles")).items.length, 2);
   assert.equal((await list("scope=all&limit=10&type=videos")).items.length, 0);
   assert.equal((await list("scope=all&limit=10&length=short")).items.length, 2, "an article with no text to read is as short as can be");
@@ -85,17 +85,6 @@ test("lists take the type, length and source filters and Home's order; muted wor
   assert.deepEqual((await list(`scope=all&limit=10&without=${a}`)).items.map((i) => i.id), [plain]);
   assert.equal((await call(b.app, b.server.base, "GET", "/api/items?scope=all&type=books", s)).status, 400);
   assert.equal((await list("scope=home&limit=10&mix=home&filter=undecided")).items.length, 2);
-
-  const saved = await call(b.app, b.server.base, "PATCH", "/api/preferences", s, { mutedWords: [{ text: "football", until: null }] });
-  assert.equal(saved.status, 200);
-  assert.deepEqual(saved.json.mutedWords, [{ text: "football", until: null }]);
-  const muted = await list("scope=all&limit=10");
-  assert.deepEqual(muted.items.map((i) => i.id), [plain]);
-  assert.equal(muted.mutedHidden, 1);
-  assert.deepEqual((await list("scope=all&limit=10&muted=show")).items.map((i) => i.id).sort(), [kept, plain].sort());
-  assert.equal(((await call(b.app, b.server.base, "GET", "/api/home", s)).json as { mutedHidden: number }).mutedHidden, 1);
-  assert.equal((await call(b.app, b.server.base, "PATCH", "/api/preferences", s, { mutedWords: [{ text: "x", until: "next week" }] })).status, 400);
-  assert.deepEqual(((await call(b.app, b.server.base, "GET", "/api/bootstrap", s)).json as { preferences: { mutedWords: unknown[] } }).preferences.mutedWords, [{ text: "football", until: null }]);
 });
 
 test("a Home list narrowed by type, length, source or a failed copy still shows only what Home shows", async (t) => {

@@ -14,10 +14,8 @@ import { listItems } from "./items.ts";
 import { viewTuning } from "./item-view.ts";
 import { insertItem } from "./item-store.ts";
 import { keepItem } from "./state.ts";
-import { getPreferences, setPreferences } from "./preferences.ts";
+import { getPreferences } from "./preferences.ts";
 import { homeOverview } from "./home.ts";
-import { mutedScan } from "./muted.ts";
-import { matchesMuted, mutedPatterns } from "./muted-match.ts";
 import { unseenCount } from "./notifications.ts";
 
 /*
@@ -275,7 +273,7 @@ test("the queue page and Home's To read rows find what was put aside or started 
   }
 });
 
-test("Home reads New items, the newest open items and its rows by id, and the kept and source orders read their indexes in order", (t) => {
+test("Home reads New items and its rows by id, and the kept and source orders read their indexes in order", (t) => {
   const { app, p, cleanup } = populated();
   t.after(cleanup);
   const planOf = (q: Seen) => app.db.raw.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.params as never[])).map((r) => String(r.detail));
@@ -287,40 +285,23 @@ test("Home reads New items, the newest open items and its rows by id, and the ke
       assert.ok(lines.some((l) => expected.test(l)) && !lines.some((l) => /TEMP B-TREE FOR ORDER BY/.test(l)), `${what} should plan as ${expected}, unsorted:\n${lines.join("\n")}`);
     }
   };
-  // Back from a long absence, with a muted word: "since the last visit" is read from the New items, not from everything that
-  // arrived since; what the muted words hid is counted among the newest open items, read newest first; the rows' items by id.
+  // Back from a long absence: "since the last visit" is read from the New items, not from everything that arrived since; the rows'
+  // items by id.
   app.db.run("UPDATE accounts SET last_visit_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", p.accountId);
   app.db.run("UPDATE item_state SET workflow = 'toread' WHERE item_id IN (SELECT id FROM items ORDER BY seq LIMIT 3)");
-  app.db.run("UPDATE items SET title = 'Garden notes' WHERE id IN (SELECT id FROM items ORDER BY seq DESC LIMIT 4)");
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "garden", until: null }] });
   const { result, seen } = recordQueries(app, () => homeOverview(app, p));
-  assert.ok(result.since && result.toRead.items.length > 0 && result.mutedHidden > 0, "every part of Home is in play");
+  assert.ok(result.since && result.toRead.items.length > 0, "every part of Home is in play");
   planned(seen, /SELECT i\.source_id, COUNT\(\*\) AS n FROM item_state st/, /SEARCH st USING INDEX item_state_new/, "New since the last visit");
-  planned(seen, /SUM\(purss_muted/, /SEARCH i USING INDEX items_account_sortkey/, "what the muted words hid");
   planned(seen, /AND \+i\.account_id = \?/, /USING INDEX sqlite_autoindex_(items|item_state)_1 \((id|item_id)=\?\)/, "the rows' items");
-
-  // Counted among the first candidates only, newest first and by id within the same date: the muted items straddle the cut.
-  app.db.run("UPDATE items SET listed_at = '2027-01-01T00:00:00.000Z' WHERE id IN (SELECT id FROM items ORDER BY seq DESC LIMIT 8)");
-  const was = mutedScan.rows;
-  mutedScan.rows = 5;
-  try {
-    const candidates = app.db.all<{ id: string; title: string; excerpt: string | null; key: string }>(
-      `SELECT i.id, i.title, i.excerpt, i.listed_at AS key FROM items i JOIN item_state st ON st.item_id = i.id
-       WHERE i.account_id = ? AND st.workflow IN ('undecided', 'toread')`, p.accountId)
-      .sort((a, b) => (a.key === b.key ? (a.id < b.id ? 1 : -1) : a.key < b.key ? 1 : -1)).slice(0, mutedScan.rows + 1);
-    const patterns = mutedPatterns(["garden"])!;
-    const home = homeOverview(app, p);
-    assert.deepEqual([home.mutedHidden, home.mutedHiddenAtLeast], [candidates.filter((c) => matchesMuted(patterns, c.title, c.excerpt)).length, true]);
-  } finally { mutedScan.rows = was; }
 
   // A page sorted by kept time or by source is read from its index in order, like the date orders; a source with few items is
   // sorted from its own rows instead of looked for along the whole PURSS's index.
   const source = app.db.get<{ id: string }>("SELECT id FROM sources WHERE account_id = ? ORDER BY title LIMIT 1", p.accountId)!.id;
   for (const [sort, index] of [["kept", "items_account_kept"], ["source", "items_account_source_title"]] as const) {
-    const { seen: pageQueries } = recordQueries(app, () => listItems(app, p, { scope: "all", sort, limit: 5, muted: "show" }));
+    const { seen: pageQueries } = recordQueries(app, () => listItems(app, p, { scope: "all", sort, limit: 5 }));
     planned(pageQueries, /ORDER BY sort_key/, new RegExp(`SEARCH i USING (COVERING )?INDEX ${index}`), `the ${sort} order`);
     for (const query of [{ scope: `source:${source}` }, { scope: "all", source }]) {
-      const { seen: fewQueries } = recordQueries(app, () => listItems(app, p, { ...query, sort, limit: 5, muted: "show" }));
+      const { seen: fewQueries } = recordQueries(app, () => listItems(app, p, { ...query, sort, limit: 5 }));
       const page = fewQueries.find((q) => /ORDER BY \+\(sort_key\)/.test(q.sql));
       assert.ok(page, `a source's few items, sort ${sort}: sorted, not read in index order`);
       const lines = planOf(page);

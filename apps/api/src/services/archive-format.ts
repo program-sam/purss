@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { ANNOTATION_BODY_MAX, ANNOTATION_CONTEXT_MAX, ANNOTATION_QUOTE_MAX, ITEM_KINDS, WORKFLOW_STATES } from "@purss/domain";
+import { ANNOTATION_BODY_MAX, ANNOTATION_CONTEXT_MAX, ANNOTATION_QUOTE_MAX, ITEM_KINDS, WORKFLOW_STATES, aiFilterRuleSchema, basicFilterRuleSchema } from "@purss/domain";
 import { server } from "@purss/translations/server";
 
 /*
@@ -33,6 +33,8 @@ import { server } from "@purss/translations/server";
  *   shares           sharing settings of baskets and collections (target, name shown, description,
  *                    search listing) with their public notes; written only when there are any; an
  *                    import never shares anything
+ *   filters          Smart and Basic filters (the source or collection, the rule, whether it is on); written
+ *                    only when there are any; an import turns Smart filters off
  *   manifest         { algorithm: "sha256", sections: { <name>: { count, sha256 } } }
  *
  * `manifest` comes last because the file is streamed; its hashes cover the exact JSON text
@@ -46,7 +48,7 @@ export const ARCHIVE_FORMAT = "purss-export";
 export const ARCHIVE_SCHEMA_VERSION = 1;
 export const SECTION_NAMES = ["sources", "collections", "baskets", "memberships", "items", "preferences"] as const;
 /** Sections a file may leave out; when present they are checked against the manifest like the others. */
-export const OPTIONAL_SECTION_NAMES = ["stateLog", "annotations", "images", "itemReminders", "shares"] as const;
+export const OPTIONAL_SECTION_NAMES = ["stateLog", "annotations", "images", "itemReminders", "shares", "filters"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number] | (typeof OPTIONAL_SECTION_NAMES)[number];
 
 export const ARCHIVE_OMITTED: readonly string[] = [
@@ -159,6 +161,8 @@ const itemSchema = z.object({
   listedAt: iso,
   createdAt: iso,
   enclosures: z.array(z.object({ url: text(4000), type: text(200).nullable().default(null), length: z.number().nullable().default(null) })).max(10).default([]),
+  /** The categories the feed gave the item, as it wrote them. */
+  categories: z.array(text(200)).max(100).default([]),
   currentVersionId: id.nullable().default(null),
   versions: z.array(versionSchema).max(50).default([]),
   captures: z.array(captureSchema).max(50).default([]),
@@ -179,6 +183,12 @@ const shareSchema = z.object({
   listed: z.boolean().default(false),
   notes: z.array(z.object({ itemId: id, note: text(600) })).max(100_000).default([]),
 });
+
+const filterScope = { sourceId: id.nullable().default(null), collectionId: id.nullable().default(null), enabled: z.boolean().default(false) };
+const filterSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("smart"), ...filterScope, rule: aiFilterRuleSchema }),
+  z.object({ kind: z.literal("basic"), ...filterScope, rule: basicFilterRuleSchema.refine((r) => r.keep.length + r.drop.length > 0) }),
+]).refine((f) => (f.sourceId === null) !== (f.collectionId === null));
 
 const stateLogSchema = z.object({ itemId: id, from: z.enum(WORKFLOW_STATES), to: z.enum(WORKFLOW_STATES), at: z.string().max(40) });
 
@@ -224,6 +234,7 @@ export const archiveSchema = z.object({
   images: z.array(imageSchema).max(1_000_000).default([]),
   itemReminders: z.array(itemReminderSchema).max(1_000_000).default([]),
   shares: z.array(shareSchema).max(10_000).default([]),
+  filters: z.array(filterSchema).max(50_000).default([]),
   manifest: z.object({
     algorithm: z.literal("sha256"),
     sections: z.object({
@@ -233,13 +244,14 @@ export const archiveSchema = z.object({
       images: sectionStats.optional(),
       itemReminders: sectionStats.optional(),
       shares: sectionStats.optional(),
+      filters: sectionStats.optional(),
     }),
   }),
 });
 
 const ENTRY_SCHEMAS: Record<string, z.ZodType> = {
   sources: sourceSchema, collections: collectionSchema, baskets: basketSchema, memberships: membershipSchema, items: itemSchema,
-  stateLog: stateLogSchema, annotations: annotationSchema, images: imageSchema, itemReminders: itemReminderSchema, shares: shareSchema,
+  stateLog: stateLogSchema, annotations: annotationSchema, images: imageSchema, itemReminders: itemReminderSchema, shares: shareSchema, filters: filterSchema,
 };
 
 /**

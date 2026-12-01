@@ -498,6 +498,24 @@ describe("entries: shape, paging, incremental sync", () => {
     assert.ok(second.entries >= 2, "the edited entry came back with the new one");
   });
 
+  test("an entry's categories arrive as the publisher wrote them, and follow an edit", async () => {
+    const u = await engine.newUser("categories");
+    const list: FeedItem[] = items(2, "ct").map((it, n) => (n ? it : { ...it, categories: ["Hazards & Disasters", "BOOK REVIEW", "Earth's mantle"] }));
+    const store = productStore();
+    const opts = { client: u.client, engineUserId: "eu_ct", engineIdentity: await engine.admin.engineIdentity(), submit: store.submit, overlapSeconds: 0 };
+    const of = (title: string) => [...store.byExternalId.values()].find((e) => e.title === title)!.categories;
+    const feed = newFeed("Categories", list);
+    const sid = await subscribeAndFetch(u, feed.url);
+    await runSync({ ...opts, checkpoint: null });
+    assert.deepEqual([...of("Title ct 0")!].sort(), ["BOOK REVIEW", "Earth's mantle", "Hazards & Disasters"]);
+    assert.deepEqual(of("Title ct 1"), []);
+    await sleep(1100);
+    engine.feeds.setFeed({ path: feed.path, title: "Categories", items: [{ ...list[0]!, categories: ["Geology"] }, list[1]!] });
+    await engine.refresh(u.username, sid);
+    await runSync({ ...opts, checkpoint: store.checkpoint });
+    assert.deepEqual(of("Title ct 0"), ["Geology"]);
+  });
+
   test("an episode's own cover arrives as its picture and never in its text, and reaches episodes the engine already had", async () => {
     const enable = (on: boolean) => engine.php('$p = "/var/www/FreshRSS/data/config.php"; $c = require $p; $c["extensions_enabled"][$argv[1]] = $argv[2] === "1"; file_put_contents($p, "<?php\n return " . var_export($c, true) . ";\n"); echo "ok";', ENGINE_EXTENSION, on ? "1" : "0");
     const u = await engine.newUser("cover");

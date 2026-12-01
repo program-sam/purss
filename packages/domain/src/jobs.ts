@@ -17,7 +17,7 @@ export const JOB_KINDS = [
   "source.icon", // find and normalize a source's icon
   "item.cover", // fetch an episode's own cover and make its small copies
   "engine.delete_user", // remove a deleted account's engine user, then finalize the deletion
-  "filter.judge", // ask Jev whether new posts pass the Smart filters that apply to them
+  "filter.judge", // ask Jev whether new posts pass the Smart filters that apply to them, or (`basic`) have the API judge posts by their Basic filters
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
@@ -42,7 +42,7 @@ export const jobPayloadSchemas = {
   "engine.delete_user": z.object({ engineUserId: z.string(), username: z.string() }),
   // The posts to judge; the API answers with what to ask about them when the job runs, so a filter edited meanwhile is asked as it is now.
   // announce: the posts arrived just now, and the ones that stay are announced as new (a re-check announces nothing).
-  "filter.judge": z.object({ itemIds: z.array(z.string()).min(1).max(20), announce: z.boolean() }),
+  "filter.judge": z.object({ itemIds: z.array(z.string()).min(1).max(20), announce: z.boolean(), basic: z.boolean().optional() }),
 } satisfies Record<JobKind, z.ZodType>;
 export type JobPayload<K extends JobKind> = z.infer<(typeof jobPayloadSchemas)[K]>;
 
@@ -98,6 +98,8 @@ export const syncEntrySchema = z.object({
   contentHtml: z.string().max(2_000_000).nullable(),
   imageUrl: z.string().max(4000).nullable(),
   enclosures: z.array(z.object({ url: z.string().max(4000), type: z.string().max(200).nullable(), length: z.number().nullable() })).max(10),
+  /** The categories the feed gave the entry, as it wrote them; left out by a worker that doesn't send them. */
+  categories: z.array(z.string().max(200)).max(100).optional(),
   /** The feed's full text was too large to send, so it was left out; the summary stands in for it. */
   contentOmitted: z.boolean().optional(),
 });

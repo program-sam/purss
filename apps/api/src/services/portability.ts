@@ -15,6 +15,9 @@ import { audit, emit } from "../app.ts";
 import { HttpError, addSeconds, badRequest, conflict, notFound, nowIso } from "../http.ts";
 import { randomToken, removeSecret, writeSecret } from "../secrets.ts";
 import { enqueue } from "./jobs.ts";
+import { basicColumns } from "./basic-filters.ts";
+import { canAddFilter, saveFilterRow } from "./filters.ts";
+import type { FilterRow } from "./filters.ts";
 import { STATE_RECORD_BYTES, checkGrowth, diskInfo, diskOverride, recordObject, reservedBytes, usedBytes, allowance } from "./storage.ts";
 import { NO_TITLE, sanitize } from "./content.ts";
 import { prepareVersion, restoreItem, restoreVersion, versionBytes } from "./item-store.ts";
@@ -162,10 +165,10 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
 
     await array("items", (function* () {
       type ItemRow = { id: string; number: number; source_id: string | null; kind: string; title: string; url: string | null; author: string | null; image_url: string | null; duration_seconds: number | null; doi: string | null;
-        curator_note: string | null; published_at: string | null; discovered_at: string; listed_at: string; created_at: string; enclosures: string | null; current_version_id: string | null; workflow: string; is_new: number; progress: number; opened_at: string | null };
+        curator_note: string | null; published_at: string | null; discovered_at: string; listed_at: string; created_at: string; enclosures: string | null; categories: string | null; current_version_id: string | null; workflow: string; is_new: number; progress: number; opened_at: string | null };
       for (const i of iterate<ItemRow>(
         `SELECT i.id, i.number, i.source_id, i.kind, i.title, i.url, i.author, i.image_url, i.duration_seconds, i.doi, i.curator_note, i.published_at, i.discovered_at, i.listed_at, i.created_at,
-                i.enclosures, i.current_version_id, st.workflow, st.is_new, st.progress, st.opened_at
+                i.enclosures, i.categories, i.current_version_id, st.workflow, st.is_new, st.progress, st.opened_at
          FROM items i JOIN item_state st ON st.item_id = i.id WHERE i.account_id = ? ORDER BY i.seq`, ws)) {
         const priv = i.source_id !== null && privateIds.has(i.source_id);
         const link = (u: string | null) => (u && (priv || hasCredentialShape(u)) ? null : u);
@@ -181,7 +184,7 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
         yield {
           id: i.id, number: i.number, sourceId: i.source_id, kind: i.kind, title: i.title, url: link(i.url), urlRedacted: i.url !== null && link(i.url) === null,
           author: i.author, imageUrl: link(i.image_url), durationSeconds: i.duration_seconds, doi: i.doi, curatorNote: i.curator_note,
-          publishedAt: i.published_at, discoveredAt: i.discovered_at, listedAt: i.listed_at, createdAt: i.created_at, enclosures, currentVersionId: i.current_version_id,
+          publishedAt: i.published_at, discoveredAt: i.discovered_at, listedAt: i.listed_at, createdAt: i.created_at, enclosures, categories: i.categories ? JSON.parse(i.categories) : [], currentVersionId: i.current_version_id,
           versions: versions.map((v) => ({ id: v.id, title: v.title, url: link(v.url), summaryHtml: html(v.summary_html), contentHtml: html(v.content_html), contentOmitted: v.content_omitted === 1, createdAt: v.created_at })),
           captures: captures.map((c) => ({ id: c.id, kind: c.kind, status: c.status, title: c.title, text: c.text, html: html(c.html), finalUrl: link(c.final_url), error: c.error, quality: c.quality, partialReason: c.partial_reason, createdAt: c.created_at, completedAt: c.completed_at })),
           state: { workflow: i.workflow, isNew: i.is_new === 1, progress: i.progress, openedAt: i.opened_at },
@@ -246,6 +249,15 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
           yield { itemId: r.item_id, remindOn: r.remind_on, note: r.note };
         }
       })());
+    }
+
+    // Filters, whatever the plan. What they decided about posts is the posts' own state.
+    const filters = all<FilterRow>("SELECT * FROM filters WHERE account_id = ? ORDER BY created_at, id", ws);
+    if (filters.length) {
+      await array("filters", filters.map((f) => ({
+        kind: f.kind, sourceId: f.source_id, collectionId: f.collection_id, enabled: f.enabled === 1,
+        rule: f.kind === "smart" ? { keep: f.keep_text, drop: f.drop_text, whenUnsure: f.when_unsure } : JSON.parse(f.conditions!),
+      })));
     }
 
     await emitText(`,"manifest":${JSON.stringify({ algorithm: "sha256", sections: manifest })}}`, true);
@@ -717,6 +729,7 @@ function planImport(app: App, p: Principal, doc: Archive): ImportPlan {
   bump("items", doc.items.length); bump("keptItems", doc.memberships.length); bump("shares", doc.shares.length);
   bump("captures", doc.items.reduce((n, i) => n + i.captures.filter((c) => c.status === "done").length, 0));
   bump("annotations", doc.annotations.length); bump("itemReminders", doc.itemReminders.length);
+  bump("filters", doc.filters.length); bump("smartFilters", doc.filters.filter((f) => f.kind === "smart").length);
   bump("newItems", newItems); bump("existingItems", matchedItems); bump("sourcesToFollow", toFollow); bump("sourcesToReconnect", toReconnect); bump("existingSources", reusedSources);
 
   return {
@@ -993,7 +1006,7 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
   if (plan.needsEngine && !engineUser) throw badRequest(server.api.shared.notConnectedYet, "engine_pending");
 
   const result: ImportResult = {
-    created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, shares: 0, annotations: 0, reminders: 0 },
+    created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, shares: 0, annotations: 0, reminders: 0, filters: 0 },
     alreadyPresent: { items: plan.counts.existingItems ?? 0, sources: plan.counts.existingSources ?? 0 }, following: 0, reconnectRequired: 0,
   };
 
@@ -1077,7 +1090,7 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
     result.created.captures += restoreItem(app, {
       id: d.id, number: keptNumbers.get(d.id) ?? null, accountId: ws, sourceId: d.sourceId, kind: pr.kind, title: it.title.trim() || NO_TITLE, url: pr.url, author: it.author,
       imageUrl: pr.imageUrl, durationSeconds: it.durationSeconds, doi: it.doi, curatorNote: it.curatorNote, publishedAt: pr.publishedAt, discoveredAt: pr.discoveredAt,
-      listedAt: pr.listedAt, createdAt: pr.createdAt, enclosures: pr.enclosures, versions: pr.versions, currentVersionId: pr.currentId,
+      listedAt: pr.listedAt, createdAt: pr.createdAt, enclosures: pr.enclosures, categories: it.categories, versions: pr.versions, currentVersionId: pr.currentId,
       state: { workflow: it.state.workflow, isNew: it.state.isNew, progress: it.state.progress, openedAt: it.state.openedAt ? ISO_FALLBACK(it.state.openedAt, "") || null : null },
       stateBytes: pr.stateBytes, captures: pr.captures,
     });
@@ -1141,6 +1154,16 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
       ledgerInsert(app, p, { kind: "record", refId: `basket:${m.basketId}:${m.itemId}`, itemId: m.itemId, sourceId: null, bytes: measureBytes({ basketId: m.basketId, itemId: m.itemId, keptAt: m.keptAt }) });
       result.created.keptPins++;
     }
+  }
+
+  // ---- filters: where there is none of the kind yet. Smart filters come in turned off; the posts keep the state the file gives them.
+  for (const f of doc.filters) {
+    const target = f.sourceId ? maps.sources.get(f.sourceId) : maps.collections.get(f.collectionId!);
+    const scope = target ? f.sourceId ? { sourceId: target } : { collectionId: target } : null;
+    if (!scope || !canAddFilter(app, p, f.kind, scope)) continue;
+    const columns = f.kind === "smart" ? { keep_text: f.rule.keep, drop_text: f.rule.drop, when_unsure: f.rule.whenUnsure, conditions: null } : basicColumns(f.rule);
+    saveFilterRow(app, p, f.kind, scope, columns, f.kind === "basic" && f.enabled);
+    result.created.filters++;
   }
 
   // ---- preferences (only when the PURSS has none of its own)

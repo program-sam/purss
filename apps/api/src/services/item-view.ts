@@ -21,7 +21,7 @@ import { server } from "@purss/translations/server";
  *
  * `viewConditions` is the SQL, over `VIEW_FROM`. `viewTotal` is the same answer added up from the PURSS's counts (counts.ts), an
  * optimisation that must agree with the SQL: the tests hold both to a model of what each item is. What narrows a list further (chips,
- * search, muted words, Home's boxes, paging) is the list's own (items.ts), and so is its order.
+ * search, Home's boxes, paging) is the list's own (items.ts), and so is its order.
  */
 
 /** `items i` with its state `st` and its source `s` (an item kept by hand has none), what every condition below is written over. */

@@ -26,7 +26,7 @@ test("effects say what will happen, singular and plural", () => {
 
 test("the result names what was added, what stayed and what needs the person", () => {
   const r: ImportResult = {
-    created: { sources: 1, collections: 0, baskets: 1, items: 4, keptPins: 2, captures: 1, shares: 1, annotations: 5, reminders: 2 },
+    created: { sources: 1, collections: 0, baskets: 1, items: 4, keptPins: 2, captures: 1, shares: 1, annotations: 5, reminders: 2, filters: 1 },
     alreadyPresent: { items: 3, sources: 0 }, following: 1, reconnectRequired: 1,
   };
   assert.deepEqual(resultLines(r), [
@@ -35,10 +35,11 @@ test("the result names what was added, what stayed and what needs the person", (
     t.capturesRestored(plural(1, t.savedTextCopy, t.savedTextCopies)),
     t.remindersRestored(plural(2, t.reminder)),
     t.annotationsRestored(plural(5, app.words.highlightOrNote, app.words.highlightsAndNotes)),
+    t.filtersRestored(plural(1, t.filter)),
     t.alreadyPresent(plural(3, app.words.item)),
     t.followingAgain(plural(1, app.words.sourceLower)),
     t.reconnectRequired(plural(1, app.words.privateSource), 1),
   ]);
-  const empty: ImportResult = { created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, shares: 0, annotations: 0, reminders: 0 }, alreadyPresent: { items: 0, sources: 0 }, following: 0, reconnectRequired: 0 };
+  const empty: ImportResult = { created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, shares: 0, annotations: 0, reminders: 0, filters: 0 }, alreadyPresent: { items: 0, sources: 0 }, following: 0, reconnectRequired: 0 };
   assert.deepEqual(resultLines(empty), [t.nothingNew]);
 });

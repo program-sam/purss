@@ -169,6 +169,7 @@ For a change to a journey, show that these still hold, with the tests that cover
 | Privacy | An export holds no secret, private address or engine identifier; a link carrying a key is kept off public pages; feed gateway addresses are logged without their signature | `portability.test.ts`, `public-pages.test.ts`, `privacy.test.ts` |
 | Sharing | The review shows what becomes public; a page stops showing when the plan no longer includes sharing; anyone can report a public page and an administrator can take it down | `routes/sharing.test.ts` |
 | Smart filters | Previews change no post; a person's own change is final; a refused key fails open; people cannot supply a key of their own | `ai-filters.test.ts`, `filter-judge.test.ts` |
+| Basic filters | What each condition matches, in any script; a dropped post is never announced, captured or sent to a Smart filter; untouched posts come back only when no filter of either kind drops them | `basic-filters.test.ts`, `text-match.test.ts`, `categories.test.ts` |
 | Keyboard and display | Keyboard-only paths, focus never falling to the page, reduced motion, right-to-left text, e-ink, and phone-sized layouts | The Home, right-to-left, media and e-ink journeys |
 
 ### Checked by hand

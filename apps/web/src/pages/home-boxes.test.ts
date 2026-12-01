@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { CollectionDTO, SourceDTO } from "@purss/domain";
 import { boxScope, distribute, homeBoxes, isOtherBox, moreInBoxes, OTHER_BOX_ID } from "./home-boxes.ts";
 
-const col = (id: string, position: number): CollectionDTO => ({ id, name: id.toUpperCase(), emoji: null, mode: "sources", view: "list", position, showOnHome: true, sourceIds: [], query: null, newCount: 0, itemCount: 0, aiFiltered: false });
+const col = (id: string, position: number): CollectionDTO => ({ id, name: id.toUpperCase(), emoji: null, mode: "sources", view: "list", position, showOnHome: true, sourceIds: [], query: null, newCount: 0, itemCount: 0, aiFiltered: false, basicFiltered: false });
 const src = (id: string, newCount: number, itemCount: number) => ({ id, newCount, itemCount }) as SourceDTO;
 
 test("Other sources shows after the collections until Customise moves it", () => {

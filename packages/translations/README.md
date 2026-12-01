@@ -43,14 +43,14 @@ visible text inline.
 
 ## Writing texts
 
-- Plain text is a string: `title: "Muted words"`.
-- Text with values is a function returning a string: `until: (date: string) => \`until ${date}\``.
-  Plurals are functions too: `hidden: (n: number) => n === 1 ? "1 item hidden" : \`${n} items hidden\``.
+- Plain text is a string: `title: "Coming up"`.
+- Text with values is a function returning a string: `exported: (date: string) => \`Exported ${date}.\``.
+  Plurals are functions too: `shown: (n: number) => n === 1 ? "1 item shown" : \`${n} items shown\``.
 - Text with a link or emphasis inside is split into its pieces, and the code puts the markup
   between them: `{ before: "Read the ", link: "install guide", after: " first." }`. The translation
   files hold no React or HTML, except where the public site or an email already builds its pages as HTML
   strings, where a text may hold the HTML it always had.
-- Group texts by component or page, named after it: `app.dialogs.mutedWords.hint`.
+- Group texts by component or page, named after it: `app.dialogs.notificationSettings.tellMe`.
 - Write a text once. When a second place says the same thing, move the text to the audience's
   `words` and read it from there; a table the code reads by key (the workflow states, the filters)
   points its texts at `words` (`toread: words.toRead`).

@@ -12,7 +12,7 @@ export function inFile(counts: ImportPreview["counts"]): Row[] {
     [app.words.sources, "sources", counts.sources], [app.words.collections, "collections", counts.collections], [app.words.baskets, "baskets", counts.baskets],
     [app.words.items, "items", counts.items], [t.inFile.keptItems, "keptItems", counts.keptItems], [t.inFile.captures, "captures", counts.captures],
     [t.inFile.shares, "shares", counts.shares], [t.inFile.annotations, "annotations", counts.annotations],
-    [t.inFile.itemReminders, "itemReminders", counts.itemReminders],
+    [t.inFile.itemReminders, "itemReminders", counts.itemReminders], [t.inFile.filters, "filters", counts.filters],
   ];
   return rows.flatMap(([label, , n]) => (n ? [{ label, n }] : []));
 }
@@ -25,6 +25,7 @@ export function effects(counts: ImportPreview["counts"]): string[] {
   if (counts.sourcesToFollow) out.push(t.willBeFollowed(plural(counts.sourcesToFollow, app.words.sourceLower)));
   if (counts.sourcesToReconnect) out.push(t.willNeedReconnecting(plural(counts.sourcesToReconnect, app.words.privateSource), counts.sourcesToReconnect));
   if (counts.shares) out.push(t.sharingSwitchedOff(plural(counts.shares, t.basketOrCollection, t.basketsAndCollections)));
+  if (counts.smartFilters) out.push(t.smartFiltersOff);
   return out;
 }
 
@@ -43,6 +44,7 @@ export function resultLines(r: ImportResult): string[] {
   if (c.captures) out.push(t.capturesRestored(plural(c.captures, t.savedTextCopy, t.savedTextCopies)));
   if (c.reminders) out.push(t.remindersRestored(plural(c.reminders, t.reminder)));
   if (c.annotations) out.push(t.annotationsRestored(plural(c.annotations, app.words.highlightOrNote, app.words.highlightsAndNotes)));
+  if (c.filters) out.push(t.filtersRestored(plural(c.filters, t.filter)));
   if (r.alreadyPresent.items || r.alreadyPresent.sources) {
     out.push(t.alreadyPresent([r.alreadyPresent.items ? plural(r.alreadyPresent.items, app.words.item) : "", r.alreadyPresent.sources ? plural(r.alreadyPresent.sources, app.words.sourceLower) : ""].filter(Boolean).join(", ")));
   }

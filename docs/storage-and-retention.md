@@ -193,14 +193,14 @@ plain words what it leaves out.
 **In the file:** sources (followed and unfollowed), collections and their filters, baskets, memberships with the
 version each keeps and when, every item (kept or not) with all its stored versions (each saying whether the feed's text was
 too large to store, so that it holds the summary only), its readable copies
-(server-fetched and browser, finished and failed) and its workflow, progress and New state, preferences (muted
-words included), the log of workflow changes, the person's live highlights and notes, kept pictures, reminders,
-and sharing settings with public notes.
+(server-fetched and browser, finished and failed) and its workflow, progress and New state, preferences, the log of
+workflow changes, the person's live highlights and notes, kept pictures, reminders,
+sharing settings with public notes, and Smart and Basic filters (an import turns Smart filters off).
 
 **Never in the file:** passwords, passkeys, sessions and access tokens; service secrets, FreshRSS's data and
 identifiers; how a source was found and when it was unfollowed; private source links and any link, picture or media address of an item from a private source;
 addresses that carry a password or access key; readable copies still in progress, undo history, pending confirmations,
-notifications, Discovery's previews and dismissals; Smart filters, playback positions, source icons and episode covers; and anything never
+notifications, Discovery's previews and dismissals; what filters decided about posts, playback positions, source icons and episode covers; and anything never
 captured (pages, pictures, audio and video that stayed at the publisher).
 
 A private source is exported as a reference without its link and comes back as *needs reconnecting*: the person

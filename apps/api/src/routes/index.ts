@@ -3,7 +3,7 @@ import type { Router } from "../http.ts";
 import { accountEmailRouter } from "./account-email.ts";
 import { adminRouter } from "./admin.ts";
 import { appBundleRouter } from "./app-bundle.ts";
-import { aiFiltersRouter } from "./ai-filters.ts";
+import { filtersRouter } from "./filters.ts";
 import { annotationsRouter } from "./annotations.ts";
 import { assistantRouter } from "./assistant.ts";
 import { billingRouter } from "./billing.ts";
@@ -25,6 +25,6 @@ import { statisticsRouter } from "./statistics.ts";
 
 /** Feature route modules mounted after the core public router. */
 export const extraRouters = {
-  api: (): Router<Ctx>[] => [onThisDayRouter(), portabilityRouter(), sharingRouter(), reconcileRouter(), adminRouter(), statisticsRouter(), assistantRouter(), capturesRouter(), homeRouter(), keptLinksRouter(), connectRouter(), playbackRouter(), annotationsRouter(), accountEmailRouter(), itemRemindersRouter(), discoverRouter(), aiFiltersRouter(), downloadsRouter(), pushRouter(), appBundleRouter(), billingRouter(), frameCheckRouter()],
+  api: (): Router<Ctx>[] => [onThisDayRouter(), portabilityRouter(), sharingRouter(), reconcileRouter(), adminRouter(), statisticsRouter(), assistantRouter(), capturesRouter(), homeRouter(), keptLinksRouter(), connectRouter(), playbackRouter(), annotationsRouter(), accountEmailRouter(), itemRemindersRouter(), discoverRouter(), filtersRouter(), downloadsRouter(), pushRouter(), appBundleRouter(), billingRouter(), frameCheckRouter()],
   pages: (): Router<Ctx> | undefined => publicPagesRouter(),
 };

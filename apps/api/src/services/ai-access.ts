@@ -108,15 +108,13 @@ export function serverTokensOf(app: App, accountId: string): number | null {
 
 // ---------- rows that go with what they belong to ----------
 
-/** A collection that is deleted takes its filter with it. Call in the deleting transaction, before the collection goes. */
-export function forgetCollectionFilter(app: App, accountId: string, collectionId: string): void {
-  const r = app.db.get<{ id: string }>("SELECT id FROM ai_filters WHERE collection_id = ? AND account_id = ?", collectionId, accountId);
-  if (!r) return;
-  app.db.run("DELETE FROM ai_filter_verdicts WHERE filter_id = ?", r.id);
-  app.db.run("DELETE FROM ai_filters WHERE id = ?", r.id);
+/** A collection that is deleted takes its filters with it. Call in the deleting transaction, before the collection goes. */
+export function forgetCollectionFilters(app: App, accountId: string, collectionId: string): void {
+  app.db.run("DELETE FROM filter_verdicts WHERE filter_id IN (SELECT id FROM filters WHERE collection_id = ? AND account_id = ?)", collectionId, accountId);
+  app.db.run("DELETE FROM filters WHERE collection_id = ? AND account_id = ?", collectionId, accountId);
 }
 
-/** A post that is deleted takes its answers with it. */
+/** A post that is deleted takes its filters' verdicts with it. */
 export function forgetItemVerdicts(app: App, itemId: string): void {
-  app.db.run("DELETE FROM ai_filter_verdicts WHERE item_id = ?", itemId);
+  app.db.run("DELETE FROM filter_verdicts WHERE item_id = ?", itemId);
 }

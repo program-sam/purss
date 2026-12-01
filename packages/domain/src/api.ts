@@ -99,6 +99,7 @@ export type SourceDTO = {
   privacyChangeable: boolean;
   /** The source's own Smart filter is on; a collection's filter is marked on the collection. */
   aiFiltered: boolean;
+  basicFiltered: boolean;
 };
 export type CollectionDTO = {
   id: string;
@@ -114,6 +115,7 @@ export type CollectionDTO = {
   itemCount: number;
   /** The collection's Smart filter is on, judging the posts of all its sources. */
   aiFiltered: boolean;
+  basicFiltered: boolean;
 };
 export type BasketDTO = {
   id: string;
@@ -147,13 +149,9 @@ export type Preferences = {
   welcomeAsked: boolean;
   notifications: NotificationPrefs;
   timezone: string | null; // null until a signed-in browser reports its own zone
-  /** Words and phrases whose items are left out of Home and lists. */
-  mutedWords: MutedWord[];
   /** Hosted only: this account's followed public sources count towards Discover suggestions for everyone here. */
   discoveryShare: boolean;
 };
-/** A muted word or phrase; `until` is when it stops (an ISO time), or null for until it is removed. */
-export type MutedWord = { text: string; until: string | null };
 /** *daily* / *weekly*: one digest at `digestTime` (on `digestDay` for weekly); *off*: nothing about new items. */
 export type NotificationFrequency = "off" | "daily" | "weekly";
 export type NotificationInclude = {
@@ -201,7 +199,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
     quietStart: null, quietEnd: null, previews: false, emailReminders: false, emailDigest: true,
   },
   timezone: null,
-  mutedWords: [],
   discoveryShare: true,
 };
 
@@ -298,13 +295,7 @@ export const playbackSchema = z.object({
   /** When the device recorded this position, for one sent late (after playing offline). Absent: now. A position recorded before the stored one doesn't replace it. */
   recordedAt: z.string().datetime({ offset: true }).optional(),
 });
-export type ItemPage = {
-  items: ItemDTO[]; nextCursor: string | null; total: number | null;
-  /** First page only, when words are muted: how many more items the list would hold without them, counted among its first thousand candidates. */
-  mutedHidden?: number;
-  /** `mutedHidden` was counted in part of a long list: there may be more. */
-  mutedHiddenAtLeast?: boolean;
-};
+export type ItemPage = { items: ItemDTO[]; nextCursor: string | null; total: number | null };
 
 export type CaptureDTO = {
   id: string;
@@ -362,8 +353,6 @@ export const itemListQuerySchema = z.object({
   length: z.enum(["short", "long"]).optional(),
   /** Leave these sources out of the list (comma separated). */
   without: sourceIdList.optional(),
-  /** Items that match muted words are left out of lists (not of search) unless "show". */
-  muted: z.enum(["hide", "show"]).optional(),
   /** Only items whose readable copy couldn't be saved. */
   capture: z.literal("failed").optional(),
 });
@@ -708,23 +697,16 @@ export type HomeOverview = {
   lastVisitAt: string | null;
   /** New items (still marked New) that arrived since then, by Home box; null on the first visit or when none. */
   since: { total: number; boxes: { id: string; name: string; count: number }[] } | null;
-  /**
-   * To read articles (neither videos nor podcasts), oldest first. `total` leaves out the ones the muted words match among the first
-   * thousand; with more than that, `totalAtMost` says the rest were not looked at, so the total may be too high.
-   */
-  toRead: { items: ItemDTO[]; total: number; totalAtMost: boolean };
+  /** To read articles (neither videos nor podcasts), oldest first; `total` is how many there are. */
+  toRead: { items: ItemDTO[]; total: number };
   /** To read videos ("To watch"), counted the same way. */
-  toWatch: { items: ItemDTO[]; total: number; totalAtMost: boolean };
+  toWatch: { items: ItemDTO[]; total: number };
   /** To read podcast episodes ("To listen"), counted the same way. */
-  toListen: { items: ItemDTO[]; total: number; totalAtMost: boolean };
+  toListen: { items: ItemDTO[]; total: number };
   /** Every New marker in PURSS, for "Start fresh". */
   isNew: number;
   /** Items on Home that are Undecided and no longer New: the older pile that "up to date" must not hide. A source's backlog is not in it when the source was followed from now: that is Ignored. */
   unseen: number;
-  /** How many items on Home the muted words leave out, counted among the newest thousand. */
-  mutedHidden: number;
-  /** `mutedHidden` was counted in part of what Home holds: there may be more. */
-  mutedHiddenAtLeast: boolean;
 };
 /** Home's "Other sources" box uses this id in the order list and the layout. */
 export const OTHER_BOX_ID = "other";

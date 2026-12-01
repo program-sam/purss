@@ -3,7 +3,7 @@ import type { CollectionStatsResponse, CollectionStatsRow, SourceStatsResponse, 
 import type { App, Principal } from "../app.ts";
 import { notFound, nowIso } from "../http.ts";
 import type { SqlParam } from "../db/database.ts";
-import { FILTERED_OUT } from "./ai-filters.ts";
+import { FILTERED_OUT } from "./filters.ts";
 import { VIEW_FROM, viewConditions } from "./item-view.ts";
 import { server } from "@purss/translations/server";
 

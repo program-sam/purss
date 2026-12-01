@@ -12,7 +12,7 @@ import { markMembershipChanged, pruneUnreferencedVersions } from "./state.ts";
 import { annotationCounts } from "./annotations.ts";
 import { deleteItemNow } from "./item-store.ts";
 import { assertRoom } from "./plans.ts";
-import { forgetCollectionFilter } from "./ai-access.ts";
+import { forgetCollectionFilters } from "./ai-access.ts";
 import { server } from "@purss/translations/server";
 
 // ---------- collections ----------
@@ -21,7 +21,7 @@ type CollectionRow = { id: string; name: string; emoji: string | null; mode: Col
 
 export function listCollections(app: App, p: Principal): CollectionDTO[] {
   const rows = app.db.all<CollectionRow>("SELECT id, name, emoji, mode, view, position, show_on_home, query FROM collections WHERE account_id = ? ORDER BY position, created_at", p.accountId);
-  const filtered = new Set(app.db.all<{ collection_id: string }>("SELECT collection_id FROM ai_filters WHERE account_id = ? AND enabled = 1 AND collection_id IS NOT NULL", p.accountId).map((x) => x.collection_id));
+  const filtered = new Set(app.db.all<{ id: string }>("SELECT kind || ':' || collection_id AS id FROM filters WHERE account_id = ? AND enabled = 1 AND collection_id IS NOT NULL", p.accountId).map((x) => x.id));
   const members = rows.map((r) => ({ id: r.id, mode: r.mode, sourceIds: app.db.all<{ source_id: string }>("SELECT source_id FROM collection_sources WHERE collection_id = ?", r.id).map((x) => x.source_id) }));
   const numbers = collectionNumbers(app, p, members);
   return rows.map((r, i) => {
@@ -29,7 +29,7 @@ export function listCollections(app: App, p: Principal): CollectionDTO[] {
     const n = numbers.get(r.id)!;
     return {
       id: r.id, name: r.name, emoji: r.emoji, mode: r.mode, view: r.view, position: r.position, showOnHome: r.show_on_home === 1,
-      sourceIds, query: r.query ? JSON.parse(r.query) : null, newCount: n.isNew, itemCount: n.items, aiFiltered: filtered.has(r.id),
+      sourceIds, query: r.query ? JSON.parse(r.query) : null, newCount: n.isNew, itemCount: n.items, aiFiltered: filtered.has(`smart:${r.id}`), basicFiltered: filtered.has(`basic:${r.id}`),
     };
   });
 }
@@ -108,7 +108,7 @@ const takenDownTarget = (app: App) => app.config.mode === "hosted"
 export function deleteCollection(app: App, p: Principal, id: string): void {
   const r = app.db.tx(() => {
     if (app.db.get("SELECT 1 FROM shares WHERE target_kind = 'collection' AND target_id = ? AND account_id = ? AND taken_down_at IS NOT NULL", id, p.accountId)) throw badRequest(takenDownTarget(app), "taken_down");
-    forgetCollectionFilter(app, p.accountId, id);
+    forgetCollectionFilters(app, p.accountId, id);
     const out = app.db.run("DELETE FROM collections WHERE id = ? AND account_id = ?", id, p.accountId);
     if (out.changes) app.db.run("DELETE FROM shares WHERE target_kind = 'collection' AND target_id = ?", id);
     return out;

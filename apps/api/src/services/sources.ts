@@ -40,7 +40,7 @@ export const NO_POSTS_YET = server.api.sources.noPostsYet;
 type SourceRow = {
   id: string; kind: SourceDTO["kind"]; title: string; origin: string; site_url: string | null; feed_url: string | null; is_private: number;
   curator: string | null; hue: number; paused: number; notify: SourceDTO["notify"]; health: SourceHealth; health_text: string | null;
-  last_success_at: string | null; last_item_at: string | null; created_at: string; isNew: number; items: number; collection_ids: string | null; ai_filtered: number;
+  last_success_at: string | null; last_item_at: string | null; created_at: string; isNew: number; items: number; collection_ids: string | null; filter_kinds: string | null;
   icon_digest: string | null;
   full_text: number;
   builtin: string | null;
@@ -78,7 +78,7 @@ export function listSources(app: App, p: Principal): SourceDTO[] {
        0 AS isNew, 0 AS items,
        (SELECT group_concat(cs.collection_id) FROM collection_sources cs WHERE cs.source_id = s.id) AS collection_ids,
        (SELECT digest FROM source_icons si WHERE si.source_id = s.id) AS icon_digest,
-       EXISTS (SELECT 1 FROM ai_filters f WHERE f.enabled = 1 AND f.source_id = s.id) AS ai_filtered
+       (SELECT group_concat(f.kind) FROM filters f WHERE f.enabled = 1 AND f.source_id = s.id) AS filter_kinds
      FROM sources s WHERE s.account_id = ? AND s.followed = 1 AND s.kind <> 'manual' ORDER BY lower(s.title)`, p.accountId);
   // The counts of every source come from one pass over the PURSS, not from a lookup per source.
   const counts = itemCounts(app, p.accountId);
@@ -94,7 +94,7 @@ function toSourceDTO(r: SourceRow): SourceDTO {
     pausedUntil: r.paused === 1 ? r.paused_until : null,
     hue: r.hue, initials: initialsFor(r.title), iconUrl: iconUrl(r.id, r.icon_digest), curator: r.curator, notify: r.notify,
     fullText: r.full_text === 1 && fullTextAvailable(r), fullTextAvailable: fullTextAvailable(r),
-    privacyChangeable: !r.builtin && r.health !== "reconnect" && (r.is_private === 1 || (!!r.feed_url && !r.feed_url.startsWith("bridge:"))), aiFiltered: r.ai_filtered === 1,
+    privacyChangeable: !r.builtin && r.health !== "reconnect" && (r.is_private === 1 || (!!r.feed_url && !r.feed_url.startsWith("bridge:"))), aiFiltered: r.filter_kinds?.includes("smart") ?? false, basicFiltered: r.filter_kinds?.includes("basic") ?? false,
   };
 }
 
@@ -104,7 +104,7 @@ export function getSource(app: App, p: Principal, id: string): SourceDTO {
        (SELECT COUNT(*) FROM items i WHERE i.source_id = s.id) AS items,
        (SELECT group_concat(cs.collection_id) FROM collection_sources cs WHERE cs.source_id = s.id) AS collection_ids,
        (SELECT digest FROM source_icons si WHERE si.source_id = s.id) AS icon_digest,
-       EXISTS (SELECT 1 FROM ai_filters f WHERE f.enabled = 1 AND f.source_id = s.id) AS ai_filtered
+       (SELECT group_concat(f.kind) FROM filters f WHERE f.enabled = 1 AND f.source_id = s.id) AS filter_kinds
      FROM sources s WHERE s.id = ? AND s.account_id = ?`, id, p.accountId);
   if (!r) throw notFound(server.api.shared.thatSource);
   return toSourceDTO(r);

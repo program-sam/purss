@@ -2,12 +2,10 @@ import { app } from "@purss/translations/app";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
 import type { HomeOverview, ItemDTO, SourceDTO } from "@purss/domain";
 import { Avatar, Button, Icon } from "@purss/ui";
 import { homeOverviewQuery } from "../api/home-queries.ts";
 import { findItem } from "../api/queries.ts";
-import { MutedNotice } from "../components/MutedNotice.tsx";
 import { ItemRow } from "../components/ItemRow.tsx";
 import { RetrySource } from "../components/RetrySource.tsx";
 import { RowContext, useRowCtx } from "../components/row-context.tsx";
@@ -122,14 +120,6 @@ function Attention() {
   );
 }
 
-/** Under Home's rows: how many items the muted words left out of Home, and a way to see them. */
-export function MutedLine() {
-  const ws = usePurss();
-  const o = useHomeOverview().data;
-  const showing = (useSearch({ strict: false }) as { muted?: string }).muted === "show" && ws.prefs.mutedWords.length > 0;
-  return <MutedNotice hidden={o?.mutedHidden ?? 0} atLeast={o?.mutedHiddenAtLeast} showing={showing} />;
-}
-
 /** Mark all as seen is offered only when New has piled up: a long time away, or a lot of New items. */
 const FRESH_AWAY_MS = 30 * 86_400_000;
 const FRESH_PILE = 50;
@@ -145,11 +135,10 @@ function PutAsideRow({ id, title, row, keeps, type }: { id: string; title: strin
   const ctx = useMemo(() => ({ ...rc, leaves: (i: ItemDTO) => leavesOn(i, keeps, false) }), [rc, keeps]);
   if (!items.length) return null;
   const total = row?.total ?? 0;
-  const totalKnown = !row?.totalAtMost; // muted words were not asked about every item of a long list: the number may be too high, so it is not shown
   return (
-    <RowBox id={id} title={title} count={totalKnown ? total : undefined}>
+    <RowBox id={id} title={title} count={total}>
       <RowContext.Provider value={ctx}><ul className="mod-b">{items.map((it) => <ItemRow key={it.id} item={it} />)}</ul></RowContext.Provider>
-      {total > items.length ? <button type="button" className="mod-all" onClick={() => nav.go({ t: "r", id: "toread" }, { type })}>{t.showAll}{totalKnown ? ` ${total}` : ""}<Icon name="chev" size="sm" /></button> : null}
+      {total > items.length ? <button type="button" className="mod-all" onClick={() => nav.go({ t: "r", id: "toread" }, { type })}>{t.showAll} {total}<Icon name="chev" size="sm" /></button> : null}
     </RowBox>
   );
 }

@@ -1,5 +1,4 @@
 // App copy: The dialogs (apps/web/src/dialogs): adding sources, baskets, collections, settings and the rest.
-import { words } from "./words.ts";
 export default {
   dialogs: {
     addSource: {
@@ -98,12 +97,8 @@ export default {
         whenUnsure: "When the model isn't sure",
         keepThePost: "Keep the post",
         dropThePost: "Drop the post",
-        trying: "Trying…",
-        tryOn: (count: number) => `Try on the latest ${count} posts`,
         previewSummary: (kept: string, dropped: string) => `${kept} kept, ${dropped} dropped. The percentage is how sure the model is that a post belongs.`,
-        drop: "Drop",
         enabledHint: "Untick to pause: your wording is kept and new posts arrive unfiltered.",
-        enabled: "Filter new posts as they arrive",
         soFar: (judged: string, dropped: string) => `So far it has judged ${judged} and ${dropped} still Ignored. Changing the words checks the Undecided posts of the last 30 days again, and gives back posts it would now keep.`,
         droppedOne: "1 post it dropped is",
         droppedMany: (count: number) => `${count} posts it dropped are`,
@@ -118,6 +113,29 @@ export default {
         included: "Included in your plan.",
         includedPro: "Included in the Pro plan.",
       },
+    },
+    basicFilter: {
+      loadingTitle: "Basic filter",
+      forTitle: (name: string) => `Basic filter for ${name}`,
+      hint: "Posts that don't pass are marked Ignored.",
+      keepLabel: "Keep only posts with",
+      dropLabel: "Drop posts with",
+      field: "Where to look",
+      fields: { text: "Title or text", title: "Title", author: "Author", category: "Category" },
+      wordOrPhrase: "Word or phrase",
+      findOrAdd: "Find or add",
+      addValue: (value: string) => `Add “${value}”`,
+      wholeWords: "Whole words only",
+      matchCase: "Match case",
+      matchCaseMark: "Aa",
+      anywhere: (value: string) => `…${value}…`,
+      removeCondition: (value: string) => `Remove ${value}`,
+      previewSummary: (kept: string, dropped: string) => `${kept} kept, ${dropped} dropped.`,
+      soFar: (posts: string) => `${posts} marked Ignored so far.`,
+      removeFilter: "Remove filter",
+      turnedOn: (name: string) => `The Basic filter for ${name} is on. Recent Undecided posts are being checked.`,
+      savedOff: (name: string) => `The Basic filter for ${name} is saved and off.`,
+      removed: (name: string) => `Removed the Basic filter for ${name}. Posts it marked Ignored stay in Ignored.`,
     },
     baskets: {
       modes: {
@@ -242,16 +260,6 @@ export default {
       followedSources: { before: "You follow ", after: ", which publishes on this site." },
       alreadyThere: " (already there)",
       keepNote: "Keeping saves the link and its title. The original page may change or disappear.",
-    },
-    mutedWords: {
-      hint: "Items with one of these words or phrases in the title or summary are hidden from Home and lists for the time you choose. They stay in your PURSS, and search still finds them. Each list shows how many it hid.",
-      until: (date: string) => `until ${date}`,
-      untilRemoved: "until you remove it",
-      wordLabel: "Word or phrase",
-      placeholder: "for example: transfer news",
-      howLong: "How long",
-      forLabels: { week: words.forAWeek, month: words.forAMonth, forever: "Until I remove it" },
-      mute: "Mute",
     },
     notificationSettings: {
       tellMe: "Tell me about new items",

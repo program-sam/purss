@@ -18,7 +18,6 @@ import { homeOverview } from "./home.ts";
 import { activityFor } from "./activity.ts";
 import { projection } from "./shares.ts";
 import { itemCounts } from "./counts.ts";
-import { setPreferences } from "./preferences.ts";
 import { collectionStats, sourceStats } from "./statistics.ts";
 import { searchItems } from "./search.ts";
 
@@ -306,7 +305,6 @@ test("the queries that hide the Ignored posts and count what is left read their 
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   followedFromNow(app, p);
-  setPreferences(app, p.accountId, { mutedWords: [{ text: "football", until: null }] });
   const seen: { sql: string; params: unknown[] }[] = [];
   const db = app.db as unknown as Record<"all" | "get" | "run", (sql: string, ...params: unknown[]) => unknown>;
   const original = { all: db.all, get: db.get, run: db.run };
@@ -333,8 +331,6 @@ test("the queries that hide the Ignored posts and count what is left read their 
   assert.ok(counting, "the counts ask for the Ignored items like any other state that is not the default");
   const counted = plan(counting);
   assert.ok(counted.some((l) => /COVERING INDEX item_state_rare/.test(l)) && !counted.some((l) => /^SCAN/.test(l) && !/INDEX/.test(l)) && !counted.some((l) => /items/.test(l)), `counted from the partial index alone, with no visit to the items however many are Ignored:\n${counted.join("\n")}`);
-  const muted = seen.find((q) => /purss_muted/.test(q.sql) && /st\.workflow IN \('undecided', 'toread'\)/.test(q.sql));
-  assert.ok(muted, "what the muted words left out of Home is counted among the items that show");
 });
 
 const pendingCaptures = (app: App, src: string) => app.db.all<{ title: string }>(

@@ -33,6 +33,8 @@ export default {
       cantBeChecked: "Couldn't be checked",
       needsReconnecting: "Needs reconnecting",
       smartFilterOn: "Smart filter on",
+      basicFilterOn: "Basic filter on",
+      bothFiltersOn: "Basic and Smart filter on",
       sharedBy: (curator: string) => `shared by ${curator}`,
       newCount: (count: string | number) => `${count} new`,
       noSources: "No sources yet",
@@ -308,7 +310,7 @@ export default {
       latestItem: "Latest item",
       longestGap: "Longest gap between items, last 12 months",
       blockWorkflow: "Workflow",
-      filteredOut: (state: string) => `Of ${state}: filtered out by a Smart filter`,
+      filteredOut: (state: string) => `Of ${state}: filtered out`,
       blockReading: "Reading and keeping",
       openedOnce: "Opened at least once",
       inBasket: "In at least one basket",
@@ -335,13 +337,6 @@ export default {
     engineNotice: {
       starting: "Getting your PURSS ready. New items will appear soon. You can already add sources and organise them.",
       delayed: "New items are delayed. Everything you have is still here.",
-    },
-    mutedNotice: {
-      showing: "Showing items that match your muted words.",
-      hidden: (text: string) => `${text}.`,
-      hideThem: "Hide them again",
-      showIt: "Show it",
-      showThem: "Show them",
     },
     comingUp: {
       title: "Coming up",
@@ -561,13 +556,6 @@ export default {
       bytes: {
         small: (n: number) => `${n} B`,
         units: ["KB", "MB", "GB", "TB"],
-      },
-    },
-    mutedWords: {
-      furtherDown: "Items further down may be hidden by muted words",
-      hidden: (count: number, formatted: string, atLeast: boolean) => {
-        const items = `${formatted} ${count === 1 ? "item" : "items"}`;
-        return `${atLeast ? "At least " : ""}${items} hidden by muted words`;
       },
     },
     planLimits: {

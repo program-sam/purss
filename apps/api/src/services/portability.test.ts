@@ -18,6 +18,7 @@ import { reconcile, usedBytes } from "./storage.ts";
 import { applyImport, reconnectSource, stageImport, streamExport } from "./portability.ts";
 import { OPTIONAL_SECTION_NAMES, parseArchive, SECTION_NAMES, sha256Hex } from "./archive-format.ts";
 import { setShareNote } from "./shares.ts";
+import { getPreferences } from "./preferences.ts";
 import { HttpError } from "../http.ts";
 import { deleteAnnotation, putAnnotation } from "./annotations.ts";
 import { setItemReminder } from "./item-reminders.ts";
@@ -719,4 +720,15 @@ test("an archive written before versions said it was cut short imports every ver
   assert.ok(parseArchive(rebuild(old)).items.every((i) => i.versions.every((v) => v.contentOmitted === false)));
   applyImport(b, pb, stageImport(b, pb, rebuild(old)).token);
   assert.deepEqual(b.db.all<{ content_omitted: number }>("SELECT content_omitted FROM item_versions").map((r) => r.content_omitted), [0]);
+});
+
+test("an archive that carries a preference this version does not have imports the others and leaves that one out", async (t) => {
+  const { a, b, pa, pb, cleanup } = twoAccounts();
+  t.after(cleanup);
+  seedLibrary(a, pa);
+  const { doc } = await exportDoc(a, pa);
+  const old = rebuild({ ...doc, preferences: { ...doc.preferences, density: "compact", retiredSetting: [{ text: "one", until: null }] } });
+  applyImport(b, pb, stageImport(b, pb, old).token);
+  assert.equal(getPreferences(b, pb.accountId).density, "compact");
+  assert.ok(!b.db.get<{ value: string }>("SELECT value FROM preferences WHERE account_id = ?", pb.accountId)!.value.includes("retiredSetting"));
 });

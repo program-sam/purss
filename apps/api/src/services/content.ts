@@ -180,6 +180,24 @@ const BARE_ADDRESS = /^<?[^\s@()<>]+@[^\s@()<>]+>?$/;
 /** Initials after a surname, as journal feeds split them: one person's "S." is not repeated by another's. */
 const INITIALS_ONLY = /^(?:\p{Lu}\.?[\s-]*)+$/u;
 
+/** A person named in an author line: the name, with the initials parts that follow it. Initials with no name before them stand alone. */
+type AuthorPerson = { parts: string[]; named: boolean };
+function peopleOf(author: string): AuthorPerson[] {
+  const people: AuthorPerson[] = [];
+  for (const raw of author.split(";")) {
+    const part = raw.trim();
+    const name = (ADDRESS_THEN_NAME.exec(part) ?? NAME_THEN_ADDRESS.exec(part))?.[1]?.trim() ?? (BARE_ADDRESS.test(part) ? "" : part);
+    if (!name) continue;
+    const last = people.at(-1);
+    if (INITIALS_ONLY.test(name) && last) last.parts.push(name);
+    else people.push({ parts: [name], named: !INITIALS_ONLY.test(name) });
+  }
+  return people;
+}
+
+/** The people an author line names, each as one name ("Turin T. C."). */
+export const authorNames = (author: string): string[] => peopleOf(author).map((x) => x.parts.join(" "));
+
 /**
  * An author line as it is shown: each name without the address RSS writes beside it ("podcast@radiofrance.com (Radio France)"
  * is "Radio France"), an address with no name dropped (nothing left to show: null), and a person the engine joined twice
@@ -189,20 +207,9 @@ const INITIALS_ONLY = /^(?:\p{Lu}\.?[\s-]*)+$/u;
  * search and the data export keep what the feed sent.
  */
 export function displayAuthor(author: string | null): string | null {
-  if (!author) return null;
-  // A name, with the initials parts that follow it. Initials with no name before them stand alone.
-  const people: { parts: string[]; named: boolean }[] = [];
-  for (const raw of author.split(";")) {
-    const part = raw.trim();
-    const name = (ADDRESS_THEN_NAME.exec(part) ?? NAME_THEN_ADDRESS.exec(part))?.[1]?.trim() ?? (BARE_ADDRESS.test(part) ? "" : part);
-    if (!name) continue;
-    const last = people.at(-1);
-    if (INITIALS_ONLY.test(name) && last) last.parts.push(name);
-    else people.push({ parts: [name], named: !INITIALS_ONLY.test(name) });
-  }
   const seen = new Set<string>();
   const parts: string[] = [];
-  for (const person of people) {
+  for (const person of author ? peopleOf(author) : []) {
     if (person.named) {
       const key = person.parts.join("\u0000").toLowerCase();
       if (seen.has(key)) continue;

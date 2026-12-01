@@ -6,7 +6,7 @@ import type { App, Principal } from "../app.ts";
 import { emit } from "../app.ts";
 import { HttpError, badRequest, conflict, notFound, nowIso } from "../http.ts";
 import { detectKind, displayAuthor, excerpt, findDoi, toText } from "./content.ts";
-import { insertItem } from "./item-store.ts";
+import { insertItem, setCategories } from "./item-store.ts";
 import { server } from "@purss/translations/server";
 
 /*
@@ -93,6 +93,7 @@ export function resolveEntry(app: App, p: Principal, id: string, action: Reconci
         app.db.run("INSERT INTO external_ids (id, account_id, item_id, engine_user_id, external_id, stream_id, original_guid, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           newId("ext"), p.accountId, target, row.engine_user_id, entry.externalId, entry.streamId, entry.originalGuid, nowIso());
       }
+      if (entry.categories) setCategories(app, target, entry.categories);
       app.db.run("UPDATE reconciliation_queue SET status = 'matched', candidate_item_id = ? WHERE id = ?", target, id);
       return { status: "matched", itemId: target };
     }
@@ -109,7 +110,7 @@ export function resolveEntry(app: App, p: Principal, id: string, action: Reconci
       kind: detectKind({ sourceKind: source.kind, url: entry.url, doi, enclosures: entry.enclosures }),
       title: entry.title,
       url: entry.url, author: entry.author, summaryHtml: entry.summaryHtml, contentHtml: entry.contentHtml, imageUrl: entry.imageUrl,
-      durationSeconds: null, doi, curatorNote: null, publishedAt: entry.publishedAt, discoveredAt: entry.crawledAt, enclosures: entry.enclosures,
+      durationSeconds: null, doi, curatorNote: null, publishedAt: entry.publishedAt, discoveredAt: entry.crawledAt, enclosures: entry.enclosures, categories: entry.categories,
       isNew: false, // history coming back from a restored engine is not "new since you last looked"
       reason: "reconciled feed item",
     });
