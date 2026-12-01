@@ -1,12 +1,11 @@
-// Acceptance journey for Home's lists, reading progress, muted words and list filters, against the real API
+// Acceptance journey for Home's lists, reading progress and list filters, against the real API
 // serving the built web app (no FreshRSS, egress or worker: no podman and no network). Seeded like tests/acceptance/offline.ts:
 // sources and items posted through the sync path the worker uses, written to the throwaway database before the API starts.
 //
 // Checks, in a desktop browser unless said: reading progress counts only a person's own scrolling (a script's jump to the end and
 // Tab moving focus to the bottom save nothing; the wheel does), reopening goes back to where the item was left, an item that fits
 // the screen counts after twenty seconds; Home's rows above the boxes start closed and stay open once opened; To read lists what was put aside, a collection hidden on Home is left out of
-// it, and the boxes below list only Undecided items, whether a row is open or closed; a muted word is saved in Settings and lists say how many items it
-// leaves out and can show them; the filter menu's Short length and a collection's Sources drop-down narrow a list; a row
+// it, and the boxes below list only Undecided items, whether a row is open or closed; the filter menu's Short length and a collection's Sources drop-down narrow a list; a row
 // action's tip shows on mouse hover and keyboard focus but not after a tap on a phone, where the undo toast says what happened; on a
 // phone the open drawer's Settings and planUsage sit at its bottom.
 // Keyboard focus never falls to the page: a row that leaves its list (Ignore, `r`) hands it to a row that stays or to the list's heading,
@@ -102,7 +101,7 @@ async function waitFor(what: string, fn: () => Promise<boolean>, ms: number): Pr
   throw new Error(`Timed out waiting for ${what}`);
 }
 
-type Seed = { ids: Record<string, string>; reading: string; radio: string; almanac: string; focus: string; channel: string };
+type Seed = { ids: Record<string, string>; reading: string; almanac: string; focus: string; channel: string };
 const TITLES = ["Long essay", "Second essay", "Medium note", "Tiny abstract", "Night forecast", "Wire story 3"];
 
 /** The throwaway library: a collection shown on Home with a long article, a medium one, a tiny abstract and a busy source; one hidden from Home. */
@@ -128,7 +127,7 @@ function prepare(): Seed {
       entry("feed/1", { title: "Medium note", contentHtml: paras(14), publishedAt: at(20), crawledAt: at(19) }),
       entry("feed/1", { title: "Tiny abstract", contentHtml: "<p>A very short abstract of three lines that fits the screen without any scrolling at all.</p>", publishedAt: at(30), crawledAt: at(29) }),
       entry("feed/1", { title: "Short film", summaryHtml: "<p>A film about low water.</p>", publishedAt: at(25), crawledAt: at(24) }),
-      ...["Night forecast", "Crackle on long wave", "Numbers stations"].map((title, i) => entry("feed/2", { title, summaryHtml: `<p>${title}: an hour of quiet radio, football edition.</p>`, publishedAt: at(40 + i), crawledAt: at(39 + i) })),
+      ...["Night forecast", "Crackle on long wave", "Numbers stations"].map((title, i) => entry("feed/2", { title, summaryHtml: `<p>${title}: an hour of quiet radio.</p>`, publishedAt: at(40 + i), crawledAt: at(39 + i) })),
       ...Array.from({ length: 14 }, (_, i) => entry("feed/3", { title: `Wire story ${i + 1}`, summaryHtml: `<p>Busy wire story ${i + 1}.</p>`, publishedAt: at(1 + i), crawledAt: at(i) })),
     ]));
     // A source followed from now: what its feed already had is stored as Ignored, and stays off Home.
@@ -153,7 +152,7 @@ function prepare(): Seed {
     changeState(app, p, id("Medium note"), { workflow: "toread", expectedRevision: rev(id("Medium note")) });
     app.db.run("UPDATE items SET kind = 'video' WHERE title = 'Short film'");
     changeState(app, p, id("Short film"), { workflow: "toread", expectedRevision: rev(id("Short film")) });
-    return { ids: Object.fromEntries(TITLES.map((t) => [t, id(t)])), reading: reading.id, radio: hidden.id, almanac, focus, channel };
+    return { ids: Object.fromEntries(TITLES.map((t) => [t, id(t)])), reading: reading.id, almanac, focus, channel };
   } finally {
     app.db.close();
   }
@@ -550,23 +549,7 @@ async function main(): Promise<void> {
     await page.getByRole("heading", { name: copy.words.home }).waitFor();
     step("a source followed from now has its backlog Ignored: off Home and out of the counts, found by search, and shown on its own page on request");
 
-    // ---------- muted words, filters ----------
-    await page.getByRole("button", { name: SETTINGS }).first().click();
-    await page.getByRole("dialog").waitFor();
-    await page.getByLabel(copy.dialogs.mutedWords.wordLabel).fill("football");
-    await page.getByLabel(copy.dialogs.mutedWords.howLong).selectOption("week");
-    await page.getByRole("button", { name: copy.dialogs.mutedWords.mute, exact: true }).click();
-    await page.locator('ul[aria-label="Muted words"] li').waitFor();
-    await page.keyboard.press("Escape");
-    await page.goto(`${origin}/app/c/${seed.radio}?filter=all`);
-    await page.locator(".muted-notice").waitFor();
-    assert.match(await page.locator(".muted-notice").innerText(), new RegExp(esc(copy.lib.mutedWords.hidden(3, "3", false))));
-    assert.equal(await page.locator("main .irow").count(), 0, "the items stay out of the list");
-    await page.getByRole("button", { name: copy.components.mutedNotice.showThem }).click();
-    await page.locator("main .irow").first().waitFor();
-    assert.equal(await page.locator("main .irow").count(), 3, "and come back when asked");
-    step("a muted word saved in Settings leaves matching items out of a list, with a count and a way to show them");
-
+    // ---------- filters ----------
     await page.goto(`${origin}/app/c/${seed.reading}?filter=all`);
     await page.locator("main .irow").first().waitFor();
     await page.getByRole("button", { name: `Sources: ${copy.shell.sourceFilter.all}` }).click();

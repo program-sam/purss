@@ -209,7 +209,7 @@ Lists, filter collections, shared pages and assistants read items through one ty
   carries a highlight or note) and the readable-copy states a rule can ask for (`services/capture-state.ts`). A public page applies the
   same rule except that highlights and notes do not make an item public. A list's total is added up from the account's counts
   (`services/counts.ts`) when that is cheaper than counting rows; the tests hold the two to a model of the items
-  (`item-view.test.ts`). What narrows a list further (source chips, type, length, search, muted words, Home's boxes) and its order are the
+  (`item-view.test.ts`). What narrows a list further (source chips, type, length, search, Home's boxes) and its order are the
   list's own (`services/items.ts`).
 - **Sorts come from a fixed list:** newest, oldest, source, title and kept time. Ties break on the item ID, so
   an order is deterministic.
@@ -292,13 +292,8 @@ working and failed text saves, and prunes notifications. `POST /api/activity/vis
 minutes of quiet) and `GET /api/home` returns, read-only, what Home says before its boxes (filter collections
 leave out what Home leaves out, `services/home-sources.ts`; the put-aside rows are `toRead` for articles, `toWatch` for videos and `toListen` for podcasts, each the queue of its kind: In progress items first, then To read, oldest first). `GET /api/items?scope=toread` is that queue as a page: every To read and In progress item of the account, In progress first (two runs, as Home's lists have, each in the list's own order), found by state in the account's `item_state` index. `GET /api/items?mix=home` is a list as Home shows it (its boxes
 and its one feed, with `filter=undecided`: Undecided items only; the *Only new* layout's with `filter=new`): only sources with a box on Home, Undecided items first and then the rest the filter allows, newest first within each, listed as two
-runs in date order and paged from a snapshot of the newest item when paging began. A box's first page (scope a collection or `loose`) has a `total`, the items the box holds less those the muted words match (null when
-those were counted in part), so the box can say how many more it holds than it shows; Home's one feed has none. Lists also take `type`, `length`, `source`, `without` (one source left out) and
-`capture=failed`; with `mix=home` these narrow what Home would show (hidden collections stay out). Unless `muted=show`, lists leave out the items the person's muted words match (title or summary, whole words, kept in the preferences; matched on the row
-a query looks at by the SQL function `purss_muted`, so the cost follows the rows looked at, never other accounts or how many items a word matches; words are
-compared as the text index compares them, so accents are dropped from Latin letters only, and a section or page asks about the rows it takes once they are in
-order); the first page says how many (`mutedHidden`, counted among the first 1,000 candidates; `mutedHiddenAtLeast` says when a longer list was counted in part,
-and Home's To read `total` is then an upper bound, `totalAtMost`). `mix=home` refuses `q` and any order but newest.
+runs in date order and paged from a snapshot of the newest item when paging began. A box's first page (scope a collection or `loose`) has a `total`, the items the box holds, so the box can say how many more it holds than it shows; Home's one feed has none. Lists also take `type`, `length`, `source`, `without` (one source left out) and
+`capture=failed`; with `mix=home` these narrow what Home would show (hidden collections stay out). `mix=home` refuses `q` and any order but newest.
 The web app asks again for what it shows when the page or the app comes back to the front, so changes made on another device show up.
 The search index records which version it is being rebuilt for and how far it got, for items and for the person's notes, so an interrupted rebuild is
 never mistaken for a finished one of another version. `GET /api/activity` summarises the job queue, the sync checkpoint and recent
