@@ -376,7 +376,7 @@ mark.anno:focus-visible{outline:2px solid var(--accent-line);outline-offset:2px}
 .bf-list>legend+*{margin-top:8px}
 .bf-chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0}
 .bf-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 4px 2px 10px;border-radius:99px;font-size:13px;font-weight:700;border:1px solid var(--line-2);background:var(--surface-2)}
-.bf-chip.keep{background:var(--tint);border-color:var(--tint-bd)}
+.bf-chip.bf-keep{background:var(--tint);border-color:var(--tint-bd)}
 .bf-chip span{min-width:0;overflow-wrap:anywhere}
 .bf-chip small{flex:none;color:var(--ink-3)}
 .bf-chip button{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:99px}

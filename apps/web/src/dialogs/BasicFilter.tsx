@@ -116,7 +116,7 @@ function ConditionList({ side, rule, values, draft, onDraft, onRule }: { side: S
   return (
     <fieldset className="field bf-list"><legend className="lbl">{label}</legend>
       {rule[side].length ? <ul className="bf-chips">{rule[side].map((c) => (
-        <li key={`${c.field}:${c.value}:${c.wholeWords}:${c.matchCase}`} className={`bf-chip ${side}`}>
+        <li key={`${c.field}:${c.value}:${c.wholeWords}:${c.matchCase}`} className={`bf-chip bf-${side}`}>
           <small>{t.fields[c.field]}</small><span dir="auto">{c.wholeWords ? c.value : t.anywhere(c.value)}</span>{c.matchCase ? <small title={t.matchCase}>{t.matchCaseMark}</small> : null}
           <button type="button" aria-label={t.removeCondition(c.value)} onClick={() => onRule(withoutCondition(rule, c))}><Icon name="x" /></button>
         </li>))}</ul> : null}
