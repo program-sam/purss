@@ -8,9 +8,9 @@ All of it is in `src/en/`:
 
 | Import | Audience | Files |
 |---|---|---|
-| `@purss/translations/app` | the web app, which the desktop and mobile apps also run | `app/words.ts` (what several places say), `app/screens.ts` (Home, lists, the item panel, the sidebar, menus and notices), `app/dialogs.ts`, `app/account.ts` (signing in, the account, the mobile and desktop apps, downloads), `app/admin.ts`, `app/features.ts` (your data, publishing, connected apps, assistants, review, Discovery) |
+| `@purss/translations/app` | the web app, which the desktop and mobile apps also run | `app/words.ts` (what several places say), `app/screens.ts` (Home, lists, the item panel, the sidebar, menus and notices), `app/dialogs.ts`, `app/account.ts` (signing in, the account, the mobile and desktop apps, downloads), `app/admin.ts`, `app/features.ts` (your data, publishing, connected apps, assistants, review, Discovery), `app/send.ts` (Share…, Send, the card a person received, the page a link in an email opens, Send's Settings and administration) |
 | `@purss/translations/site` | the public site (`apps/site`) | `site.ts`, one section per page source, and its `words` |
-| `@purss/translations/server` | what the server sends to people: API errors, emails, public pages, source messages, the push relay's fallback notification | `server/api.ts`, `server/sources.ts`, and the `words` in `server/index.ts` |
+| `@purss/translations/server` | what the server sends to people: API errors, emails, public pages, source messages, Send's errors, email, notification and pages, the push relay's fallback notification | `server/api.ts`, `server/sources.ts`, `server/send.ts`, and the `words` in `server/index.ts` |
 | `@purss/translations/extension` | the browser extension | `extension.ts` |
 | `@purss/translations/common` | text the app and the server share (`packages/domain`), including the store and download names | `common.ts` |
 | `@purss/translations/ui` | the shared UI kit (`packages/ui`) | `ui.ts` |

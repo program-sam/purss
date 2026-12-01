@@ -144,6 +144,21 @@ used, and the old one is told), opens the spent sign-up link and signs up again 
 reset with an unknown address (same answer, no message) and with the address, sets a new password from the emailed
 link, checks the notice, that the first browser was signed out, and that only the new password works.
 
+## Send
+
+`tests/acceptance/send.ts` runs after the account email journey (alone: `node tests/acceptance/send.ts` after `npm run build`; free ports; with
+`PURSS_SHOTS=<directory>` it also saves a screenshot of every screen in light, dark and phone width and the emails' HTML there). It starts a local SMTP
+server and an installation with email, two people with confirmed addresses, one with a library, a published basket, a private source and an item in Arabic,
+and an administrator. The sender opens **Share…** from an item's row menu (Send and Copy link, no Publish), sends the item with a note, sends an Arabic item to an
+address with no account, sends a source with a double tap (one request), and from a published basket's Share sees Publish's Manage and sends its page; the address box
+suggests what was sent to before and works from the keyboard (arrows, Enter chooses and never sends, Esc closes the list and not the dialog, Shift+Delete forgets); offline,
+Share says so and turns Send off. The emails have a fixed subject, the sender's name and address, Reply-To and the note. The receiver finds the three cards pinned in the bell
+(*Mark all as seen* leaves them), keeps one in a basket, follows another's source through the ordinary lookup and reports it, and blocks the sender from the third; Settings
+lists the blocked sender with Unblock and turns cards off and on. The link in an email, opened signed out, loses its fragment at once, asks the server nothing until **Show**, then
+sends one POST with no referrer and stores nothing, and its Keep leads to signing in and back to the ordinary Keep dialog with nothing of the send; a reload and a made-up link each say one sentence.
+Signed in, Keep opens the ordinary Keep dialog. The administrator finds the report among the reports (marked Send), reads the card as reported, pauses the sender with a reason, sees the
+counts, and the sender is told at Share; resuming brings Send back. Finally a hold (Send's key was lost) shows its warning, needs a tick to clear, and clearing brings Send back.
+
 ## Browser extension and bookmarklets
 
 `tests/acceptance/extension.ts` runs last in `npm run test:e2e` (alone: `node tests/acceptance/extension.ts`

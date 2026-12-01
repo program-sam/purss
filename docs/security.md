@@ -269,7 +269,7 @@ account can't sign in and its sessions, apps and codes end at once (assistants s
 resume with the account).
 
 The Administration area has fixed, audited operations: health, jobs (retry or cancel), accounts
-(display name, email address, status, storage use, limits), invitations, reports about published pages,
+(display name, email address, status, storage use, limits), invitations, reports about published pages and about what was sent with Send, counts per sender, pausing a sender,
 Smart filter and assistant switches, the installation's news and the audit log. It shows no item
 titles, reading history, notes, tokens or sign-in details; the one trace of what accounts follow is
 the bridge log's list of failing public sources (a Telegram channel name, for instance), kept with no
@@ -491,6 +491,79 @@ default (`PURSS_SMTP_SECURITY` can be `tls` or, for a relay on a private network
   never a body, subject or link, and is purged after 90 days. Spent links are purged after a day.
 - Digests and reminders are sent only when the person keeps them on and to a confirmed address. They
   carry titles from the account's own library (a digest leaves out private sources' titles).
+- Send's email (below) is the one message that carries words nobody at the recipient's end chose. It has its own queue and
+  lane, which waits for account mail, and its own health, so its faults never change what open sign-up checks.
+
+## Send
+
+Send lets a signed-in person email one thing (an item, a source or a published page of theirs) to one address, with an optional
+note. If an account holds that address, the same thing also arrives there as a card. There is no inbox, reply, receipt or chat, no
+bulk sending and none by assistants, and nothing is sent from the offline outbox: a send can't be undone, so it is never queued on a device.
+
+- **Who sends.** An account with a confirmed address that isn't suspended, being deleted or paused by an administrator. Senders are never
+  anonymous: the email shows their name and confirmed address, replies go to that address (`Reply-To`) and the dialog says so.
+- **What is sent.** The card is projected on the server from the sender's own id, from an allowlist of public fields (title, a summary of at
+  most 280 characters, the source's name and colour, the thing's address and the address that follows its source). Private sources and their items,
+  addresses that carry a key (a user name, or a path or query piece that names a credential such as `token`, `api_key`, `password`
+  or `sig`, whatever its length, as a `name=value` piece or as a segment with another after it; a path is decoded until it stops changing, and one that can't be decoded is refused), that name this machine or a local network or a reserved or special-use name (`.local`, `.internal`, `.test`, `.example`, `.invalid`,
+  `.onion`, `.home.arpa`, `.lan`, `.corp` and the like, or no dot at all) or a private or reserved address, that use the port of a service that isn't the web, or that are a
+  `bridge:` descriptor are refused, and no address keeps a fragment (it could carry a key or be an app's route). The check is on the address's text: nothing is looked up
+  for a send, so a public-looking name that points at a private address is not caught here. A source's Open original is its site, else its public feed address; its Follow is
+  its public http(s) feed, or, for a bridged source, its page when the connectors' own offline reading of that page names the same source; otherwise there is none. A published page must be live
+  when it is sent and again when its link is opened. A note is one line of at most 280 characters that can't hold a web address; that is an extra, not the boundary.
+- **Cleaned text.** Control, line-break and direction characters, zero-width spaces and the like are removed from every string someone else chose
+  (the sender's name and note, the title, summary and source's name) when it is stored; in the email each is escaped and, wherever a word reads as
+  a web address (a scheme, `www.`, a name with a top-level domain, an email address), broken with zero-width spaces so no mail program
+  makes a link of it, in the text and the HTML part alike. The email's only links are its two equal buttons (Open in PURSS, Open original, with
+  the host shown beside it), the source's follow page and the opt-out and report pages; its subject is fixed and holds no word of the sender's or the publisher's.
+- **No difference for the sender.** Accepting a send depends only on the sender's own data and the request, and always answers
+  `{ ok: true }`: whether the address has an account, is confirmed, is blocked, receives sends or has opted out, whether the address or the
+  installation has had enough, and whether anything was delivered are decided afterwards and kept nowhere the sender can read, in nothing charged to their
+  storage and in no event on their stream. A test runs the same send in two installations, with and without an account behind the address
+  in each of these states, and compares everything the sender can read byte for byte. The same request sent again (its id and its content, kept as an HMAC under the
+  Send key, never a plain hash) is answered first, as it was, whatever has changed since (a pause, a hold, a limit); another request under a used id is refused; every other request
+  meets the rules in order: the pace limit, availability, then a queue or disk that is full, which gets one answer for everyone (`503 send_busy`, whatever the address), and then the request itself.
+- **Limits.** Per sender, over a rolling 24 hours, counted from the attempts in the database (so a restart forgets nothing and forgetting an
+  address changes nothing): sends, and addresses not sent to before. Hosted installations fix them by plan; self-hosted ones set them. Three
+  sends to one address a day are made across all senders, and the installation has a daily ceiling; those two drop a send silently, and count
+  records that name an address's HMAC and a time and no sender or send, kept 24 hours, so deleting an account or its sends gives nothing back. A send not yet decided or a message not
+  yet sent that is more than a day old is dropped by the maintenance step whether or not anything is draining. The installation accepts at most 500 sends in ten minutes and 5,000 in a day
+  (more when its ceiling is set higher), counted from rows written when a send is accepted that nothing afterwards changes, so a `503 send_busy` never tells anything about an address; the queue can only hold what was accepted. A person holds at most 1,000
+  cards (received and imported together, as an export and an import hold them): past that no card is made and the email still goes. The one
+  sentence a sender is shown is "You've sent a lot today. You can send again tomorrow." Limits are in no plan, pricing or user text:
+  [self-hosting](self-hosting.md#send) is where administrators read them.
+- **A person's controls.** A member may turn receiving off (*Settings → Notifications and New*), block a sender (no more cards from them; the email still
+  goes), report a card, and remove it. Anyone may opt out from the email: of all Send email to the address, or of one sender's. An opt-out and a block made from an email
+  are kept as an HMAC of the address under `secrets/send-key`, never as the address.
+- **The links.** `/app/sent#<token>` is a bearer link: the token (32 random bytes, kept as SHA-256) sits in the fragment, which no server, proxy or
+  scanner sees, and the app reads the preview with a POST that is not cached and sends no referrer; anyone the email is forwarded to can open it, and the dialog
+  says so. Reading changes nothing and makes no card (a signed-in account that wants it uses the ordinary keep or follow). A link stops when the
+  sender leaves, a page is paused, taken down or stopped, or after 90 days. The opt-out and report links carry a sealed token (AES-256-GCM under
+  the Send key) for one address and one purpose. Their pages sit outside `/api`, are served before any session is looked up, read no cookie,
+  take only a small form (so a mail program's one-click POST works, with no Origin or CSRF check, which only guard a session), never redirect, answer the same for a
+  good token and a bad one, and change nothing on a GET (a scanner opening them does nothing). Their tokens are in the address's path, so a reverse proxy's access log holds
+  them; each can only stop email to, or report an email to, the one address it was made for. `List-Unsubscribe` and `List-Unsubscribe-Post` are
+  sent only when the administrator says (`PURSS_SEND_ONE_CLICK=1`) that DKIM covers them and the installation's address is https; PURSS can't tell whether it does.
+- **The lane.** A message is sealed in its own table (`send_queue`), sent one at a time after account mail, claimed before it is handed to the server
+  (the claim checks opt-outs, the sender, the thing, expiry and the on and hold switches again), retried only when the server positively didn't take it (its address couldn't be
+  connected to or its name found, the login or TLS was refused, or it answered 4xx to MAIL FROM, an address or DATA), and never sent again otherwise: a server that closes or resets the connection after
+  taking the whole message looks, to the mail library, like one that never opened it, so a close or a reset is never taken as "not taken". The pause between two messages holds across calls, and account mail is looked at again after it. Account mail keeps its own retry rule. Message-IDs are stable per send. The administrator's SMTP server and its reputation are
+  shared with account mail: a flood of sends could cost deliverability. The ceiling, the per-sender limits, the pause and `PURSS_SEND=off` are the controls; separate SMTP settings for Send are not built.
+- **Reports and administrators.** A report (from a card or an email) keeps the card as it was reported, the note, the reason and the sender. Administrators see
+  those, and counts for each sender (attempts, new addresses, reports, refusals, opt-outs), never what a sender sent otherwise or to whom. They can dismiss
+  a report and pause a sender, with a reason and a recent sign-in. An email reports a send once; the report and its audit event are written together and name no token and no address. The audit log names these actions `send_report`, `send_report_dismiss`, `send_block`, `send_pause`,
+  `send_resume` and `send_hold_clear`.
+- **Keys and holds.** `secrets/send-key` makes the address HMACs and seals the opt-out and report tokens; its fingerprint is kept in the database. A key
+  that is missing while an opt-out or a fingerprint exists is never made again, a different key and a restore each put Send on hold, and an administrator
+  clears the hold (with a recent sign-in), knowing that opt-outs made after the backup being restored are lost with it. Clearing it on a key that isn't the one the opt-outs
+  and the waiting messages were made under drops them (the opt-outs and blocks by address could never match, and the messages carry links sealed under the old key), and says how many; with the original key back it drops nothing, and a restore's hold drops what was waiting.
+  A restore does all this to a staged copy and renames it into place last (a restore that fails leaves the database that was there, and its log files, as they were), and replaces every send's preview token: old preview links (`/app/sent#…`) stop working after a restore. The opt-out and report links keep working as long as the Send key came back with the backup (they are sealed under it, not looked up by a stored hash); without the key they record nothing, and Send is on hold anyway. For an email sent after the backup only the opt-out from everyone still works: a report, or an opt-out from one sender, needs the send's row, which the restored database doesn't have. Without a key, nothing records an opt-out. An opt-out or report page acts only on a bounded form (urlencoded or multipart) that says what it wants; any other kind of body does nothing.
+- **What is stored.** A sender's remembered addresses are in the database as typed, in lower case, until they forget them; a non-member's address is
+  nowhere else readable: the email, with it, is sealed until the send is decided, and the send log keeps a masked address. Sends, links and cards expire after 90
+  days. Deleting an account stops what it sent and removes its sends, counts, remembered addresses, cards and blocks; cards others received stay theirs.
+- **Limits of these controls.** The link is a bearer link, and a forwarded email carries it. Dispatch takes place after the answer, so the sender's request takes the
+  same time whoever the address belongs to, but nothing here claims to hide a difference that load on the machine could show. A person who has been sent
+  something can't recall it. PURSS does not check what the publisher's page says; Send shows its words and its address, nothing more.
 
 ## Updates of the mobile and desktop interface
 
@@ -572,7 +645,7 @@ On the official hosted service (`PURSS_MODE=hosted`):
 Anyone with access to the machine that runs PURSS (the server's file system, its containers, its
 database, its backups) can read:
 
-- **The product database**, in plain SQLite: every account's email address and display name, items,
+- **The product database**, in plain SQLite: every account's email address and display name, the addresses people remembered for Send, items,
   readable copies, browser captures, notes, highlights, baskets, sources, reading state and settings.
   It holds only hashes of passwords, setup codes, invitations, sessions, tokens, codes and email
   links, and public keys of passkeys.
@@ -605,7 +678,7 @@ Data leaves the server in these cases:
 | Wake requests | The push relay, then Google or Apple, by handle without content | The person, per phone; the administrator |
 | Post text for Smart filters | Jev (TypeSafe or OpenRouter) | The administrator's key and the person's filter |
 | What an assistant reads | The assistant's AI provider | The person's switch and grant |
-| Email | The administrator's SMTP server | The administrator |
+| Email, Send's included (the sender's name, confirmed address and note, and what was sent) | The administrator's SMTP server, then the recipient's mail provider | The administrator; for Send, the sender |
 | Sign-in | The configured OpenID Connect sign-in provider, which learns that a sign-in happened | The administrator |
 | Lookups when no feed is found, and names typed into Add source's search | Wikidata, Crossref, Apple's podcast directory | Automatic, only as described above; a search only when the person presses *Search* |
 | Changes to a subscription (hosted) | The billing service | The administrator |

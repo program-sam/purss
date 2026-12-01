@@ -101,6 +101,7 @@ variables `compose.yaml` refers to:
 | `PURSS_SIGNUP_DAILY_LIMIT` | `50` | Most open sign-ups accepted per day |
 | `PURSS_DEFAULT_ALLOWANCE_BYTES` | empty | Hosted mode's allowance for new accounts; empty means no limit |
 | `PURSS_SMTP_HOST` … `PURSS_MAIL_FROM` | empty | Optional outgoing email; see [Outgoing email](#outgoing-email) |
+| `PURSS_SEND`, `PURSS_SEND_FROM`, `PURSS_SEND_ONE_CLICK`, `PURSS_SEND_DAILY_LIMIT`, `PURSS_SEND_NEW_ADDRESSES`, `PURSS_SEND_PER_ADDRESS`, `PURSS_SEND_CEILING` | empty | Send, emailing one thing to one address; see [Send](#send) |
 | `PURSS_ASSISTANT_OAUTH` | empty | Assistants signing in with OAuth: on in hosted mode; `on` opts in when self-hosted (needs https) |
 | `PURSS_PUSH_RELAY_URL` | unset | Phone notifications go through the project's relay; set it empty (`PURSS_PUSH_RELAY_URL=`) or `off` to turn them off |
 | `PURSS_APP_ANDROID_CERT_SHA256`, `PURSS_APP_ANDROID_PACKAGE`, `PURSS_APP_IOS_APP_ID` | empty | The mobile app builds this installation vouches for, so they can use its passkeys; see [Configuration](#configuration) |
@@ -536,6 +537,40 @@ server you name:
 | `PURSS_SMTP_USER`, `PURSS_SMTP_PASSWORD` | empty | Login, if the server needs one |
 | `PURSS_MAIL_FROM` | (required with a host) | Sender, for example `PURSS <purss@example.com>`; the server must allow it |
 
+### Send
+
+With outgoing email set up, a person can email one thing (an item, a source or a published page of theirs) to one address, with an optional
+note. A member's PURSS also gets it as a card (*Sent to you*) and a notification. The email is sent as the sender's PURSS, comes from
+`PURSS_SEND_FROM` (or `PURSS_MAIL_FROM`), carries the sender's name and confirmed address in its body and as `Reply-To`, and has two links to opt out
+and to report. Nothing else is sent to anyone: no replies, receipts or reminders.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PURSS_SEND` | `on` | `off` turns Send off for everyone: what waits to be sent is dropped at the next start |
+| `PURSS_SEND_FROM` | `PURSS_MAIL_FROM` | A separate sender for Send's email, for example `PURSS Send <send@example.com>`, so a provider can tell it from account mail; the server must allow it |
+| `PURSS_SEND_ONE_CLICK` | `0` | `1`: add `List-Unsubscribe` and `List-Unsubscribe-Post` headers (when `PURSS_PUBLIC_ORIGIN` is https). Set it only when your mail server signs these headers with DKIM; PURSS can't check. The body's opt-out link is always there |
+| `PURSS_SEND_DAILY_LIMIT` | `100` | Self-hosted: most sends one person makes in 24 hours (hosted installations fix 10 on Free and 100 on a paid plan) |
+| `PURSS_SEND_NEW_ADDRESSES` | `25` | Self-hosted: most addresses one person sends to in 24 hours that they hadn't sent to before (hosted: 3 on Free, 25 on a paid plan) |
+| `PURSS_SEND_PER_ADDRESS` | `3` | Most sends one address gets in 24 hours, from everyone together; the rest are dropped without telling the sender |
+| `PURSS_SEND_CEILING` | `1000` | Most sends this installation hands on in 24 hours; the rest are dropped without telling the sender |
+
+A sender who reaches their own limit is told "You've sent a lot today. You can send again tomorrow." and nothing about the numbers. They are not
+shown on any plan or pricing page. The per-address and installation ceilings are counted from records that name no sender, so deleting an account gives nothing back. When more than 500
+sends were accepted in the last ten minutes (or 5,000 in a day, more if `PURSS_SEND_CEILING` is higher), or the disk is down to its reserve (`PURSS_DISK_RESERVE_BYTES`), a new send is answered `503` with one neutral message, the same for everyone whatever the address; what has waited more than a day is dropped.
+
+- **Mail lane.** Send's email is queued apart from account mail (`send_queue`, sealed with `secrets/mail-queue-key`) and goes one message at a time after
+  account mail has had the mail server. Its health is kept apart too (*Administration → Send*). Both lanes share your mail server and its reputation, so a flood of
+  sends could hurt deliverability of account mail; the ceiling, the per-person limits, pausing a sender and `PURSS_SEND=off` are what you have to stop one. Separate mail server settings
+  for Send are not built. Mail you send as the installation should have SPF and DKIM set up at your mail provider; PURSS can't see whether it has.
+- **Reports and senders.** *Administration* lists reports about what was sent (the card as it was reported, the note and the sender), counts per sender, and can
+  pause a sender with a reason (with a recent sign-in). It shows nothing else of what people send or to whom.
+- **The Send key.** `secrets/send-key` is made at the first start. The address of someone who opted out is kept only as an HMAC under it, so a lost or changed key would silently forget every opt-out:
+  PURSS notices (it keeps the key's fingerprint in the database), refuses to make a new key while an opt-out or a fingerprint exists, and puts Send on hold. A restore puts Send on hold too, drops
+  what was waiting to go, replaces every link's token so links from before it stop, and says that opt-outs made after the backup are lost with it (the restore is staged and renamed into place last, so one that stops leaves no database to start). Sending stays off until an administrator clears the hold in *Administration → Send*
+  (with a recent sign-in). Clearing it with a key that isn't the one the opt-outs were made under (a new key, or a changed one) drops the opt-outs and blocks by address that could never match it and the messages waiting, and says how many;
+  with the original key put back it drops nothing, and a restore's hold drops what was waiting. Back up `secrets/` with the database.
+- **Retention.** A send, its link and a card last 90 days. See [storage and retention](storage-and-retention.md#what-send-keeps).
+
 Invitations and the test message are sent while the person waits. Every other message is first written
 to a queue in the database, sealed with a key in `secrets/mail-queue-key` (made at start-up; the API stops
 with the reason if it can't be), and sent at once. One the mail server can't take yet (it is down, or the
@@ -724,7 +759,7 @@ The restore accepts only the file names a backup holds (the database and `secret
 backup and the target folder), verifies every checksum, refuses backups
 that contain migrations this version
 doesn't know, checks integrity and foreign keys, applies newer migrations, rebuilds the search
-index, and reports any storage-ledger differences
+index, drops what Send was about to send, puts Send on hold until an administrator clears it (opt-outs made after the backup are not in it), and reports any storage-ledger differences
 (`reconcile-usage`). A non-empty target is refused unless `--force`, which moves the existing
 database (and secrets, when the backup includes them) aside with a
 `.replaced-<timestamp>` suffix instead of deleting them. On failure
@@ -773,6 +808,7 @@ Variables read by the code, with defaults. Paths default relative to the reposit
 | `PURSS_SIGNUP` | `invite` | `open` (hosted mode only, with working outgoing email): anyone can create an account; attempts are limited to 30/hour/address and successful creations to 10/hour/address |
 | `PURSS_SIGNUP_DAILY_LIMIT` | `50` | Most open sign-ups accepted per day installation-wide |
 | `PURSS_SMTP_HOST`, `PURSS_SMTP_PORT`, `PURSS_SMTP_SECURITY`, `PURSS_SMTP_USER`, `PURSS_SMTP_PASSWORD`, `PURSS_MAIL_FROM` | off | Optional outgoing email; see [Outgoing email](#outgoing-email) |
+| `PURSS_SEND`, `PURSS_SEND_FROM`, `PURSS_SEND_ONE_CLICK`, `PURSS_SEND_DAILY_LIMIT`, `PURSS_SEND_NEW_ADDRESSES`, `PURSS_SEND_PER_ADDRESS`, `PURSS_SEND_CEILING` | on, mail's sender, off, 100, 25, 3, 1000 | Send; see [Send](#send) |
 | `PURSS_ASSISTANT_OAUTH` | on in hosted mode, otherwise off | `on`: assistants that only connect by signing in (Claude and ChatGPT custom connectors) can use `/mcp` with OAuth as well as with tokens. Needs an https `PURSS_PUBLIC_ORIGIN` (or localhost) reachable from the internet, and `on` over plain http elsewhere stops the API from starting; nothing else to set up. `off` turns it off in hosted mode. See [Assistants](assistants.md) |
 | `PURSS_PUSH_RELAY_URL` | the project's relay | Where the API asks for connected phones to be woken (see the [push relay](../apps/push-relay/README.md)). Unset or `official`: the project's relay; empty or `off`: no phone notifications; or the https address of another relay that holds your own app build's push credentials. Nothing to set up for the official apps |
 | `PURSS_APP_ANDROID_CERT_SHA256` | empty | SHA-256 fingerprints (`AB:CD:…`, comma-separated) of the keys that sign the Android app you hand out. PURSS then serves `/.well-known/assetlinks.json` for it, and the app can sign in and confirm it's you with the phone's passkeys (the same passkeys as in a browser on this address). Get one with `keytool -list -v -keystore release.jks` (or from Play Console → App signing). Needs https |

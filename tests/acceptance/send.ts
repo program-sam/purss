@@ -1,0 +1,642 @@
+// Acceptance journey for Send, against the real API serving the built web app and a local SMTP server (no FreshRSS, worker or
+// network): a person sends an item, an Arabic item and a source to another account's address and a published basket to an address with no
+// account (the emails are read from the mail server), the receiver finds the three cards pinned in the bell and keeps one, looks up a source
+// from another and reports it, and blocks the sender from a card in Arabic, the link in an email is opened signed out (inert until Show, token
+// out of the address, no referrer) and signed in, an administrator reads the report, pauses and resumes the sender, and clears a hold.
+// Run: node tests/acceptance/send.ts (after npm run build). With PURSS_SHOTS=<directory> it also saves a screenshot of every screen
+// (light, dark, phone width and the e-ink display), the accessible tree of the main parts and the emails' HTML there.
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
+import { REPORT_REASON_LABELS } from "@purss/domain";
+import { app as copy } from "@purss/translations/app";
+import { server as serverCopy } from "@purss/translations/server";
+import { claim, ensureClaimCode } from "../../apps/api/src/auth/accounts.ts";
+import { loadConfig } from "../../apps/api/src/config.ts";
+import { createApp } from "../../apps/api/src/main.ts";
+import { htmlOf, startSmtpSink, textOf } from "../../apps/api/src/mail/testing.ts";
+import type { Received } from "../../apps/api/src/mail/testing.ts";
+import { createBasket } from "../../apps/api/src/services/collections.ts";
+import { keepItem } from "../../apps/api/src/services/state.ts";
+import { setSendHold } from "../../apps/api/src/services/send-keys.ts";
+import { applySyncBatch } from "../../apps/api/src/services/sync.ts";
+import { publicationRow } from "../../apps/api/src/features-testing.ts";
+import { library, person } from "../../apps/api/src/send-testing.ts";
+import type { Person } from "../../apps/api/src/send-testing.ts";
+import { TEST_PASSWORD, batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const work = mkdtempSync(path.join(os.tmpdir(), "purss-send-"));
+const dataDir = path.join(work, "data");
+const SHOTS = process.env.PURSS_SHOTS ? path.resolve(process.env.PURSS_SHOTS) : null;
+async function freePort(): Promise<number> {
+  const srv = createServer();
+  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  const port = (srv.address() as AddressInfo).port;
+  await new Promise((resolve) => srv.close(resolve));
+  return port;
+}
+// A name that isn't local: a published page's address has to be a public one to be sent (the server refuses localhost and private addresses).
+// The browser is told where the name leads; this journey's own requests use the address itself.
+const PORT = await freePort();
+const HOST = "purss.example.org";
+const origin = `http://${HOST}:${PORT}`;
+const local = `http://127.0.0.1:${PORT}`;
+const getJson = <T = any>(page: Page, apiPath: string): Promise<T> => page.evaluate(async (u) => (await fetch(u, { headers: { accept: "application/json" } })).json(), apiPath);
+const step = (s: string) => console.log(`✓ ${s}`);
+
+// The words the page and the emails show come from the translation files, so rewording one never breaks this journey.
+const t = copy.send;
+const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+
+const OPERATOR = "operator@example.test";
+const ANN = "ann@example.test";
+const BEN = "ben@example.test";
+const CAROL = "carol@example.test";
+const ARABIC_TITLE = "مرحبا بالعالم: ملاحظات المد والجزر";
+const ARABIC_NOTE = "هذه المقالة تستحق القراءة";
+const ENGLISH_NOTE = "The second part is the one to read.";
+
+let api: ChildProcess | null = null;
+let stopping = false;
+let apiLog = "";
+function startApi(env: NodeJS.ProcessEnv): void {
+  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
+  api.stdout!.on("data", (d) => { apiLog += d; });
+  api.stderr!.on("data", (d) => { apiLog += d; });
+  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${apiLog.slice(-2000)}`); });
+}
+async function stopApi(): Promise<void> {
+  if (!api || api.exitCode !== null) return;
+  api.kill("SIGTERM");
+  await new Promise((r) => api!.once("exit", r));
+}
+async function waitFor(what: string, fn: () => Promise<boolean> | boolean, ms = 20_000): Promise<void> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await Promise.resolve(fn()).catch(() => false)) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+type Seed = { ann: Person; ben: Person; item: string; itemTitle: string; sourceId: string; sourceTitle: string; basketId: string; basketName: string; arabicItem: string; privateItem: string };
+/** Two people with confirmed addresses, one of them with a library, a published basket, a private source and an item in Arabic; an administrator. */
+function prepare(env: NodeJS.ProcessEnv): Seed {
+  const app = createApp(loadConfig(env as Record<string, string>));
+  try {
+    const code = ensureClaimCode(app);
+    assert.ok(code, "a fresh installation has a setup code");
+    claim(app, code, OPERATOR, "Operator", testPassword());
+    const ann = person(app, { name: "Ann Archer", email: ANN });
+    const ben = person(app, { name: "Ben Baker", email: BEN });
+    const lib = library(app, ann, { title: "Sediment Letters", posts: 2 });
+    app.db.run("UPDATE sources SET site_url = 'https://sediment.example.org/' WHERE id = ?", lib.sourceId);
+    const secret = library(app, ann, { title: "Secret Garden", private: true, posts: 1 });
+    // A source in Arabic, for text that reads right to left.
+    const arabicSource = makeSource(app, ann, "مدونة المد والجزر", "feed/arabic");
+    applySyncBatch(app, ann.engineUserId, batch([entry("feed/arabic", { title: ARABIC_TITLE, summaryHtml: "<p>ملخص قصير عن المقالة وعن الطمي على الشاطئ.</p>" })]));
+    const arabicItem = app.db.get<{ id: string }>("SELECT id FROM items WHERE account_id = ? AND source_id = ?", ann.accountId, arabicSource)!.id;
+    const basket = createBasket(app, ann, { name: "Reading list", captureMode: "metadata" });
+    keepItem(app, ann, lib.itemIds[0]!, basket.id);
+    publicationRow(app, ann, "basket", basket.id, "published", "Ann");
+    createBasket(app, ben, { name: "Later", captureMode: "metadata" });
+    const itemTitle = app.db.get<{ title: string }>("SELECT title FROM items WHERE id = ?", lib.itemIds[0]!)!.title;
+    return { ann, ben, item: lib.itemIds[0]!, itemTitle, sourceId: lib.sourceId, sourceTitle: "Sediment Letters", basketId: basket.id, basketName: "Reading list", arabicItem, privateItem: secret.itemIds[0]! };
+  } finally {
+    app.db.close();
+  }
+}
+
+// ---------- screenshots and what assistive technology is given
+
+async function shoot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  const base = path.join(SHOTS, name);
+  await page.waitForTimeout(450);
+  const was = await page.evaluate(() => document.documentElement.dataset.theme ?? "light");
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await page.screenshot({ path: `${base}-light.png` });
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await page.screenshot({ path: `${base}-dark.png` });
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `${base}-phone.png` });
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await page.screenshot({ path: `${base}-phone-light.png` });
+  await page.setViewportSize(size);
+  await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, was);
+  await page.waitForTimeout(150);
+}
+
+/** The e-ink display, which the app switches on per device: the same screen, drawn the way an e-reader gets it. */
+async function einkShot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  await page.evaluate(() => { document.documentElement.dataset.display = "eink"; document.documentElement.dataset.theme = "light"; });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS, `${name}-eink.png`) });
+  await page.evaluate(() => { delete document.documentElement.dataset.display; });
+}
+
+/** What assistive technology is given of an element: its accessible tree as text, kept with the screenshots. */
+async function ariaOf(locator: ReturnType<Page["locator"]>, name: string): Promise<string> {
+  const tree = await locator.ariaSnapshot();
+  if (SHOTS) writeFileSync(path.join(SHOTS, `aria-${name}.txt`), `${tree}\n`);
+  return tree;
+}
+
+// ---------- the page
+
+async function signIn(page: Page, email: string): Promise<void> {
+  await page.goto(`${origin}/app/`);
+  await page.waitForURL(/\/signin/);
+  await page.getByRole("textbox", { name: copy.words.emailAddress }).fill(email);
+  await page.getByLabel(copy.words.password, { exact: true }).fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: copy.words.signIn, exact: true }).click();
+  const firstVisit = page.getByRole("dialog", { name: copy.dialogs.firstVisitQuestion.title });
+  const notNow = firstVisit.getByRole("button", { name: copy.words.notNow, exact: true });
+  await notNow.waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
+  if (await notNow.isVisible().catch(() => false)) {
+    await notNow.click();
+    await firstVisit.waitFor({ state: "hidden" });
+  }
+  await page.getByRole("button", { name: new RegExp(`${esc(copy.words.addSource)}`) }).first().waitFor();
+}
+
+const opened: Page[] = [];
+async function newPerson(browser: Awaited<ReturnType<typeof chromium.launch>>, email: string): Promise<{ page: Page; context: BrowserContext }> {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" });
+  // The page isn't a secure context under this name, so it has no clipboard: this one keeps what is copied, and says nothing else.
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text; } } });
+  });
+  const page = await context.newPage();
+  opened.push(page);
+  await signIn(page, email);
+  return { page, context };
+}
+
+/** An administrator's change asks for a recent sign-in once the first one is old enough; confirm with the password when it does. */
+async function confirmIfAsked(page: Page): Promise<void> {
+  const asked = page.getByRole("dialog", { name: copy.sharedFeatures.stepUp.dialogTitle });
+  if (await asked.waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+    await asked.getByLabel(copy.sharedFeatures.stepUp.yourPassword).fill(TEST_PASSWORD);
+    await asked.getByRole("button", { name: copy.sharedFeatures.stepUp.confirmWithPassword }).click();
+    await asked.waitFor({ state: "hidden" });
+  }
+}
+
+const dialogNamed = (page: Page, name: string) => page.getByRole("dialog", { name });
+/** Open the row's … menu for an item and choose Share…. */
+async function shareItem(page: Page, sourceId: string, title: string): Promise<void> {
+  await page.goto(`${origin}/app/s/${sourceId}`);
+  const row = page.locator("main .irow").filter({ has: page.locator(".title", { hasText: title }) }).first();
+  await row.waitFor();
+  await row.getByRole("button", { name: /^Actions for/ }).click();
+  await page.getByRole("menuitem", { name: t.share.menu }).click();
+  await dialogNamed(page, t.share.title).waitFor();
+}
+async function openSend(page: Page): Promise<void> {
+  await dialogNamed(page, t.share.title).getByRole("button", { name: t.share.sendButton }).click();
+  await dialogNamed(page, t.dialog.title).waitFor();
+}
+/** Fill the Send dialog and press Send; returns once the dialog has closed and "Sent" shows. */
+async function sendTo(page: Page, address: string, note: string | null, opts: { shot?: string } = {}): Promise<void> {
+  const dialog = dialogNamed(page, t.dialog.title);
+  await dialog.getByRole("combobox", { name: new RegExp(`^${esc(t.dialog.to)}`) }).fill(address);
+  if (note) await dialog.getByRole("textbox", { name: new RegExp(`^${esc(copy.words.noteOptional)}`) }).fill(note);
+  if (opts.shot) { await shoot(page, opts.shot); await einkShot(page, opts.shot); }
+  await dialog.getByRole("button", { name: t.dialog.send, exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByText(t.dialog.sent, { exact: true }).first().waitFor();
+}
+
+/** Open, from the bell, the card of the English item, the Arabic item or the source. */
+async function openCardOf(page: Page, which: "article" | "arabic" | "source"): Promise<void> {
+  const bell = page.getByRole("dialog", { name: copy.words.notifications });
+  if (!(await bell.isVisible().catch(() => false))) await page.getByRole("button", { name: /^Notifications/ }).click();
+  await bell.waitFor();
+  const entries = bell.locator(".notif-i");
+  const n = await entries.count();
+  for (let i = 0; i < n; i++) {
+    await entries.nth(i).click();
+    const card = dialogNamed(page, t.received.title);
+    await card.waitFor();
+    const kind = await card.locator(".sc-kind span").first().innerText();
+    const title = await card.locator(".sc-title").innerText();
+    const here = which === "source" ? kind === t.kinds.source : which === "arabic" ? title === ARABIC_TITLE : kind !== t.kinds.source && title !== ARABIC_TITLE;
+    if (here) return;
+    await page.keyboard.press("Escape");
+    await card.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: /^Notifications/ }).click();
+    await bell.waitFor();
+  }
+  throw new Error(`no ${which} card in the bell`);
+}
+
+// ---------- the emails
+
+const subject = (m: Received) => /^Subject: (.*)$/m.exec(m.data)?.[1];
+async function mailFor(sink: { received: Received[] }, to: string, nth = 0): Promise<Received> {
+  let found: Received | undefined;
+  await waitFor(`mail ${nth + 1} to ${to}`, () => { found = sink.received.filter((m) => m.to.includes(`<${to}>`))[nth]; return !!found; }, 30_000);
+  return found!;
+}
+const tokenOf = (m: Received): string => {
+  const hit = new RegExp(`${esc(origin)}/app/sent#([A-Za-z0-9_-]{20,100})`).exec(textOf(m));
+  assert.ok(hit, "the email has the link to /app/sent");
+  return hit[1]!;
+};
+
+async function main(): Promise<void> {
+  const sink = await startSmtpSink();
+  const env: NodeJS.ProcessEnv = {
+    ...process.env, PURSS_DATA_DIR: dataDir, PURSS_PORT: String(PORT), PURSS_INTERNAL_PORT: String(await freePort()), PURSS_PUBLIC_ORIGIN: origin,
+    PURSS_WEB_DIST: path.join(repo, "apps/web/dist"), PURSS_DISK_RESERVE_BYTES: "0",
+    PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <purss@example.org>",
+  };
+  const seed = prepare(env);
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  startApi(env);
+  await waitFor("the API", async () => (await fetch(`${local}/api/session`)).ok, 30_000);
+  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`] });
+  try {
+    // ---------- the sender
+    const ann = await newPerson(browser, ANN);
+    const posts: { requestId: string }[] = [];
+    ann.page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/sends") posts.push(JSON.parse(r.postData() ?? "{}")); });
+
+    await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+    const share = dialogNamed(ann.page, t.share.title);
+    await share.getByRole("button", { name: t.share.sendButton }).waitFor();
+    await share.getByRole("button", { name: t.share.copyButton }).waitFor();
+    assert.equal(await share.getByText(t.share.publishTitle, { exact: true }).count(), 0, "Publish is for baskets and collections only");
+    await share.getByRole("button", { name: t.share.sendButton }).and(ann.page.locator(":enabled")).waitFor();
+    await ariaOf(share, "share-dialog");
+    await shoot(ann.page, "01-share-item");
+    await einkShot(ann.page, "01-share-item");
+    // Copy link copies the original's address.
+    await share.getByRole("button", { name: t.share.copyButton }).click();
+    await ann.page.getByText(t.share.copied, { exact: true }).first().waitFor();
+    assert.match(await ann.page.evaluate(() => (window as unknown as { copied: string }).copied), /^https:\/\/example\.org\/post\/\d+$/, "Copy link copies the original's address");
+    step("Share… on an item offers Send and Copy link; Copy link copies the original address");
+
+    await openSend(ann.page);
+    const send = dialogNamed(ann.page, t.dialog.title);
+    await send.getByRole("heading", { name: seed.itemTitle }).waitFor();
+    assert.equal(await ann.page.evaluate(() => document.activeElement?.getAttribute("role")), "combobox", "the address box has focus when Send opens");
+    const dialogTree = await ariaOf(send, "send-dialog");
+    assert.match(dialogTree, /combobox "To"/, "the address box is a combobox named To");
+    assert.match(dialogTree, /textbox "Note \(optional\)"/);
+    assert.match(await send.locator(".sd-forward").innerText(), new RegExp(esc(ANN)), "the dialog says which address they see");
+    const sendButton = send.getByRole("button", { name: t.dialog.send, exact: true });
+    assert.equal(await sendButton.isDisabled(), true, "Send waits for an address");
+    await send.getByRole("combobox").fill("not an address");
+    assert.equal(await sendButton.isDisabled(), true, "and for one that could be an address");
+    await send.getByRole("combobox").fill("");
+    await sendTo(ann.page, BEN, ENGLISH_NOTE, { shot: "02-send-dialog" });
+    assert.equal(posts.length, 1);
+    step("Send emails an item to one address, says only Sent, and closes");
+
+    // An item in Arabic, with a note in Arabic.
+    await shareItem(ann.page, (await getJson(ann.page, `/api/items/${seed.arabicItem}`)).sourceId as string, ARABIC_TITLE);
+    await openSend(ann.page);
+    assert.equal(await dialogNamed(ann.page, t.dialog.title).locator(".sc-title").getAttribute("dir"), "auto", "a card's title reads in its own direction");
+    await sendTo(ann.page, BEN, ARABIC_NOTE, { shot: "03-send-dialog-arabic" });
+    step("an item and a note in Arabic are sent like any other");
+
+    // A source, with a double tap on Send: one request.
+    await ann.page.goto(`${origin}/app/s/${seed.sourceId}`);
+    await ann.page.getByRole("button", { name: new RegExp(`^${esc(copy.pages.listing.manage)}`) }).first().click();
+    await ann.page.getByRole("menuitem", { name: t.share.menu }).click();
+    await dialogNamed(ann.page, t.share.title).waitFor();
+    await shoot(ann.page, "04-share-source");
+    await openSend(ann.page);
+    const before = posts.length;
+    await dialogNamed(ann.page, t.dialog.title).getByRole("combobox").fill(BEN);
+    await dialogNamed(ann.page, t.dialog.title).getByRole("button", { name: t.dialog.send, exact: true }).dblclick();
+    await dialogNamed(ann.page, t.dialog.title).waitFor({ state: "hidden" });
+    assert.equal(posts.length - before, 1, "a double tap on Send is one request");
+    step("Share… is in a source's Manage menu; a double tap on Send sends once");
+
+    // A published basket: Share offers Publish (to manage it) and Send; the address box suggests, and forgets.
+    await ann.page.goto(`${origin}/app/b/${seed.basketId}`);
+    await ann.page.getByRole("button", { name: t.share.menu }).click();
+    const basketShare = dialogNamed(ann.page, t.share.title);
+    await basketShare.getByText(t.share.publishTitle, { exact: true }).waitFor();
+    await basketShare.getByRole("button", { name: t.share.manageButton }).waitFor();
+    await basketShare.getByRole("button", { name: t.share.sendButton }).and(ann.page.locator(":enabled")).waitFor();
+    await shoot(ann.page, "05-share-basket");
+    await openSend(ann.page);
+    const sendsSoFar = posts.length;
+    const box = dialogNamed(ann.page, t.dialog.title).getByRole("combobox");
+    await box.fill("be");
+    const list = ann.page.getByRole("listbox", { name: t.combo.listLabel });
+    await list.waitFor();
+    assert.deepEqual(await list.getByRole("option").allInnerTexts(), [BEN], "the address typed before is suggested");
+    assert.equal(await box.getAttribute("aria-expanded"), "true");
+    assert.equal(await box.getAttribute("aria-autocomplete"), "list");
+    assert.equal(await box.getAttribute("aria-controls"), await list.getAttribute("id"), "the combobox names its list");
+    assert.match(await ariaOf(list, "address-suggestions"), /listbox "Addresses you have sent to"[^]*option "ben@example\.test"/, "each suggestion is an option in a named list");
+    await shoot(ann.page, "06-address-suggestions");
+    await ann.page.keyboard.press("Escape");
+    await list.waitFor({ state: "hidden" });
+    await dialogNamed(ann.page, t.dialog.title).waitFor();
+    step("Esc closes the suggestions first, and the dialog stays");
+    await ann.page.keyboard.press("ArrowDown");
+    await list.waitFor();
+    assert.equal(await list.getByRole("option", { selected: true }).innerText(), BEN, "the arrow key opens the list again with the first suggestion highlighted");
+    assert.ok(await box.getAttribute("aria-activedescendant"), "the highlighted suggestion is the active descendant");
+    await ann.page.keyboard.press("Enter");
+    assert.equal(await box.inputValue(), BEN, "Enter chooses the suggestion and sends nothing");
+    assert.equal(await dialogNamed(ann.page, t.dialog.title).isVisible(), true);
+    assert.equal(posts.length, sendsSoFar, "Enter sent nothing");
+    await box.fill("be");
+    await list.waitFor();
+    await ann.page.keyboard.press("ArrowDown");
+    await ann.page.keyboard.press("Shift+Delete");
+    await list.waitFor({ state: "hidden" });
+    await ann.page.getByText(t.combo.forgot(BEN), { exact: false }).first().waitFor({ state: "attached" });
+    await waitFor("Ben to be forgotten", async () => !(((await getJson(ann.page, "/api/sends/people")).people as { address: string }[])).some((p) => p.address === BEN));
+    // To an address with no account.
+    await box.fill(CAROL);
+    await dialogNamed(ann.page, t.dialog.title).getByRole("button", { name: t.dialog.send, exact: true }).click();
+    await dialogNamed(ann.page, t.dialog.title).waitFor({ state: "hidden" });
+    step("the address box is a keyboard-operable combobox: arrows, Enter, Shift+Delete forgets, Esc closes; a published page goes to an address with no account");
+
+    // A private source can't be sent, and says why.
+    assert.equal((await getJson(ann.page, `/api/sends/targets/item/${seed.privateItem}`)).blocked, "private");
+
+    // Offline: nothing is kept to send later.
+    await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+    await ann.context.setOffline(true);
+    await ann.page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await dialogNamed(ann.page, t.share.title).getByText(t.share.why.offline).waitFor();
+    assert.equal(await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton }).isDisabled(), true);
+    await shoot(ann.page, "07-share-offline");
+    await ann.context.setOffline(false);
+    await ann.page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await dialogNamed(ann.page, t.share.title).getByText(t.share.why.offline).waitFor({ state: "hidden" });
+    await ann.page.keyboard.press("Escape");
+    step("offline, Share says so and Send is off; online again it comes back");
+
+    // ---------- the emails
+    await waitFor("four emails", () => sink.received.length >= 4, 30_000);
+    await mailFor(sink, BEN, 2);
+    const toBen = sink.received.filter((m) => m.to.includes(`<${BEN}>`));
+    // The one with the English note first: the order the lane sends in is its own business.
+    toBen.sort((a, b) => Number(htmlOf(b).includes(ENGLISH_NOTE)) - Number(htmlOf(a).includes(ENGLISH_NOTE)));
+    const toCarol = await mailFor(sink, CAROL);
+    for (const m of [...toBen, toCarol]) assert.equal(subject(m), serverCopy.send.mail.subject, "the subject is fixed and holds no word of the sender's or the publisher's");
+    assert.match(toBen[0]!.data, new RegExp(`Reply-To: .*${esc(ANN)}`), "replies go to the sender's confirmed address");
+    assert.match(textOf(toBen[0]!), new RegExp(esc(`Ann Archer (${ANN})`)), "the sender's name and address are in the email");
+    assert.match(htmlOf(toBen[0]!), new RegExp(esc(ENGLISH_NOTE)), "their note is in the email");
+    assert.equal(sink.received.filter((m) => m.to.includes(`<${BEN}>`)).length, 3, "three sends to Ben");
+    const toArabic = toBen.find((m) => htmlOf(m).includes(ARABIC_NOTE))!;
+    assert.ok(toArabic, "the Arabic note is in its email");
+    if (SHOTS) {
+      writeFileSync(path.join(SHOTS, "email-item.html"), htmlOf(toBen[0]!));
+      writeFileSync(path.join(SHOTS, "email-item.txt"), textOf(toBen[0]!));
+      writeFileSync(path.join(SHOTS, "email-arabic.html"), htmlOf(toArabic));
+      writeFileSync(path.join(SHOTS, "email-page-no-account.html"), htmlOf(toCarol));
+      const mailPage = await browser.newPage({ viewport: { width: 700, height: 900 } });
+      for (const [file, m] of [["email-item", toBen[0]!], ["email-arabic", toArabic], ["email-page-no-account", toCarol]] as const) {
+        await mailPage.setContent(htmlOf(m));
+        await mailPage.screenshot({ path: path.join(SHOTS, `${file}.png`), fullPage: true });
+      }
+      await mailPage.close();
+    }
+    step("the emails: fixed subject, sender's name and address, Reply-To, note, one per send");
+
+    // ---------- the receiver
+    const ben = await newPerson(browser, BEN);
+    await ben.page.getByRole("button", { name: /^Notifications/ }).click();
+    const bell = ben.page.getByRole("dialog", { name: copy.words.notifications });
+    await bell.getByText(copy.shell.notifications.sentWaiting).waitFor();
+    assert.equal(await bell.locator(".notif-list.pinned li").count(), 3, "the three cards wait at the top of the bell");
+    await shoot(ben.page, "08-bell-cards");
+    await einkShot(ben.page, "08-bell-cards");
+    // Mark all as seen never removes a card.
+    await bell.getByRole("button", { name: copy.shell.notifications.markAllSeen }).click();
+    await ben.page.waitForTimeout(400);
+    assert.equal(await bell.locator(".notif-list.pinned li").count(), 3, "marking everything seen leaves the cards where they are");
+    step("the bell pins the cards that wait; Mark all as seen never removes one");
+
+    // The English item's card: Keep.
+    await openCardOf(ben.page, "article");
+    const card = dialogNamed(ben.page, t.received.title);
+    await card.getByText("Ann Archer").waitFor();
+    await card.getByText(ANN).waitFor();
+    await card.getByText(ENGLISH_NOTE).waitFor();
+    const keep = card.getByRole("button", { name: copy.words.keep, exact: true });
+    assert.equal(await ben.page.evaluate(() => document.activeElement?.id), "rc-first", "the main button has focus when the card opens");
+    const cardTree = await ariaOf(card, "sent-card");
+    assert.match(cardTree, /heading "Tidal flats part 1" \[level=3\]/, "the card's title is a heading");
+    const open = card.getByRole("link", { name: new RegExp(`^${esc(copy.words.openOriginal)}`) });
+    const kb = (await keep.boundingBox())!, ob = (await open.boundingBox())!;
+    assert.ok(Math.abs(kb.width - ob.width) < 2 && Math.abs(kb.height - ob.height) < 2, "Keep and Open original are the same size");
+    assert.equal(await open.getAttribute("target"), "_blank");
+    assert.match((await open.getAttribute("rel")) ?? "", /noopener/);
+    for (const name of [t.received.remove, t.received.block, t.received.report]) await card.getByRole("button", { name, exact: true }).waitFor();
+    await shoot(ben.page, "09-card-item");
+    await einkShot(ben.page, "09-card-item");
+    // Keep, Open original, Remove, Block sender, Report: one Tab each.
+    const order: string[] = [];
+    for (let i = 0; i < 5; i++) { order.push(await ben.page.evaluate(() => (document.activeElement as HTMLElement).innerText.trim())); await ben.page.keyboard.press("Tab"); }
+    assert.deepEqual(order, [copy.words.keep, copy.words.openOriginal, t.received.remove, t.received.block, t.received.report], "Tab goes through the card's actions in reading order");
+    await keep.click();
+    await shoot(ben.page, "10-card-keep");
+    await card.getByLabel(t.received.keepIn).selectOption({ label: "Later" });
+    await card.getByRole("button", { name: copy.words.keep, exact: true }).click();
+    await card.waitFor({ state: "hidden" });
+    await waitFor("the kept link in Later", async () => {
+      const baskets = (await getJson(ben.page, "/api/bootstrap")).baskets as { id: string; name: string; itemCount: number }[];
+      return baskets.find((b) => b.name === "Later")?.itemCount === 1;
+    });
+    step("Keep on a card asks for a basket and keeps the link there");
+
+    // The source's card: Follow opens the ordinary lookup for its address, and a report.
+    await openCardOf(ben.page, "source");
+    await card.getByRole("button", { name: copy.words.follow, exact: true }).waitFor();
+    await shoot(ben.page, "11-card-source");
+    await card.getByRole("button", { name: copy.words.follow, exact: true }).click();
+    const add = dialogNamed(ben.page, copy.words.addSource);
+    await add.waitFor();
+    assert.match(await add.getByRole("textbox").first().inputValue(), /^https:\/\/example\.org\/feed\/[a-z0-9]+\.xml$/, "the source's address is filled in");
+    await ben.page.waitForTimeout(500);
+    await shoot(ben.page, "12-card-follow-lookup");
+    await ben.page.keyboard.press("Escape");
+    await openCardOf(ben.page, "source");
+    await card.getByRole("button", { name: t.received.report, exact: true }).click();
+    const reasonLabel = REPORT_REASON_LABELS.spam;
+    await card.getByRole("radio", { name: reasonLabel }).check({ force: true }).catch(async () => { await card.getByText(reasonLabel, { exact: true }).click(); });
+    await card.getByLabel(t.received.reportForm.details).fill("This is not something I asked for.");
+    await shoot(ben.page, "13-card-report");
+    await card.getByRole("button", { name: t.received.reportForm.submit }).click();
+    await ben.page.getByText(t.received.reportForm.done).first().waitFor();
+    step("a source's card follows through the ordinary lookup; Report sends the card to the administrators");
+
+    // The card in Arabic reads right to left, then block the sender from it.
+    await openCardOf(ben.page, "arabic");
+    assert.equal(await card.locator(".sc-title").evaluate((el) => getComputedStyle(el).direction), "rtl", "an Arabic title reads right to left");
+    assert.equal(await card.locator(".rc-note-t").evaluate((el) => getComputedStyle(el).direction), "rtl", "so does an Arabic note");
+    assert.equal(await card.locator(".rc-from").evaluate((el) => getComputedStyle(el).direction), "ltr", "the sender's name and address keep the page's direction");
+    await shoot(ben.page, "14a-card-arabic");
+    await einkShot(ben.page, "14a-card-arabic");
+    await card.getByRole("button", { name: t.received.block, exact: true }).click();
+    await shoot(ben.page, "14-card-block");
+    await card.getByRole("button", { name: t.received.blockForm.confirm }).click();
+    await ben.page.getByText(t.received.blockForm.done("Ann Archer")).first().waitFor();
+    step("Block sender asks first, then stops cards from them");
+
+    // Settings → Notifications and New → Send.
+    await ben.page.goto(`${origin}/app/?dialog=settings`);
+    const settings = dialogNamed(ben.page, copy.words.settings);
+    await settings.waitFor();
+    await settings.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
+    const blocked = settings.getByRole("list", { name: t.settings.blocked });
+    await blocked.getByText("Ann Archer").waitFor();
+    await settings.getByText(t.settings.receive).scrollIntoViewIfNeeded();
+    await shoot(ben.page, "15-settings-send");
+    const receive = settings.getByRole("checkbox", { name: new RegExp(`^${esc(t.settings.receive)}`) });
+    assert.equal(await receive.isChecked(), true);
+    await settings.locator("label.chk", { hasText: t.settings.receive }).click();
+    await waitFor("receiving off", async () => (await getJson(ben.page, "/api/preferences")).notifications.include.sent === false);
+    await settings.locator("label.chk", { hasText: t.settings.receive }).click();
+    await waitFor("receiving on", async () => (await getJson(ben.page, "/api/preferences")).notifications.include.sent === true);
+    await blocked.getByRole("button", { name: t.settings.unblockOne("Ann Archer") }).click();
+    await ben.page.getByText(t.settings.unblocked).first().waitFor();
+    step("Settings: cards on or off, and blocked senders with Unblock");
+
+    // ---------- the link in an email
+    const token = tokenOf(toBen[0]!);
+    const visitor = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" });
+    const page = await visitor.newPage();
+    const requests: { url: string; method: string; referer: string | undefined; body: string | null }[] = [];
+    page.on("request", (r) => requests.push({ url: r.url(), method: r.method(), referer: r.headers().referer, body: r.postData() }));
+    await page.goto(`${origin}/app/sent#${token}`);
+    await page.getByRole("button", { name: t.page.show, exact: true }).waitFor();
+    assert.equal(new URL(page.url()).hash, "", "the token was taken out of the address");
+    assert.equal(requests.some((r) => r.url.includes("/api/sends/preview")), false, "nothing is asked of the server until Show is pressed");
+    assert.equal(requests.some((r) => r.url.includes(token)), false, "no request carries the token in its address");
+    await shoot(page, "16-sent-page-inert");
+    await ariaOf(page.locator("main"), "sent-page-inert");
+    await page.getByRole("button", { name: t.page.show, exact: true }).click();
+    await page.getByText("Ann Archer").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "sp-h", "focus moves to the heading when the card is shown");
+    await ariaOf(page.locator("main"), "sent-page-shown");
+    const preview = requests.find((r) => r.url.includes("/api/sends/preview"))!;
+    assert.equal(preview.method, "POST");
+    assert.ok(!preview.referer, "the preview request sends no referrer");
+    assert.deepEqual(JSON.parse(preview.body!), { token }, "the token travels in the body, once");
+    const storage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+    assert.equal(storage.includes(token), false, "the token is stored nowhere");
+    const signInToKeep = page.getByRole("link", { name: t.page.signInToKeep });
+    const next = new URL((await signInToKeep.getAttribute("href"))!, origin).searchParams.get("next")!;
+    assert.match(next, /^\/\?dialog=keep&url=https%3A%2F%2Fexample\.org%2Fpost%2F\d+&title=/, "signing in leads back to the ordinary Keep dialog");
+    assert.equal(next.includes(token), false, "and carries nothing of the send");
+    await page.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
+    await shoot(page, "17-sent-page-shown");
+    await einkShot(page, "17-sent-page-shown");
+    await page.reload();
+    await page.getByText(t.page.noLink).waitFor();
+    await shoot(page, "18-sent-page-reloaded");
+    await page.goto(`${origin}/app/sent#${"B".repeat(43)}`);
+    await page.getByRole("button", { name: t.page.show, exact: true }).click();
+    await page.getByText(t.page.expired).waitFor();
+    await shoot(page, "19-sent-page-expired");
+    step("/app/sent: token out of the address, inert until Show, one POST with no referrer, nothing stored; a bad link says one sentence");
+
+    // Signed in, Keep leads to the ordinary Keep dialog with the address and no token.
+    await ben.page.goto(`${origin}/app/sent#${token}`);
+    await ben.page.getByRole("button", { name: t.page.show, exact: true }).click();
+    await ben.page.getByRole("link", { name: t.page.keep, exact: true }).click();
+    await dialogNamed(ben.page, copy.words.keepThisPage).waitFor();
+    assert.equal(ben.page.url().includes(token), false);
+    await ben.page.keyboard.press("Escape");
+    step("signed in, Keep on the page opens the ordinary Keep dialog");
+
+    // ---------- the administrator
+    const admin = await newPerson(browser, OPERATOR);
+    await admin.page.goto(`${origin}/app/admin`);
+    await admin.page.getByRole("button", { name: copy.admin.adminPage.tabs.reports, exact: true }).click();
+    const reportRow = admin.page.locator(".fx-row", { hasText: t.admin.reports.kind }).first();
+    await reportRow.waitFor();
+    await shoot(admin.page, "20-admin-reports");
+    await reportRow.getByRole("button", { name: t.admin.reports.view }).click();
+    const reportDialog = dialogNamed(admin.page, t.admin.reports.dialogTitle);
+    await reportDialog.getByText("This is not something I asked for.").waitFor();
+    await reportDialog.getByText(ANN).waitFor();
+    await shoot(admin.page, "21-admin-report");
+    await reportDialog.getByRole("button", { name: t.admin.reports.pauseSender }).click();
+    const pause = dialogNamed(admin.page, t.admin.pause.title("Ann Archer"));
+    await pause.getByLabel(t.admin.pause.reason).fill("Reported as spam");
+    await shoot(admin.page, "22-admin-pause");
+    await pause.getByRole("button", { name: t.admin.pause.confirm }).click();
+    await confirmIfAsked(admin.page);
+    await admin.page.getByText(t.admin.pause.done("Ann Archer")).first().waitFor();
+    await admin.page.getByRole("button", { name: t.admin.tab, exact: true }).click();
+    const row = admin.page.locator("tr", { hasText: "Ann Archer" });
+    await row.getByText(t.admin.senders.paused("Reported as spam")).waitFor();
+    assert.match(await row.innerText(), /\b4\b/, "the sender's counts: four sends");
+    await shoot(admin.page, "23-admin-send");
+    step("the administrator reads the report, pauses the sender with a reason and sees the counts");
+
+    // A paused sender sees why, at Share.
+    await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+    await dialogNamed(ann.page, t.share.title).getByText(t.share.why.paused).waitFor();
+    assert.equal(await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton }).isDisabled(), true);
+    await shoot(ann.page, "24-share-paused");
+    await ann.page.keyboard.press("Escape");
+    await row.getByRole("button", { name: t.admin.senders.resumeOne("Ann Archer") }).click();
+    await confirmIfAsked(admin.page);
+    await admin.page.getByText(t.admin.senders.resumed("Ann Archer")).first().waitFor();
+    await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+    await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton }).and(ann.page.locator(":enabled")).waitFor();
+    await ann.page.keyboard.press("Escape");
+    step("a paused sender is told at Share; resuming brings Send back");
+
+    // ---------- a hold, and clearing it
+    await stopApi();
+    {
+      const held = createApp(loadConfig(env as Record<string, string>));
+      try { setSendHold(held, "restore"); } finally { held.db.close(); }
+    }
+    startApi(env);
+    await waitFor("the API", async () => (await fetch(`${local}/api/session`)).ok, 30_000);
+    await admin.page.goto(`${origin}/app/admin`);
+    await admin.page.getByRole("button", { name: t.admin.tab, exact: true }).click();
+    const holdGroup = admin.page.getByRole("group", { name: t.admin.hold.title });
+    await holdGroup.waitFor();
+    assert.equal(await holdGroup.getByRole("button", { name: t.admin.hold.clear }).isDisabled(), true, "clearing needs the tick");
+    await shoot(admin.page, "25-admin-hold");
+    await holdGroup.getByRole("checkbox").check({ force: true }).catch(async () => { await holdGroup.locator("label.chk").click(); });
+    await holdGroup.getByRole("button", { name: t.admin.hold.clear }).click();
+    await confirmIfAsked(admin.page);
+    await admin.page.getByText(new RegExp(`^${esc(t.admin.hold.cleared)}`)).first().waitFor();
+    await holdGroup.waitFor({ state: "hidden" });
+    step("a hold shows its warning, needs a tick, and clearing brings Send back");
+  } catch (err) {
+    // What the pages showed when it failed, for whoever reads the failure.
+    const where = SHOTS ?? os.tmpdir();
+    for (const [i, page] of opened.entries()) await page.screenshot({ path: path.join(where, `failure-${i}.png`) }).catch(() => undefined);
+    console.error(`[api log]\n${apiLog.slice(-1500)}`);
+    throw err;
+  } finally {
+    await browser.close().catch(() => undefined);
+    stopping = true;
+    await stopApi();
+    await sink.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+main().then(() => { console.log("Send journey passed"); }, (err) => { console.error(err); process.exitCode = 1; });

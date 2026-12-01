@@ -142,6 +142,7 @@ applied in order whenever the database is opened, each in its own transaction an
 | Storage ledger | `storage_accounts`, `stored_objects`, `usage_events`, `reservations` | Allowance and used bytes per account, each measured stored object, its byte history, reservations held by jobs in flight |
 | Work | `jobs` | Durable background work with leases, attempts and idempotency keys |
 | Notifications and mail | `notifications`, `notification_state`, `mail_queue`, `mail_log` | The bell, digests, queued and logged outgoing messages |
+| Send | `send_attempts`, `sends`, `send_queue`, `received_cards`, `send_people`, `send_blocks`, `mail_optouts`, `send_reports`, `send_pauses`, `send_refusals` | What people sent and received by email (below) |
 | Filters | `filters`, `filter_verdicts`, `ai_usage` | Smart and Basic filters, what they decided about each post, weekly Smart filter use |
 | Installation | `installation`, `news_posts`, `news_deliveries`, `audit_events`, `discovery_*` | Installation settings, the news feed and its deliveries, the audit log, Discovery's aggregates (counts only), the routes link lookup used and the sites people could not follow |
 
@@ -231,6 +232,29 @@ private link a second time, the source row keeps `feed_key`: an HMAC-SHA-256 of 
 normalised link, made with `secrets/feed-key`. The database holds a fingerprint of that key
 (`installation.feed_key_check`); when the file is lost, damaged or replaced, the API logs a warning at
 the next start and makes every private source's key again from its link file.
+
+**Send.** One person sends one thing (an item, a source or a published page of their own) to one email address
+(`POST /api/sends`, `apps/api/src/services/sends.ts`). The same request again (its id and an HMAC of its content) is answered first, as it was, whatever has
+changed since; then accepting is one transaction that depends only on the sender: a
+confirmed, active, unpaused sender; a request id (another request under a used id is refused); a target projected on the server from the sender's own id by
+`services/send-targets.ts` from an allowlist of public fields; and their limits, counted from `send_attempts`. It writes an
+attempt, a `sends` row with the frozen card, the sender's name and confirmed address, a hash of the link's token and the whole
+email sealed with the mail queue's key (so the database alone never holds an address or a token), and answers `{ ok: true }` whoever the
+address belongs to. Dispatch (`services/send-dispatch.ts`) runs after the answer, from a step scheduled right after the commit and
+from the maintenance tick, and decides each pending send once, in one transaction: the sender and the thing are still
+fit to send, the address and the installation haven't had enough today, whether a confirmed, usable account holds the address and
+isn't blocking the sender and receives sends (it gets a `received_cards` row and a notification of kind `sent`, which stays pinned
+in the bell until the card is handled), and whether the address has opted out (no mail is queued then). A second account that
+confirms the address later gets nothing. The mail is the same for a member and a non-member. It waits in `send_queue`, in its own lane
+(`mail/send-lane.ts`): account mail is always sent first, one message at a time with a pause between them, health kept apart from
+account mail's. A message is claimed (its row re-read and every condition checked again) before it is handed to the mail server; it
+is put back for a later try only when the server positively didn't take it (connect() failed, its name wasn't found, the login or TLS was refused, or it answered 4xx to MAIL FROM,
+an address or DATA), and is never sent again when that can't be known (a close or reset looks the same whether the message arrived or not) or the
+process stopped after the claim; the pause between messages holds across calls. The notification about a card is listed first and kept while the card waits. The email links to `/app/sent#<token>` (a bearer preview the app reads with `POST /api/sends/preview`,
+which changes nothing and makes no card; the token never leaves the fragment), to `/send/optout/<token>` and `/send/report/<token>` (pages outside
+`/api`, served before any session is looked up), and to the source's `/follow` page. Cards, blocks, reports, pauses and
+the administrator's counts are in `routes/sends.ts`. A card is kept with the ordinary keep (a link kept by hand) and a source is followed through
+the ordinary link lookup, both by the recipient's own request. Expiry is 90 days for a send, its link and a card.
 
 **Installation news.** Administrators' posts live in `news_posts`. Publishing one (and the
 maintenance tick) gives every usable account that never had it a source with `builtin = 'news'`
@@ -417,10 +441,15 @@ and the web app's outbox keeps it as failed with the reason.
 **Source icons.** Every tick queues a `source.icon` job for followed sources that were never
 checked or were last checked more than a week ago, with the feed link redacted for private
 sources. The worker finds and re-encodes the icon (see the connectors README) and posts back
-a WebP. The API checks it is one and stores it in `source_icons`, one per source. A check
-that finds nothing keeps the stored icon. The web app loads it from
+a WebP. The API checks it is one and stores it in `source_icons`, one per source. The answer also carries a PNG of the same
+picture, at most 96 px and 48 KB, for emails (mail programs can't show WebP reliably); the API checks it without decoding it
+(`isMailIcon`: size, signature, every chunk's checksum, the header's dimensions and the closing chunk) and keeps it in
+`source_icons.png` beside the icon. A new or changed icon replaces the PNG with the answer's (or clears it when the answer has none), an icon
+whose bytes did not change keeps the PNG it has or takes the answer's if it had none, and a PNG that fails the check never costs the
+icon. No route serves the PNG: it only goes into a Send email (`mailIcon`, for the owner's own source). A check
+that finds nothing keeps the stored icon. The web app loads the WebP from
 `/api/sources/:id/icon?v=<digest>`, which only the owning account can read; the response is
-cached privately and sent with a sandboxing CSP. Icons are re-derivable, so they are not
+cached privately and sent with a sandboxing CSP. Icons are re-derivable, so they (the PNG too) are not
 exported or counted against the storage allowance.
 
 **Episode covers.** FreshRSS reads a picture from `media:thumbnail` only, so PURSS's one engine extension
