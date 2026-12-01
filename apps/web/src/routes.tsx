@@ -27,6 +27,7 @@ const InvitePage = lazyRouteComponent(() => import("./auth/Invite.tsx"), "Invite
 const SignupPage = lazyRouteComponent(() => import("./auth/Signup.tsx"), "SignupPage");
 const VerifyEmailPage = lazyRouteComponent(() => import("./auth/EmailLinks.tsx"), "VerifyEmailPage");
 const ResetPasswordPage = lazyRouteComponent(() => import("./auth/EmailLinks.tsx"), "ResetPasswordPage");
+const SentPage = lazyRouteComponent(() => import("./features/send/SentPage.tsx"), "SentPage");
 const StatsPage = lazyRouteComponent(() => import("./pages/Stats.tsx"), "StatsPage");
 
 export type RouterContext = { queryClient: QueryClient };
@@ -140,6 +141,9 @@ const signupRoute = createRoute({
   },
 });
 
+/** What the link in a Send email opens: outside the signed-in part, for anyone who has the link. Its token was taken out of the address at start-up (sent-token.ts). */
+const sentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sent", component: SentPage });
+
 // Opened from links in account emails; they work signed in or out.
 const tokenSearch = (s: Record<string, unknown>) => compact({ token: str(s.token) });
 const verifyEmailRoute = createRoute({ getParentRoute: () => rootRoute, path: "/verify-email", component: VerifyEmailPage, validateSearch: tokenSearch });
@@ -212,7 +216,7 @@ function pluginRoutes() {
 
 export function buildRouteTree() {
   return rootRoute.addChildren([
-    setupRoute, signinRoute, inviteRoute, signupRoute, connectRoute, authorizeRoute, verifyEmailRoute, resetPasswordRoute,
+    setupRoute, signinRoute, inviteRoute, signupRoute, connectRoute, authorizeRoute, sentRoute, verifyEmailRoute, resetPasswordRoute,
     purssRoute.addChildren([homeRoute, shortItemRoute, listing("c"), listing("s"), listing("b"), listing("r"), statsPage("c"), statsPage("s"), ...pluginRoutes()]),
   ]);
 }

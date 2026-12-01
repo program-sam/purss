@@ -5,13 +5,14 @@ import { app } from "@purss/translations/app";
 import type { BasketDTO, DiscoveryCandidate, DiscoveryResult, KeepOffer, LookupEntry, PodcastSearchHit, PodcastSearchResponse, SiteSearchHit, SiteSearchResponse, SourceDTO } from "@purss/domain";
 import { Button, Check, Dialog, Field, Icon, SelectInput, TextInput } from "@purss/ui";
 import { del, messageOf, post } from "../api/client.ts";
-import { refreshPurss } from "../api/queries.ts";
+import { keys, refreshPurss } from "../api/queries.ts";
 import type { ManualKeepResult } from "../api/types.ts";
 import { addSourceStatus, focusTargets } from "../lib/add-source-status.ts";
 import { focusFirst, focusLost } from "../lib/focus.ts";
 import { planUsageOf, collectionLimitNote } from "../lib/plan-limits.ts";
 import { shortDate } from "../lib/format.ts";
 import { useNav } from "../nav.ts";
+import { skeys } from "../features/send/send-api.ts";
 import { keptMessage } from "./KeepPage.tsx";
 import { useOverlays } from "../state/overlays.tsx";
 import { useToasts } from "../state/toasts.tsx";
@@ -94,9 +95,10 @@ function KeepOfferCard({ offer, checked, onPick }: { offer: KeepOffer; checked: 
 /**
  * Add source. A link handed over (a deep link from the browser extension or a bookmarklet, or a link
  * shared into the apps) is only filled in: nothing is looked up until the person presses Find, so
- * visiting a link can't make the server fetch.
+ * visiting a link can't make the server fetch. The one exception is Follow on a card someone sent: pressing it is asking for the
+ * lookup (`lookup`), and following the source (or finding it followed already) is dealing with that card (`cardId`).
  */
-export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialEntry }: { collectionId?: string; url?: string; entry?: "suggestion" | "shared-link" }) {
+export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialEntry, lookup, cardId }: { collectionId?: string; url?: string; entry?: "suggestion" | "shared-link"; lookup?: boolean; cardId?: string }) {
   const ov = useOverlays();
   const ws = usePurss();
   const qc = useQueryClient();
@@ -159,6 +161,22 @@ export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialE
   /** What was typed reads as a name, not an address: it can be searched for. */
   const nameLike = phase === "paste" && looksLikeName(url);
 
+  /** Following the source of a card someone sent (or finding it followed already) is dealing with the card: it stops waiting in the bell. */
+  function dealtWith() {
+    if (!cardId) return;
+    void post(`/api/sends/cards/${encodeURIComponent(cardId)}/handle`).then(() => {
+      void qc.invalidateQueries({ queryKey: skeys.cards });
+      void qc.invalidateQueries({ queryKey: keys.notifications });
+      void qc.invalidateQueries({ queryKey: keys.bootstrap });
+    }, () => undefined);
+  }
+  const started = useRef(false);
+  useEffect(() => {
+    if (!lookup || !initialUrl || started.current) return;
+    started.current = true;
+    void look();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Look up an address: the typed one, or the website or feed of a result chosen from a search. */
   async function look(e?: FormEvent, address?: string, chosen?: "site-search" | "podcast-search") {
     e?.preventDefault();
@@ -201,7 +219,7 @@ export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialE
 
   async function follow() {
     if (!cand) return;
-    if (cand.alreadyFollowingSourceId) { ov.close(); nav.go({ t: "s", id: cand.alreadyFollowingSourceId }); return; }
+    if (cand.alreadyFollowingSourceId) { dealtWith(); ov.close(); nav.go({ t: "s", id: cand.alreadyFollowingSourceId }); return; }
     setBusy(true); setError("");
     try {
       const src = await post<SourceDTO>("/api/sources", {
@@ -213,6 +231,7 @@ export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialE
         startFrom,
       });
       refreshPurss(qc);
+      dealtWith();
       ov.close();
       const createdCollection = colChoice === NEW ? src.collectionIds[0] : undefined;
       toast(`${t.following(isolate(src.title))}${colChoice !== LOOSE ? t.inCollection(isolate(ws.collectionById.get(colChoice)?.name ?? newName.trim())) : ""}`, {

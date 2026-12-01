@@ -45,6 +45,8 @@ export type RequestOptions = {
   keepalive?: boolean;
   /** Only PURSS's own answer will do: a copy saved on this device counts as no answer. */
   live?: boolean;
+  /** Nothing about the request is cached or passed on: not the answer, and no referrer (for a bearer link's address). */
+  private?: boolean;
 };
 
 function url(path: string, query?: RequestOptions["query"]): string {
@@ -77,7 +79,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retried = 
   let res: Response;
   try {
     res = await platform.transport.fetch(url(path, opts.query), {
-      method, headers, signal: opts.signal, keepalive: opts.keepalive,
+      method, headers, signal: opts.signal, keepalive: opts.keepalive, ...(opts.private ? { cache: "no-store", referrerPolicy: "no-referrer" } : {}),
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch (err) {

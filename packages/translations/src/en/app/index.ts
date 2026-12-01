@@ -5,6 +5,7 @@ import dialogs from "./dialogs.ts";
 import account from "./account.ts";
 import admin from "./admin.ts";
 import features from "./features.ts";
+import send from "./send.ts";
 
 export const app = {
   ...words,
@@ -13,4 +14,5 @@ export const app = {
   ...account,
   ...admin,
   ...features,
+  ...send,
 };

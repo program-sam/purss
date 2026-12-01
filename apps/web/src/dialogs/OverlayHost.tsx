@@ -1,6 +1,6 @@
 import { Suspense, createElement, lazy, useEffect } from "react";
 import type { Attributes, ComponentType } from "react";
-import { OpmlFileRoute, PublishRoute } from "../features/lazy.tsx";
+import { OpmlFileRoute, PublishRoute, SendRoute, SentCardRoute, ShareRoute } from "../features/lazy.tsx";
 import { useOverlays } from "../state/overlays.tsx";
 import { SharedDialog } from "../share/ShareIntake.tsx";
 
@@ -59,7 +59,7 @@ export function OverlayHost() {
 function Overlay({ o }: { o: NonNullable<ReturnType<typeof useOverlays>["overlay"]> }) {
   const { close } = useOverlays();
   switch (o.kind) {
-    case "add-source": return <AddSourceDialog key="add" collectionId={o.collectionId} url={o.url} entry={o.entry} />;
+    case "add-source": return <AddSourceDialog key="add" collectionId={o.collectionId} url={o.url} entry={o.entry} lookup={o.lookup} cardId={o.cardId} />;
     case "new-collection": return <NewCollectionDialog key="newcol" />;
     case "collection-settings": return <CollectionSettingsDialog key={`cs-${o.id}`} id={o.id} />;
     case "customise-home": return <CustomiseHomeDialog key="home" />;
@@ -77,6 +77,9 @@ function Overlay({ o }: { o: NonNullable<ReturnType<typeof useOverlays>["overlay
     case "keep-in": return <KeepInDialog key="keep" itemIds={o.itemIds} />;
     case "delete-items": return <DeleteItemsDialog key="del" itemIds={o.itemIds} />;
     case "publish": return <PublishRoute key={`publish-${o.targetId}`} kind={o.target} id={o.targetId} name={o.name} onClose={close} />;
+    case "share": return <ShareRoute key={`share-${o.target.kind}-${o.target.id}`} target={o.target} />;
+    case "send": return <SendRoute key={`send-${o.target.kind}-${o.target.id}`} target={o.target} />;
+    case "sent-card": return <SentCardRoute key={`card-${o.id}`} id={o.id} />;
     case "shared": return <SharedDialog key={`shared-${o.url}`} url={o.url} title={o.title} />;
     case "opml-file": return <OpmlFileRoute key={`opml-${o.name}`} name={o.name} text={o.text} onClose={close} />;
   }

@@ -33,6 +33,12 @@ export default {
       annotationsRestored: (annotations: string) => `${annotations} of yours restored.`,
       alreadyPresent: (list: string) => `Already here and left as they were: ${list}.`,
       followingAgain: (sources: string) => `${sources} followed again. New items arrive after the next check.`,
+      sendRestored: (list: string) => `Restored for Send: ${list}. Nothing is emailed, and a card from a file can't be blocked or reported.`,
+      sendAddress: "remembered address",
+      sendAddresses: "remembered addresses",
+      sendCard: "card sent to you",
+      sendCards: "cards sent to you",
+      sendLeftOut: (list: string) => `Left out of the file's Send records: ${list}, which weren't valid, had expired or didn't fit.`,
       reconnectRequired: (sources: string, n: number) => `${sources} need${n === 1 ? "s" : ""} reconnecting.`,
     },
     importDialog: {

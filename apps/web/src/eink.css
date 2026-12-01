@@ -39,3 +39,11 @@
 [data-display="eink"] :is(.cover-bg,.art.own-cover img.blur){display:none}
 [data-display="eink"] .p-head .cover{box-shadow:none;border:1.5px solid #000}
 [data-display="eink"] .player-progress i{background:#000}
+
+/* Send: the card, the address box's choice, the public page and the warnings are drawn with lines, not shadows or tints. */
+[data-display="eink"] .sc,[data-display="eink"] .sp-panel,[data-display="eink"] .rc-step,[data-display="eink"] .as-warn,[data-display="eink"] .sh-list,[data-display="eink"] .cb-list{box-shadow:none;border:2px solid #000;background:#fff}
+[data-display="eink"] .sp{background:#fff}
+[data-display="eink"] .sc-page{background:#fff;border:2px solid #000;color:#000}
+[data-display="eink"] .cb-opt[aria-selected="true"]{background:#fff;border-inline-start-color:#000;outline:2px solid #000;outline-offset:-2px}
+[data-display="eink"] .rc-note{background:#fff;border-inline-start-color:#000}
+[data-display="eink"] .notif-i .pin{color:#000}

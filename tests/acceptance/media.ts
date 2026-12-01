@@ -139,6 +139,17 @@ async function signIn(page: Page): Promise<void> {
   await page.getByRole("button", { name: app.words.addSource }).first().waitFor();
 }
 
+/** Share… on the open row menu: how many Copy link buttons its chooser has (the original page's address, when the item has one). */
+async function sharedLinks(page: Page): Promise<number> {
+  await page.getByRole("menuitem", { name: app.send.share.menu }).click();
+  const dialog = page.getByRole("dialog", { name: app.send.share.title });
+  await dialog.waitFor();
+  const copies = await dialog.getByRole("button", { name: app.send.share.copyButton }).count();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  return copies;
+}
+
 async function openEpisode(page: Page, sourceId: string, title: string): Promise<void> {
   await page.goto(`${origin}/app/s/${sourceId}`);
   await page.locator("main .irow", { hasText: title }).first().click();
@@ -211,8 +222,7 @@ async function main(): Promise<void> {
     await page.locator("main .irow", { hasText: "Night shipping forecast" }).first().getByRole("button", { name: /^Actions for/ }).click();
     await page.getByRole("menuitem", { name: app.words.openTheShowSWebsite }).waitFor();
     assert.equal(await page.getByRole("menuitem", { name: app.words.openOriginal }).count(), 0, "the row's menu has no original either");
-    assert.equal(await page.getByRole("menuitem", { name: app.lib.copyLink.original }).count(), 1, "the episode's page can still be copied to share");
-    await page.keyboard.press("Escape");
+    assert.equal(await sharedLinks(page), 1, "the episode's page can still be copied to share");
     step("Listen leads the panel, and an episode with a page offers the show's website and its page only to copy");
 
     // An episode whose link is its audio file: no original, no link to the file, the show's website instead, a clean byline.
@@ -236,8 +246,7 @@ async function main(): Promise<void> {
     const menu = page.getByRole("menu");
     await menu.getByRole("menuitem", { name: app.words.openTheShowSWebsite }).waitFor();
     assert.equal(await menu.getByRole("menuitem", { name: app.words.openOriginal }).count(), 0, "the row's menu does not offer the audio file as the original");
-    assert.equal(await menu.getByRole("menuitem", { name: app.lib.copyLink.original }).count(), 0, "there is no original page to copy");
-    await page.keyboard.press("Escape");
+    assert.equal(await sharedLinks(page), 0, "there is no original page to copy");
     step("the row's menu offers the show's website, and no original page to open or copy");
 
     // A show with no website, and an author that is only an address: no original at all and no byline.
@@ -265,8 +274,7 @@ async function main(): Promise<void> {
     const membersMenu = page.getByRole("menu");
     await membersMenu.getByRole("menuitem", { name: app.words.openTheShowSWebsite }).waitFor();
     assert.equal(await membersMenu.getByRole("menuitem", { name: app.words.openOriginal }).count(), 0, "the row's menu does not offer the private file as the original");
-    assert.equal(await membersMenu.getByRole("menuitem", { name: app.lib.copyLink.original }).count(), 0, "the private file's address is not copied");
-    await page.keyboard.press("Escape");
+    assert.equal(await sharedLinks(page), 0, "the private file's address is not copied");
     step("a private source's file link, which names no file, is not offered as the original either");
     await openEpisode(page, sourceId, "Night shipping forecast");
     await page.getByText(mediaCopy.streams).waitFor();

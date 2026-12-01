@@ -8,6 +8,7 @@ import { accountEmailQuery } from "../auth/AccountEmailSection.tsx";
 import type { NotifyPermission } from "../lib/browser-notify.ts";
 import { FREQUENCY_LABELS, WEEKDAYS, newDaysChoices } from "../lib/returning.ts";
 import { OTHER_BOX_ID } from "../pages/home-boxes.ts";
+import { SendSettings } from "../features/send/SendSettings.tsx";
 import { useSavePreferences } from "../state/prefs.ts";
 import { platform } from "../platform/index.ts";
 import { usePurss } from "../state/purss.tsx";
@@ -110,6 +111,8 @@ export function NotificationSettings() {
           </div>
           <p className="fine">{t.quietNote}</p></div>
       </fieldset>
+
+      <SendSettings />
 
       <fieldset className="field"><legend className="lbl" style={{ marginBottom: 6 }}>{t.newMarkers}</legend>
         <div className="field"><label htmlFor="new-days">{app.words.keepItemsMarkedNewFor}</label>

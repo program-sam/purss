@@ -48,6 +48,10 @@ export function resultLines(r: ImportResult): string[] {
   if (r.alreadyPresent.items || r.alreadyPresent.sources) {
     out.push(t.alreadyPresent([r.alreadyPresent.items ? plural(r.alreadyPresent.items, app.words.item) : "", r.alreadyPresent.sources ? plural(r.alreadyPresent.sources, app.words.sourceLower) : ""].filter(Boolean).join(", ")));
   }
+  const send = [c.sendPeople ? plural(c.sendPeople, t.sendAddress, t.sendAddresses) : "", c.sendCards ? plural(c.sendCards, t.sendCard, t.sendCards) : ""].filter(Boolean);
+  if (send.length) out.push(t.sendRestored(send.join(", ")));
+  const left = [r.leftOut.sendPeople ? plural(r.leftOut.sendPeople, t.sendAddress, t.sendAddresses) : "", r.leftOut.sendCards ? plural(r.leftOut.sendCards, t.sendCard, t.sendCards) : ""].filter(Boolean);
+  if (left.length) out.push(t.sendLeftOut(left.join(", ")));
   if (r.following) out.push(t.followingAgain(plural(r.following, app.words.sourceLower)));
   if (r.reconnectRequired) out.push(t.reconnectRequired(plural(r.reconnectRequired, app.words.privateSource), r.reconnectRequired));
   return out;

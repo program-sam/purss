@@ -1,11 +1,12 @@
 import type { PublicationTarget } from "@purss/domain";
 import type { ReactNode } from "react";
+import type { SendTarget, ShareTarget } from "../features/send/send-model.ts";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
 /** Every popup the app can show. Only one is open at a time; opening another replaces it. */
 export type Overlay =
   /** `url` prefills the link; nothing is looked up until the person presses Find. `entry` says where that link came from (the Discovery page, a shared or opened link). */
-  | { kind: "add-source"; collectionId?: string; url?: string; entry?: "suggestion" | "shared-link" }
+  | { kind: "add-source"; collectionId?: string; url?: string; entry?: "suggestion" | "shared-link"; lookup?: boolean; cardId?: string }
   /** A link shared into the apps from another app. */
   | { kind: "shared"; url: string; title: string }
   /** An OPML file opened with the desktop app: its feeds, to choose which to follow. */
@@ -26,7 +27,13 @@ export type Overlay =
   | { kind: "ai-filter"; sourceId?: string; collectionId?: string }
   | { kind: "keep-in"; itemIds: string[] }
   | { kind: "delete-items"; itemIds: string[] }
-  | { kind: "publish"; target: PublicationTarget; targetId: string; name: string };
+  | { kind: "publish"; target: PublicationTarget; targetId: string; name: string }
+  /** Share…: the chooser for Send, Publish and Copy link. */
+  | { kind: "share"; target: ShareTarget }
+  /** Send one thing to one address. */
+  | { kind: "send"; target: SendTarget }
+  /** A card someone sent to the person, opened from the bell or a phone's notification. */
+  | { kind: "sent-card"; id: string };
 
 type Ctx = { overlay: Overlay | null; open: (o: Overlay) => void; close: () => void };
 const OverlayCtx = createContext<Ctx | null>(null);

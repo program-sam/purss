@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { REPORT_REASON_LABELS } from "@purss/domain";
-import type { PublicationReportDTO } from "@purss/domain";
+import type { PublicationReportDTO, SendReportDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Dialog, Field, Icon, Segmented } from "@purss/ui";
 import { get, messageOf, post } from "../../api/client.ts";
 import { timeAgo } from "../../lib/format.ts";
 import { useToasts } from "../../state/toasts.tsx";
 import { adminReportsQuery } from "../shared/api.ts";
+import { SendReportDialog, SendReportRow } from "../send/AdminSend.tsx";
+import { adminSendReportsQuery } from "../send/send-api.ts";
 import type { ReportFilter } from "../shared/api.ts";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { useStepUp } from "../shared/step-up.tsx";
@@ -74,7 +76,7 @@ function Row({ report, busy, onDismiss, onOpen }: { report: PublicationReportDTO
   return (
     <li className="fx-row wrap">
       <div className="fx-grow">
-        <b dir="auto">{pub.title}</b>
+        <span><b dir="auto">{pub.title}</b> <span className="tag as-kind">{app.send.admin.reports.pageKind}</span></span>
         <span className="fine">{t.summary(REPORT_REASON_LABELS[report.reason], timeAgo(report.createdAt) || app.words.justNow, pub.openReports)}</span>
         <span className="fx-pub-note" dir="auto">{report.details}</span>
         {report.contact ? <span className="fine">{t.reporter}<span dir="auto">{report.contact}</span></span> : null}
@@ -88,14 +90,22 @@ function Row({ report, busy, onDismiss, onOpen }: { report: PublicationReportDTO
   );
 }
 
-/** Reports visitors sent about published pages. Only the reported public page is shown, never anything private. */
+/** Reports visitors sent about published pages, and reports about what people sent. Only what was reported is shown, never anything private. */
 export function AdminReportsPanel() {
   const qc = useQueryClient();
   const { toast } = useToasts();
   const [filter, setFilter] = useState<ReportFilter>("open");
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<Pub | null>(null);
+  const [openSend, setOpenSend] = useState<SendReportDTO | null>(null);
   const q = useQuery(adminReportsQuery(filter));
+  const sends = useQuery(adminSendReportsQuery(filter === "open" ? "open" : "all"));
+  const sendRows = (sends.data ?? []).filter((r) => filter !== "taken_down" || r.resolution === "paused");
+  // One list, newest first, with each report marked by what it is about.
+  const rows = [
+    ...(q.data ?? []).map((r) => ({ at: r.createdAt, page: r, send: null as SendReportDTO | null })),
+    ...sendRows.map((r) => ({ at: r.createdAt, page: null as PublicationReportDTO | null, send: r })),
+  ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 
   async function dismiss(r: PublicationReportDTO) {
     setBusy(r.id);
@@ -105,16 +115,33 @@ export function AdminReportsPanel() {
       toast(t.dismissed);
     } catch (err) { toast(messageOf(err), { tone: "error" }); } finally { setBusy(null); }
   }
+  async function dismissSend(r: SendReportDTO) {
+    setBusy(r.id);
+    try {
+      await post(`/api/admin/send-reports/${encodeURIComponent(r.id)}/dismiss`);
+      void qc.invalidateQueries({ queryKey: ["feature", "admin"] });
+      toast(app.send.admin.reports.dismissed);
+    } catch (err) { toast(messageOf(err), { tone: "error" }); } finally { setBusy(null); }
+  }
   return (
     <div className="fx-stack">
       <Segmented<ReportFilter> label="Show reports" value={filter} onChange={setFilter} buttonStyle={{ height: 30, padding: "0 14px" }}
         options={[{ value: "open", label: app.words.open }, { value: "taken_down", label: app.words.takenDown }, { value: "all", label: app.words.recent }]} />
       <p className="fine">{t.intro}</p>
-      {q.isPending ? <Loading /> : null}
+      <p className="fine">{app.send.admin.reports.intro}</p>
+      {q.isPending || sends.isPending ? <Loading /> : null}
       {q.isError ? <LoadFailed error={q.error} what={t.reportsName} onRetry={() => void q.refetch()} /> : null}
-      {q.data && !q.data.length ? <p className="state">{filter === "open" ? t.noOpen : filter === "taken_down" ? t.noTakenDown : t.none}</p> : null}
-      {q.data?.length ? <ul className="fx-rows">{q.data.map((r) => <Row key={r.id} report={r} busy={busy === r.id} onDismiss={() => void dismiss(r)} onOpen={() => setOpen(r.publication)} />)}</ul> : null}
+      {sends.isError ? <LoadFailed error={sends.error} what={app.send.admin.loadFailed} onRetry={() => void sends.refetch()} /> : null}
+      {q.data && sends.data && !rows.length ? <p className="state">{filter === "open" ? t.noOpen : filter === "taken_down" ? t.noTakenDown : t.none}</p> : null}
+      {rows.length ? (
+        <ul className="fx-rows">
+          {rows.map((x) => x.page
+            ? <Row key={x.page.id} report={x.page} busy={busy === x.page.id} onDismiss={() => void dismiss(x.page!)} onOpen={() => setOpen(x.page!.publication)} />
+            : <SendReportRow key={x.send!.id} report={x.send!} busy={busy === x.send!.id} onDismiss={() => void dismissSend(x.send!)} onOpen={() => setOpenSend(x.send!)} />)}
+        </ul>
+      ) : null}
       {open ? <PageDialog pub={open} onClose={() => setOpen(null)} /> : null}
+      {openSend ? <SendReportDialog report={openSend} onClose={() => setOpenSend(null)} /> : null}
     </div>
   );
 }

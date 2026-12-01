@@ -135,6 +135,8 @@ export default {
       nothingDigestOff: "Sources set to “Notify me”, reminders and problem notices still appear here.",
       nothingDigestOn: "Your digest, reminders and news of a source that stops working arrive here.",
       unseen: "Unseen. ",
+      sentWaiting: "Sent to you, waiting for a look",
+      sentPinned: "Waiting for you. ",
       settings: " Notification settings",
     },
     activity: {
@@ -626,8 +628,6 @@ export default {
       gap: (days: number) => `${days} ${days === 1 ? "day" : "days"}`,
     },
     copyLink: {
-      original: "Copy link to the original",
-      originalCopied: "Link copied",
       private: "Copy your private link to this item",
       privateCopied: "Link to this item in your PURSS copied. Only you can open it.",
     },

@@ -337,7 +337,7 @@ export default {
       },
       adminsOnlyTitle: "This area is for administrators",
       adminsOnlyText: "Your account doesn't have that role.",
-      lead: "How this installation is running. This area never shows anyone's items, reading or notes, only published pages that were reported, and how many read the news.",
+      lead: "How this installation is running. This area never shows anyone's items, reading or notes, only published pages and sent cards that were reported, how many sends each person made, and how many read the news.",
     },
     adminReports: {
       dialogTitle: (title: string) => `Reported page: ${title}`,

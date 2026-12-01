@@ -6,6 +6,7 @@ import { messageOf, post } from "../api/client.ts";
 import { keys, notificationsQuery } from "../api/queries.ts";
 import { timeAgo } from "../lib/format.ts";
 import { useNav } from "../nav.ts";
+import { pinnedFirst } from "../features/send/send-model.ts";
 import { useOverlays } from "../state/overlays.tsx";
 import { useToasts } from "../state/toasts.tsx";
 import { usePurss } from "../state/purss.tsx";
@@ -13,6 +14,21 @@ import { notificationPlace } from "./notification-target.ts";
 import { PhoneNotificationsOffer } from "./PhoneNotifications.tsx";
 
 const t = app.shell.notifications;
+
+function Entry({ n, tz, onOpen }: { n: NotificationDTO; tz: string; onOpen: (n: NotificationDTO) => void }) {
+  return (
+    <li>
+      <button type="button" className="notif-i" onClick={() => onOpen(n)}>
+        <span className="notif-dot" aria-hidden="true">{n.read ? null : <i className="dot" />}</span>
+        <span className="tx">
+          <span className="t">{n.read ? null : <span className="sr">{t.unseen}</span>}{n.pinned ? <span className="sr">{t.sentPinned}</span> : null}<bdi>{n.title}</bdi></span>
+          {n.body ? <span className="b"><bdi>{n.body}</bdi></span> : null}
+          <span className="when">{timeAgo(n.createdAt, Date.now(), tz)}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
 
 /** The quiet bell's list. Real notifications only; nothing is invented to create urgency. */
 export function NotificationsPanel({ onClose }: { onClose: () => void }) {
@@ -24,6 +40,8 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const q = useQuery(notificationsQuery);
   const noDigest = ws.prefs.notifications.frequency === "off";
   const list = q.data ?? [];
+  // Cards that wait for a look stay on top, seen or not, until they are dealt with.
+  const { pinned, rest } = pinnedFirst(list);
   const unseen = list.filter((n) => !n.read).length;
 
   async function markSeen(ids: string[] | "all") {
@@ -37,6 +55,8 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   function open(n: NotificationDTO) {
     if (!n.read) void markSeen([n.id]);
     onClose();
+    // Something sent to the person opens its card, which asks nothing of anyone until they act on it.
+    if (n.kind === "sent" && n.cardId) { overlays.open({ kind: "sent-card", id: n.cardId }); return; }
     const src = n.sourceId && ws.sourceById.get(n.sourceId) ? n.sourceId : null;
     if (src && n.listFilter === "capture-failed") nav.go({ t: "s", id: src }, { capture: "failed" });
     else if (n.basketId && ws.basketById.has(n.basketId) && n.listFilter === "capture-failed") nav.go({ t: "b", id: n.basketId }, { capture: "failed" });
@@ -57,19 +77,12 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
       {q.isPending ? <p className="fine" style={{ padding: 12 }}>{app.words.loading}</p> : null}
       {q.isError ? <p className="fine" style={{ padding: 12 }}>{messageOf(q.error)} <Button onClick={() => void q.refetch()}>{app.words.tryAgain}</Button></p> : null}
       {q.data && !list.length ? <p className="fine" style={{ padding: "10px 12px 14px" }}>{t.nothingYet}{noDigest ? t.nothingDigestOff : t.nothingDigestOn}</p> : null}
+      {pinned.length ? <>
+        <p className="notif-sec" id="notif-wait">{t.sentWaiting}</p>
+        <ul className="notif-list pinned" aria-labelledby="notif-wait">{pinned.map((n) => <Entry key={n.id} n={n} tz={ws.prefs.timezone} onOpen={open} />)}</ul>
+      </> : null}
       <ul className="notif-list">
-        {list.map((n) => (
-          <li key={n.id}>
-            <button type="button" className="notif-i" onClick={() => open(n)}>
-              <span className="notif-dot" aria-hidden="true">{n.read ? null : <i className="dot" />}</span>
-              <span className="tx">
-                <span className="t">{n.read ? null : <span className="sr">{t.unseen}</span>}<bdi>{n.title}</bdi></span>
-                {n.body ? <span className="b">{n.body}</span> : null}
-                <span className="when">{timeAgo(n.createdAt, Date.now(), ws.prefs.timezone)}</span>
-              </span>
-            </button>
-          </li>
-        ))}
+        {rest.map((n) => <Entry key={n.id} n={n} tz={ws.prefs.timezone} onOpen={open} />)}
       </ul>
       <div className="notif-f">
         <button type="button" className="link" onClick={() => { onClose(); overlays.open({ kind: "settings", tab: "notifications" }); }}><Icon name="gear" size="sm" />{t.settings}</button>
