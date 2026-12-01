@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import type { Sharp } from "sharp";
 import { MAX_ICON_BYTES, sniffImage } from "./icon-format.ts";
 
 /**
@@ -75,6 +76,48 @@ export async function shrinkPicture(input: Buffer): Promise<Buffer | null> {
   } catch {
     return null;
   }
+}
+
+/** The sides a cover's copies fit in: a row's or the player's thumbnail, and the item view's banner or a card, on a dense screen. */
+export const COVER_SMALL = 160;
+export const COVER_LARGE = 512;
+/** Smaller than this is not a cover (a tracking pixel, a badge). */
+const COVER_MIN_SIDE = 200;
+/** Covers are square, a few as wide as a video; wider or taller than this is a strip. */
+const COVER_MAX_ASPECT = 1.8;
+/** Pictures whose sampled colours differ by less than this (of 255, on average) are one picture. */
+const SAME_PICTURE = 6;
+
+export type CoverResult = { found: true; small: Buffer; large: Buffer } | { found: false; reason: "show" | "unusable" };
+
+/** A cover's two copies as WebP, or why it has none: it is the show's art again (`showArt`), or no picture a cover could be. */
+export async function makeCover(input: Buffer, showArt: Buffer | null): Promise<CoverResult> {
+  const format = sniffImage(input);
+  if (!format || format === "ico") return { found: false, reason: "unusable" };
+  try {
+    const open = () => sharp(input, { limitInputPixels: MAX_PIXELS, animated: false, failOn: "error" });
+    const { width, height } = await open().metadata();
+    if (!width || !height || Math.min(width, height) < COVER_MIN_SIDE || Math.max(width, height) / Math.min(width, height) > COVER_MAX_ASPECT) return { found: false, reason: "unusable" };
+    // Decoded once; everything else is made from the large copy's pixels.
+    const { data, info } = await open().rotate().resize({ width: COVER_LARGE, height: COVER_LARGE, fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "#fff" }).toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+    const pixels = () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+    if (showArt && await samePicture(pixels(), sharp(showArt))) return { found: false, reason: "show" };
+    const large = await pixels().webp({ quality: 72, effort: 6 }).toBuffer();
+    const small = await pixels().resize({ width: COVER_SMALL, height: COVER_SMALL, fit: "inside" }).webp({ quality: 72, effort: 6 }).toBuffer();
+    return { found: true, small, large };
+  } catch {
+    return { found: false, reason: "unusable" };
+  }
+}
+
+async function samePicture(a: Sharp, b: Sharp): Promise<boolean> {
+  const sample = (p: Sharp) => p.flatten({ background: "#fff" }).toColourspace("srgb").resize(16, 16, { fit: "fill" }).removeAlpha().raw().toBuffer();
+  const [x, y] = [await sample(a), await sample(b)];
+  if (x.length !== y.length) return false;
+  let sum = 0;
+  for (let i = 0; i < x.length; i++) sum += Math.abs(x[i]! - y[i]!);
+  return sum / x.length < SAME_PICTURE;
 }
 
 function checkShape(width: number, height: number): IconRejection | null {

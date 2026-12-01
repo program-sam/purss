@@ -256,6 +256,7 @@ function deleteAccountRows(app: App, accountId: string): void {
   app.db.run("DELETE FROM opml_import_entries WHERE import_id IN (SELECT id FROM opml_imports WHERE account_id = ?)", accountId);
   byAccount("opml_imports");
   byAccount("news_deliveries");
+  byAccount("item_covers");
   byAccount("items");
   byAccount("source_icons");
   byAccount("sources");

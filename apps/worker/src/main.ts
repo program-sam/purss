@@ -35,8 +35,9 @@ async function main(): Promise<void> {
     pictures: fetchPictures,
     looksLikeFeed: (url, opts) => previewsAsFeed(url, { signal: opts.signal }),
     isLargeFeed: (url, opts) => isLargeFeed(url, { signal: opts.signal }),
-    // Loaded on the first icon job: the image library is slow to load and only this job needs it.
+    // Loaded on the first icon job: the image library is slow to load and only these jobs need it.
     icon: async (input, opts) => (await import("@purss/connectors/icons")).resolveSourceIcon(input, opts),
+    cover: async (url, showArt, opts) => (await import("@purss/connectors/covers")).fetchCover(url, showArt, opts),
     jev: { config: jevConfigFromEnv() },
     syncPageSize: config.syncPageSize,
     syncOverlapSeconds: config.syncOverlapSeconds,

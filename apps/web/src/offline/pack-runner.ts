@@ -1,3 +1,4 @@
+import { ownCover } from "../lib/items.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import type { AnnotationList, ItemDTO, ItemDetail, ItemPage } from "@purss/domain";
 import { ApiError, api } from "../api/client.ts";
@@ -116,7 +117,8 @@ export async function runPack(qc: QueryClient, accountId: string, signal: AbortS
   });
   if (signal.aborted) return;
   const icons = boot.sources.flatMap((src) => (src.iconUrl ? [src.iconUrl] : [])).slice(0, PACK_ICONS_LIMIT);
-  await savePictures(accountId, signal, icons, keptPictures, new Set(queue.filter((it) => keptIds.has(it.id) && saved[it.id]).map((it) => it.id)));
+  const covers = queue.filter((it) => saved[it.id]).flatMap((it) => (ownCover(it) ? [ownCover(it)!, ownCover(it, "large")!] : []));
+  await savePictures(accountId, signal, icons, keptPictures, covers, new Set(queue.filter((it) => keptIds.has(it.id) && saved[it.id]).map((it) => it.id)));
   if (signal.aborted) return;
 
   writeRecord(accountId, { startedAt: started, savedAt: new Date().toISOString(), items: saved });
@@ -127,7 +129,7 @@ export async function runPack(qc: QueryClient, accountId: string, signal: AbortS
  * Fetch the pictures not yet saved (the worker keeps each as it passes), then let go of the ones no longer wanted. Kept
  * pictures of an item saved earlier stay as they are; they are looked at again when its text is next fetched.
  */
-async function savePictures(accountId: string, signal: AbortSignal, icons: readonly string[], keptPictures: readonly string[], keptItems: ReadonlySet<string>): Promise<void> {
+async function savePictures(accountId: string, signal: AbortSignal, icons: readonly string[], keptPictures: readonly string[], covers: readonly string[], keptItems: ReadonlySet<string>): Promise<void> {
   const caches = platform.offline.caches();
   if (!caches) return;
   const name = pictureCacheName(accountId);
@@ -136,7 +138,7 @@ async function savePictures(accountId: string, signal: AbortSignal, icons: reado
     return new Map((await (await caches.open(name)).keys()).map((key) => { const u = new URL(key.url); return [u.pathname + u.search, key] as const; }));
   };
   const before = await savedPaths();
-  const missing = [...new Set([...icons, ...keptPictures])].filter((path) => !before.has(path));
+  const missing = [...new Set([...icons, ...covers, ...keptPictures])].filter((path) => !before.has(path));
   await pool(missing, PACK_CONCURRENCY, signal, async (path) => {
     try {
       const res = await platform.transport.fetch(path, { signal });
@@ -148,7 +150,7 @@ async function savePictures(accountId: string, signal: AbortSignal, icons: reado
   });
   if (signal.aborted) return;
   const after = await savedPaths();
-  const forget = picturesToForget([...after.keys()], new Set(icons), keptItems);
+  const forget = picturesToForget([...after.keys()], new Set(icons), keptItems, new Set(covers));
   if (forget.length === 0) return;
   const cache = await caches.open(name);
   await Promise.all(forget.map((path) => cache.delete(after.get(path)!)));

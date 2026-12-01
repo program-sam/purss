@@ -123,7 +123,7 @@ test("egress configuration changes only accept an IPv4 host:port", async () => {
 test("the egress operation also sets the engine's fetch-cache minimum, keeps other limits, and is what the dry run compares", () => {
   const sql = ADMIN_SNIPPETS.egress;
   assert.match(sql, /\$c\["limits"\]\["cache_duration_min"\] = 800;/, "written into the existing limits, not over them");
-  assert.match(sql, /\(\$c\["limits"\]\["cache_duration_min"\] \?\? null\) === 800\) \{ echo "unchanged"/, "an install without it is reported as drift");
+  assert.match(sql, /\(\$c\["limits"\]\["cache_duration_min"\] \?\? null\) === 800 && \(\$c\["extensions_enabled"\]\["PURSS covers"\] \?\? null\) === true\) \{ echo "unchanged"/, "an install without it is reported as drift");
   assert.ok(!sql.includes('$c["limits"] ='), "never replaces the whole limits array");
 });
 

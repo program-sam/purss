@@ -176,6 +176,7 @@ test("a kept item's own pictures are found in its text; another item's are not",
 });
 
 test("saved pictures no longer wanted are let go: old or unfollowed icons, and pictures of items no longer kept offline", () => {
-  const saved = ["/api/sources/src_1/icon?v=new", "/api/sources/src_1/icon?v=old", "/api/sources/src_9/icon?v=a", "/api/items/itm_1/images/a", "/api/items/itm_2/images/b"];
-  assert.deepEqual(picturesToForget(saved, new Set(["/api/sources/src_1/icon?v=new"]), new Set(["itm_1"])), ["/api/sources/src_1/icon?v=old", "/api/sources/src_9/icon?v=a", "/api/items/itm_2/images/b"]);
+  const saved = ["/api/sources/src_1/icon?v=new", "/api/sources/src_1/icon?v=old", "/api/sources/src_9/icon?v=a", "/api/items/itm_1/images/a", "/api/items/itm_2/images/b",
+    "/api/items/itm_3/cover?v=n", "/api/items/itm_3/cover?v=n&size=large", "/api/items/itm_3/cover?v=old", "/api/items/itm_4/cover?v=a"];
+  assert.deepEqual(picturesToForget(saved, new Set(["/api/sources/src_1/icon?v=new"]), new Set(["itm_1"]), new Set(["/api/items/itm_3/cover?v=n", "/api/items/itm_3/cover?v=n&size=large"])), ["/api/sources/src_1/icon?v=old", "/api/sources/src_9/icon?v=a", "/api/items/itm_2/images/b", "/api/items/itm_3/cover?v=old", "/api/items/itm_4/cover?v=a"]);
 });

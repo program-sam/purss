@@ -6,6 +6,7 @@ import { HttpError, addSeconds, nowIso, parse } from "../http.ts";
 import { isAccountUsable, usableAccountSql } from "./deletion.ts";
 import { SUBSCRIBE_RETRY_BACKOFF_SECONDS, recordSyncFailure, subscribeGaveUpText, subscribeRetryText } from "./failures.ts";
 import { completeCapture, failCapture } from "./captures.ts";
+import { completeCover, failCover } from "./covers.ts";
 import { completeIconCheck, failIconCheck } from "./icons.ts";
 import { completeImages } from "./images.ts";
 import { completeJudging, failJudging } from "./ai-filters.ts";
@@ -119,6 +120,11 @@ const JOB_RULES: { [K in JobKind]: JobKindRules<K> } = {
     storedResult: (_sent, result) => ({ found: result.found === true }),
     onFinalFailure: (app, { payload }) => failIconCheck(app, payload.sourceId),
   },
+  "item.cover": {
+    onComplete: (app, { payload }, result) => completeCover(app, payload, result),
+    storedResult: (_sent, result) => ({ found: result.found === true }),
+    onFinalFailure: (app, { payload }) => failCover(app, payload),
+  },
   "engine.delete_user": {},
   "filter.judge": {
     onComplete: (app, job, result) => completeJudging(app, job, result),
@@ -150,16 +156,25 @@ function settleFailure(app: App, job: JobRow, finalFailure: boolean, reason?: Fa
   else rules.onRetry?.(app, contextOf(job), reason);
 }
 
+/** Covers leased at a time, of the worker's few slots (it makes them one after another). */
+const COVERS_IN_HAND = 2;
+
 export function leaseJobs(app: App, kinds: string[], max: number): LeasedJob[] {
   const now = nowIso();
   return app.db.tx(() => {
-    const placeholders = kinds.map(() => "?").join(",");
+    // Covers come after everything else that waits and only a few are in hand: a feed can bring hundreds at once, and a sync, a copy or a follow never queues behind them.
+    const covers = kinds.includes("item.cover") ? COVERS_IN_HAND - app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'item.cover' AND status = 'leased'")!.n : 0;
+    const others = kinds.filter((k) => k !== "item.cover");
+    const placeholders = others.map(() => "?").join(",");
     const rows = app.db.all<{ id: string; kind: JobKind; payload: string; attempts: number }>(
       `SELECT id, kind, payload, attempts FROM jobs
        WHERE status = 'queued' AND run_after <= ? AND kind IN (${placeholders}) AND ${RUNNABLE_JOB_SQL}
        ORDER BY run_after, created_at LIMIT ?`,
-      now, ...kinds, max,
+      now, ...others, max,
     );
+    const room = Math.min(covers, max - rows.length);
+    if (room > 0) rows.push(...app.db.all<(typeof rows)[number]>(
+      `SELECT id, kind, payload, attempts FROM jobs WHERE status = 'queued' AND run_after <= ? AND kind = 'item.cover' AND ${RUNNABLE_JOB_SQL} ORDER BY run_after, created_at LIMIT ?`, now, room));
     return rows.map((r) => {
       const leaseId = newId("lse");
       const leaseExpiresAt = addSeconds(LEASE_SECONDS);

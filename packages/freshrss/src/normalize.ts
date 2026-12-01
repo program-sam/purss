@@ -70,6 +70,11 @@ function publishedIso(seconds: unknown): string | null {
 
 const THUMBNAIL = /<img class="enclosure-thumbnail" src="([^"]+)"/;
 
+/** An episode's own cover, as PURSS's engine extension marks it (infra/engine/image/extensions). */
+const COVER_ADDRESS = /<img class="enclosure-thumbnail" src="([^"]+)#purss-cover"/;
+/** The engine's picture of a thumbnail in an entry's text, alone in its figure or among an attachment's. */
+const COVER_PICTURE = /<(figure|p)\b[^>]*>\s*(?:<p class="enclosure-content">\s*)?<img class="enclosure-thumbnail" src="[^"]*#purss-cover"[^>]*>\s*(?:<\/p>\s*)?<\/\1>/g;
+
 const ESCAPED: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#039;": "'", "&#39;": "'", "&lt;": "<", "&gt;": ">" };
 
 /** The engine hands enclosure addresses and thumbnails HTML-escaped (`&amp;` in a query); the address itself has none of that. */
@@ -86,7 +91,10 @@ export function normalizeItem(raw: RawStreamItem): NormalizedItem {
   const streamId = raw.origin?.streamId;
   if (!streamId) throw new EngineError("protocol", "A stream item had no source stream id.");
   const link = raw.canonical?.[0]?.href ?? raw.alternate?.[0]?.href ?? null;
-  const content = raw.summary?.content ?? raw.content?.content ?? null;
+  const given = raw.summary?.content ?? raw.content?.content ?? null;
+  // An episode's own cover is its picture, not part of its text: the text stays what the publisher wrote.
+  const cover = given ? COVER_ADDRESS.exec(given)?.[1] : undefined;
+  const content = cover ? given!.replace(COVER_PICTURE, "") : given;
 
   const enclosures = (raw.enclosure ?? [])
     .map((e) => ({ ...e, href: typeof e.href === "string" ? unescapeHtml(e.href) : e.href }))
@@ -105,7 +113,8 @@ export function normalizeItem(raw: RawStreamItem): NormalizedItem {
   const imageEnclosure = enclosures.filter((e) => e.type?.toLowerCase().startsWith("image")).reduce<(typeof enclosures)[number] | undefined>(
     (best, e) => (!best || (e.length ?? 0) > (best.length ?? 0) ? e : best), undefined);
   const thumb = content ? THUMBNAIL.exec(content)?.[1] : undefined;
-  const imageUrl = imageEnclosure?.url ?? (thumb && isHttpUrl(unescapeHtml(thumb)) ? clamp(unescapeHtml(thumb), 4000) : null);
+  const coverUrl = cover && isHttpUrl(unescapeHtml(cover)) ? clamp(unescapeHtml(cover), 4000) : null;
+  const imageUrl = coverUrl ?? imageEnclosure?.url ?? (thumb && isHttpUrl(unescapeHtml(thumb)) ? clamp(unescapeHtml(thumb), 4000) : null);
 
   const entry: SyncEntry = {
     externalId: clamp(externalId, 200),

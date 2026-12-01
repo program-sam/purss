@@ -4,7 +4,7 @@ import { Fragment, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef,
 import type { SyntheticEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ItemDetail } from "@purss/domain";
-import { Avatar, Button, Icon, IconButton } from "@purss/ui";
+import { Avatar, Button, Icon, IconButton, usePicture } from "@purss/ui";
 import { messageOf, post } from "../api/client.ts";
 import { itemDetailQuery, keys } from "../api/queries.ts";
 import { LoadingBlocks } from "../components/Loading.tsx";
@@ -17,7 +17,7 @@ import { ACTIVE_STATES, KIND_LABELS, workflowLabel } from "../lib/constants.ts";
 import { statusButton } from "../lib/status-label.ts";
 import { prepareArticleHtml, showStoredPictures } from "../lib/article-html.ts";
 import { dateTime, dayTime, shortDate } from "../lib/format.ts";
-import { displayAuthors, isTimeBased, itemDate, itemExcerpt, lengthText, offeredLink, originalLink, publishedApart, safeHref, shownPicture } from "../lib/items.ts";
+import { bannerCover, displayAuthors, isTimeBased, itemDate, itemExcerpt, lengthText, offeredLink, originalLink, publishedApart, safeHref, shownPicture } from "../lib/items.ts";
 import { splitLinks } from "../lib/links.ts";
 import { useNav } from "../nav.ts";
 import { usePending, usePendingMark } from "../outbox/hooks.ts";
@@ -103,6 +103,12 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   const media = isTimeBased(item.kind);
   // A video page plays here in its platform's own player; a publisher's file plays in PURSS's player instead (MediaSection).
   const embed = item.media ? null : embedFor(item.url);
+  // An episode's own cover stands above it, on a blurred copy of itself.
+  const cover = bannerCover(item);
+  const coverSrc = usePicture(cover?.src);
+  const coverSmall = usePicture(cover?.small);
+  const [coverBroken, setCoverBroken] = useState<string | null>(null);
+  const bannered = !!coverSrc && coverBroken !== coverSrc;
   const postPicture = shownPicture(item.imageUrl);
   const gallery = detail?.gallery ?? [];
   // The item's page; for a podcast's episode, or when the link is only the audio or video file, the show's website or nothing.
@@ -140,7 +146,7 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   const deviceArticle = useDeviceArticle(itemId);
   const fromDevice = !!deviceArticle && !latest && !partialShown && !!(detail?.summaryOnly || detail?.contentOmitted);
   const shown = fromDevice ? deviceArticle.html : partialShown ? partial!.html : latest ? detail?.latestHtml : detail?.contentHtml;
-  const html = useMemo(() => (shown ? prepareArticleHtml(shown, { dropCitation: !!item.doi, video: video ? { pictureUrl: item.imageUrl } : undefined }) : null), [shown, item.doi, video, item.imageUrl]);
+  const html = useMemo(() => (shown ? prepareArticleHtml(shown, { dropCitation: !!item.doi, video: video ? { pictureUrl: item.imageUrl } : undefined, cover: bannered ? item.imageUrl : null }) : null), [shown, item.doi, video, bannered, item.imageUrl]);
   const ann = useAnnotations(itemId, item.annotatedAt);
   // Highlights belong to PURSS's text, never to an article kept on this device only.
   const highlighted = useHighlightedHtml(html, fromDevice ? NO_ANNOTATIONS : ann.annotations);
@@ -264,24 +270,29 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
         {video || embed ? <div>{embed ? <VideoEmbed key={item.id} item={item} face={face} embed={embed} autoload={!!embed.post && !gallery.length} /> : play ? <a className="art-link" href={play.href} target="_blank" rel="noopener noreferrer" aria-label={`${play.label}: ${item.title} (opens in a new tab)`}><Art item={item} face={face} playable /></a> : <Art item={item} face={face} />}</div> : null}
         {/* A post's picture comes from the post (Bluesky's feed carries none), so it is not in the text: shown above it, once. */}
         {item.kind === "post" && !gallery.length && postPicture && !(html ?? "").includes(postPicture) ? <img className="p-pic" src={postPicture} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : null}
-        <div style={{ display: "grid", gap: 6 }}>
-          {renaming ? <RenameTitle itemId={item.id} title={item.title} onDone={() => setRenaming(false)} /> : <h2 className="p-title" ref={titleRef} tabIndex={-1} dir="auto">{item.title}</h2>}
-          {item.author ? <p className="p-by" dir="auto">{displayAuthors(item.author)}</p> : null}
-          <p className="p-meta dotted">
-            <span>{KIND_LABELS[item.kind]}</span>
-            {lenTxt && !summaryOnly ? <span>{lenTxt}{media ? "" : t.readSuffix}</span> : null}
-            {published ? <>
-              <span>{t.published}<time dateTime={published} title={dateTime(published, tz)}>{dayTime(published, { timeZone: tz })}</time></span>
-              <span>{t.arrived}<time dateTime={itemDate(item)} title={dateTime(itemDate(item), tz)}>{dayTime(itemDate(item), { timeZone: tz, sameDayAs: published })}</time></span>
-            </> : <time dateTime={itemDate(item)} title={dateTime(itemDate(item), tz)}>{shortDate(itemDate(item), Date.now(), tz)}</time>}
-            {collections.map((c) => <span key={c.id}><bdi>{c.name}</bdi></span>)}
-            {item.doi ? <span className="nowrap">{t.doi(item.doi)}</span> : null}
-            <DownloadedTag itemId={item.id} />
-          </p>
-          {seen ? <p className="fine p-seen">{t.markedSeen}<button type="button" className="link" onClick={() => void actions.undoSeenMarker(seen)}>{t.undo}</button></p> : null}
+        {/* One element with and without a cover, so a cover that arrives while the item is open moves neither focus nor scroll. */}
+        <div className={bannered ? "p-head has-cover" : "p-head"}>
+          {bannered ? <span className="cover-bg" aria-hidden="true">{coverSmall ? <img src={coverSmall} alt="" referrerPolicy="no-referrer" /> : null}</span> : null}
+          {bannered ? <img className="cover" src={coverSrc} alt="" decoding="async" referrerPolicy="no-referrer" onError={() => setCoverBroken(coverSrc)} /> : null}
+          <div className="p-heading">
+            {renaming ? <RenameTitle itemId={item.id} title={item.title} onDone={() => setRenaming(false)} /> : <h2 className="p-title" ref={titleRef} tabIndex={-1} dir="auto">{item.title}</h2>}
+            {item.author ? <p className="p-by" dir="auto">{displayAuthors(item.author)}</p> : null}
+            <p className="p-meta dotted">
+              <span>{KIND_LABELS[item.kind]}</span>
+              {lenTxt && !summaryOnly ? <span>{lenTxt}{media ? "" : t.readSuffix}</span> : null}
+              {published ? <>
+                <span>{t.published}<time dateTime={published} title={dateTime(published, tz)}>{dayTime(published, { timeZone: tz })}</time></span>
+                <span>{t.arrived}<time dateTime={itemDate(item)} title={dateTime(itemDate(item), tz)}>{dayTime(itemDate(item), { timeZone: tz, sameDayAs: published })}</time></span>
+              </> : <time dateTime={itemDate(item)} title={dateTime(itemDate(item), tz)}>{shortDate(itemDate(item), Date.now(), tz)}</time>}
+              {collections.map((c) => <span key={c.id}><bdi>{c.name}</bdi></span>)}
+              {item.doi ? <span className="nowrap">{t.doi(item.doi)}</span> : null}
+              <DownloadedTag itemId={item.id} />
+            </p>
+            {seen ? <p className="fine p-seen">{t.markedSeen}<button type="button" className="link" onClick={() => void actions.undoSeenMarker(seen)}>{t.undo}</button></p> : null}
+          </div>
+          {/* Listen or Watch leads: it is what an episode is for, and the file it plays is never the "original". */}
+          {detail?.media ? <MediaSection item={{ ...detail, media: detail.media }} /> : null}
         </div>
-        {/* Listen or Watch leads: it is what an episode is for, and the file it plays is never the "original". */}
-        {detail?.media ? <MediaSection item={{ ...detail, media: detail.media }} /> : null}
         <div className="p-acts" role="group" aria-label="Item actions">
           {stateControl(true)}
           <button type="button" className={`mbtn${kept ? " kept-on" : ""}`} aria-haspopup="menu" onClick={(e) => menus.openKeep(item, e.currentTarget)}>

@@ -256,6 +256,8 @@ body{overflow:hidden}
 .art{--ah:200;position:relative;display:block;aspect-ratio:16/9;border-radius:8px;overflow:hidden;border:1px solid hsl(var(--ah) 40% 80%);
   background:radial-gradient(120% 90% at 18% 0%,hsl(var(--ah) 85% 93%),transparent 62%),radial-gradient(90% 100% at 92% 100%,hsl(calc(var(--ah) + 36) 70% 84%),transparent 62%),linear-gradient(hsl(var(--ah) 60% 89%),hsl(var(--ah) 52% 80%))}
 .art.vid{border-color:hsl(var(--ah) 30% 18%);background:radial-gradient(70% 90% at 78% 12%,hsl(var(--ah) 55% 46%),transparent 62%),radial-gradient(90% 90% at 8% 100%,hsl(calc(var(--ah) - 24) 40% 24%),transparent 70%),linear-gradient(hsl(var(--ah) 30% 22%),hsl(var(--ah) 32% 14%))}
+.art.own-cover img{object-fit:contain}
+.art.own-cover img.blur{inset:-24px;width:calc(100% + 48px);height:calc(100% + 48px);object-fit:cover;filter:blur(16px) saturate(1.4) brightness(.8)}
 .art .play{position:absolute;left:50%;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.5);color:#fff;backdrop-filter:blur(2px)}
 .art .play .ic{fill:#fff;stroke:none;width:15px;height:15px;margin-left:2px}
 .art .badge{position:absolute;right:7px;bottom:7px;padding:2px 7px;border-radius:6px;font-size:0.7188rem;font-weight:800;background:rgba(10,16,26,.72);color:#fff}
@@ -332,6 +334,26 @@ table.tbl{border-collapse:separate;border-spacing:0;width:100%;min-width:780px;f
 .back{display:none}
 .panel-body{flex:1;overflow:auto;padding:18px 18px 88px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start}
 .panel-body .art{border-radius:10px;width:100%}
+/* An item's title and what plays it. An episode's own cover stands beside them, on a blurred copy of itself that reaches the panel's edges. */
+.p-head{display:contents}
+.p-heading{display:grid;gap:6px;min-width:0}
+.p-head.has-cover{position:relative;isolation:isolate;display:grid;grid-template-columns:168px minmax(0,1fr);grid-template-rows:1fr auto auto auto 1fr;gap:0 18px;margin:-18px -18px 0;padding:20px 18px;border-bottom:1px solid var(--line)}
+.cover-bg{position:absolute;inset:0;z-index:-1;overflow:hidden}
+.cover-bg img{position:absolute;inset:-48px;width:calc(100% + 96px);height:calc(100% + 96px);object-fit:cover;filter:blur(28px) saturate(1.5)}
+.cover-bg::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--surface) 76%,transparent)}
+/* Text on the palest cover keeps its contrast. */
+[data-theme="dark"] .cover-bg::after{background:color-mix(in srgb,var(--surface) 82%,transparent)}
+.p-head .cover{grid-column:1;grid-row:1/-1;align-self:center;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:var(--surface-2);box-shadow:0 1px 2px rgba(0,0,0,.16),0 8px 22px rgba(0,0,0,.16)}
+.has-cover .p-heading{grid-column:2;grid-row:2}
+.has-cover :is(.media-box,.media-play){display:contents}
+.has-cover .media-play .btn{grid-column:2;grid-row:3;justify-self:start;margin-top:12px}
+.has-cover .media-play .fine{grid-column:2;grid-row:4;margin-top:8px}
+.has-cover :is(.p-meta,.fine){color:var(--ink-2)}
+/* Phones: the same, smaller; the note under Listen gets the width. */
+.app[data-bp="xs"] .p-head.has-cover{grid-template-columns:116px minmax(0,1fr);grid-template-rows:1fr auto auto 1fr auto;gap:0 14px;padding:16px 18px 14px}
+.app[data-bp="xs"] .p-head .cover{grid-row:1/5}
+.app[data-bp="xs"] .has-cover .p-title{font-size:1.125rem}
+.app[data-bp="xs"] .has-cover .media-play .fine{grid-column:1/-1;grid-row:5;margin-top:12px}
 .p-title{font-size:1.3125rem;line-height:1.25;font-weight:900;letter-spacing:-.015em}
 .p-by{font-weight:700;color:var(--ink-2)}
 .p-meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:0.8125rem;font-weight:600;color:var(--ink-3)}
@@ -630,6 +652,7 @@ table.tbl{border-collapse:separate;border-spacing:0;width:100%;min-width:780px;f
 .row-t .ex,.row .thumb{display:none}
 .row .thumb{width:72px;height:48px;border-radius:8px;overflow:hidden;border:1px solid var(--line);flex:none;margin-left:12px}
 .row .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.row .thumb.sq{width:56px;height:56px;padding:0}
 @container (min-width:760px){
   .list .row-main{grid-template-columns:14px var(--av-row) minmax(0,1fr) auto}
   .in-source .list .row-main{grid-template-columns:14px minmax(0,1fr) auto}

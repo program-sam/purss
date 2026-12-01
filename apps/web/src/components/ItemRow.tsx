@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { app } from "@purss/translations/app";
 import type { ItemDTO } from "@purss/domain";
-import { Avatar, Icon } from "@purss/ui";
+import { Avatar, Icon, usePicture } from "@purss/ui";
 import { workflowLabel } from "../lib/constants.ts";
 import { timeAgo } from "../lib/format.ts";
 import { itemDate, itemExcerpt, itemPicture } from "../lib/items.ts";
@@ -126,7 +126,7 @@ export const ItemRow = memo(function ItemRow({ item, bare = false }: { item: Ite
 /** A small copy of the item's own picture at the end of the row, where there is one (a podcast episode without one shows the show's art). Wide lists show every one; a narrow list only a video's. */
 function RowThumb({ item, sourceIconUrl }: { item: ItemDTO; sourceIconUrl: string | null }) {
   const [broken, setBroken] = useState(false);
-  const src = itemPicture(item, sourceIconUrl);
+  const src = usePicture(itemPicture(item, sourceIconUrl));
   if (!src || broken) return null;
-  return <span className="thumb" aria-hidden="true"><img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} /></span>;
+  return <span className={item.kind === "podcast" ? "thumb sq" : "thumb"} aria-hidden="true"><img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} /></span>;
 }

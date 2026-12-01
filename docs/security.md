@@ -79,7 +79,7 @@ feed cost one request per refresh while each stores its own entries.
 Every request the server makes to an address that a person, a feed or a page supplied goes through one
 fetcher (`safeFetch`, `packages/connectors/src/safe-fetch.ts`), or, for FreshRSS and RSS-Bridge,
 through the egress proxy. That covers link lookup and previews, readable-text capture, link metadata,
-source icons, kept pictures, frame checks, assistants' client documents, the push relay wake, and the
+source icons, episode covers, kept pictures, frame checks, assistants' client documents, the push relay wake, and the
 Wikidata, Crossref, podcast-directory and Bluesky lookups.
 
 - Only `http` and `https`; no user name or password in the address; at most 2,048 characters; no port
@@ -426,7 +426,7 @@ this is the security model.
 allowlist on the way in, and the reader renders what is stored. Scripts, event handlers, styles,
 forms, frames, objects, SVG and every attribute outside the list are dropped, only `http`, `https`
 and `mailto` addresses survive, links open with `noopener noreferrer nofollow`, and images are sent
-without a referrer. The Content-Security-Policy is a second layer. Source icons and kept pictures are
+without a referrer. The Content-Security-Policy is a second layer. Source icons, episode covers and kept pictures are
 fetched and served by PURSS; images inside articles load directly from the publisher, so the
 publisher sees the reader's address (not the page they came from).
 
@@ -596,7 +596,7 @@ Data leaves the server in these cases:
 
 | What | Goes to | Controlled by |
 | --- | --- | --- |
-| Feeds, pages, icons and pictures the person follows or keeps | The publisher, which sees the server's address | The person following the source |
+| Feeds, pages, icons, episode covers and pictures the person follows or keeps | The publisher, which sees the server's address | The person following the source |
 | Article images, audio and video | The publisher, which sees the person's address; a video player loads from its platform after play | The person |
 | Wake requests | The push relay, then Google or Apple, by handle without content | The person, per phone; the administrator |
 | Post text for Smart filters | Jev (TypeSafe or OpenRouter) | The administrator's key and the person's filter |

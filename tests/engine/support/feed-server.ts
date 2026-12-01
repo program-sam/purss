@@ -10,6 +10,8 @@ export type FeedItem = {
   link?: string;
   pubDate?: Date;
   enclosure?: { url: string; type: string; length: number };
+  /** The episode's own cover (itunes:image). */
+  cover?: string;
 };
 
 /** `contentType: null` serves the feed with no Content-Type header at all (some publishers do). */
@@ -28,11 +30,12 @@ export function renderRss(feed: Feed, base: string): string {
   <dc:creator>Test Author</dc:creator>
   <content:encoded><![CDATA[${i.html}]]></content:encoded>
   ${i.enclosure ? `<enclosure url="${esc(i.enclosure.url)}" type="${esc(i.enclosure.type)}" length="${i.enclosure.length}"/>` : ""}
+  ${i.cover ? `<itunes:image href="${esc(i.cover)}"/>` : ""}
 </item>`,
     )
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
 <channel>
   <title>${esc(feed.title)}</title>
   <link>${base}/</link>

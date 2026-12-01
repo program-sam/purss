@@ -180,6 +180,30 @@ export function shownPicture(url: string | null | undefined): string | null {
  * The picture an item shows in a row, a card and the player: its own, or for a podcast episode that has none the show's art (the
  * source's icon, which is the feed's own picture). Nothing else borrows its source's picture: a post without one has none.
  */
-export function itemPicture(item: { imageUrl: string | null; kind: string }, sourceIconUrl: string | null | undefined): string | null {
+export function itemPicture(item: { imageUrl: string | null; kind: string; coverUrl?: string | null }, sourceIconUrl: string | null | undefined): string | null {
+  const art = item.kind === "podcast" && sourceIconUrl && SOURCE_ICON.test(sourceIconUrl) ? sourceIconUrl : null;
+  // An episode whose cover this PURSS makes copies of never loads the publisher's big file in a list.
+  if (item.coverUrl !== undefined) return ownCover(item) ?? art;
+  return shownPicture(item.imageUrl) ?? art;
+}
+
+/** An episode's own cover as this PURSS serves it. */
+const COVER = /^\/api\/items\/[\w%-]+\/cover\?v=\w+$/;
+export function ownCover(item: { coverUrl?: string | null }, size: "small" | "large" = "small"): string | null {
+  if (!item.coverUrl || !COVER.test(item.coverUrl)) return null;
+  return size === "large" ? `${item.coverUrl}&size=large` : item.coverUrl;
+}
+
+/** The cover above an episode, and a small copy of it for the blurred backdrop: this PURSS's copies, or for a private source the publisher's own picture. */
+export function bannerCover(item: { kind: string; imageUrl: string | null; coverUrl?: string | null }): { src: string; small: string } | null {
+  if (item.kind !== "podcast") return null;
+  const small = ownCover(item);
+  if (small) return { src: ownCover(item, "large")!, small };
+  const own = item.coverUrl === undefined ? safeImage(item.imageUrl) : null;
+  return own ? { src: own, small: own } : null;
+}
+
+/** The picture a player outside the page shows (the system's controls, the car): they take a publisher's https picture or the show's art. */
+export function playablePicture(item: { imageUrl: string | null; kind: string }, sourceIconUrl: string | null | undefined): string | null {
   return shownPicture(item.imageUrl) ?? (item.kind === "podcast" && sourceIconUrl && SOURCE_ICON.test(sourceIconUrl) ? sourceIconUrl : null);
 }

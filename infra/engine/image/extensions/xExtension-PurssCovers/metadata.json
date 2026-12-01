@@ -1,0 +1,8 @@
+{
+	"name": "PURSS covers",
+	"author": "PURSS",
+	"description": "Passes a podcast episode's own cover (itunes:image) on as the entry's thumbnail.",
+	"version": "1",
+	"entrypoint": "PurssCovers",
+	"type": "system"
+}

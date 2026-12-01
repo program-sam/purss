@@ -114,3 +114,15 @@ test("clamp does not split a surrogate pair", () => {
 test("an item without a source stream is a protocol error, not a silent skip", () => {
   assert.throws(() => normalizeItem({ id: base.id, timestampUsec: base.timestampUsec }), (e: unknown) => e instanceof EngineError && e.kind === "protocol");
 });
+
+test("an episode's own cover is its picture, and its text is the same with and without it", () => {
+  const audio = '<figure class="enclosure"><p class="enclosure-content"><audio preload="none" src="https://x.example/a.mp3" controls="controls" title=""></audio></p></figure>\n';
+  const text = "<p>Notes</p>";
+  const coverFigure = '<figure class="enclosure">\n\t<p class="enclosure-content">\n\t\t<img class="enclosure-thumbnail" src="https://x.example/c.php?e=1&amp;w=3#purss-cover" alt="" />\n\t</p>\n</figure>';
+  const plain = normalizeItem({ ...base, summary: { content: `${text}\n${audio}` } }).entry;
+  const covered = normalizeItem({ ...base, summary: { content: `${text}${coverFigure}\n${audio}` } }).entry;
+  assert.equal(covered.imageUrl, "https://x.example/c.php?e=1&w=3");
+  assert.equal(covered.contentHtml, plain.contentHtml);
+  const other = '<figure class="enclosure"><p class="enclosure-content"><img class="enclosure-thumbnail" src="https://x.example/t.jpg" alt="" /></p></figure>';
+  assert.equal(normalizeItem({ ...base, summary: { content: text + other } }).entry.contentHtml, text + other, "the publisher's own thumbnail stays as the engine wrote it");
+});

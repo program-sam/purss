@@ -23,6 +23,7 @@ import { backfillFeedKeys, checkEmptyFeeds } from "./services/sources.ts";
 import { nameManualSources } from "./services/links.ts";
 import { purgeStages, purgeUploads } from "./services/portability.ts";
 import { startCaptureCheck } from "./services/captures.ts";
+import { purgeCovers } from "./services/covers.ts";
 import { scheduleIconChecks } from "./services/icons.ts";
 import { purgeCodes } from "./connect/codes.ts";
 import { IDLE_DAYS, deviceIdOf, purgeIdleDevices, revokedEvent } from "./connect/devices.ts";
@@ -128,6 +129,7 @@ export function tick(app: App): void {
     refreshPause(app, u.account_id);
   }
   scheduleIconChecks(app);
+  purgeCovers(app);
   runReminderPass(app);
   runReturningPass(app); // digests, expiring New markers, pauses that run out (throttled inside)
   void runOpmlImports(app); // lists of feeds being followed (a restart picks them up again)
