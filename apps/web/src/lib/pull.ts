@@ -1,13 +1,13 @@
-/** How far the indicator comes down, in pixels, before letting go refreshes; the finger travels twice as far. */
+/** How far the page has to be drawn, in pixels, before letting go refreshes; the finger travels twice as far. */
 export const PULL_READY = 60;
-const PULL_MAX = 90;
+const PULL_MAX = 72;
 /** Finger movement that tells a pull from a tap. It is below the browsers' own start of a scroll, so a pull can still be taken over. */
 const SLOP = 6;
 /** A finger that rests this long before moving is holding (a menu, selecting text, dragging a card), not pulling. */
 const HOLD_MS = 500;
 
 export type Pull = {
-  /** The finger moved: how far the indicator has come down, or null when this touch isn't a pull (yet). */
+  /** The finger moved: how far the page has been drawn, or null when this touch isn't a pull (yet). */
   move: (x: number, y: number, at: number) => number | null;
   /** This touch is no pull, whatever it does next. */
   drop: () => void;

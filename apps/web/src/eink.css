@@ -20,7 +20,7 @@
 [data-display="eink"] .art .play{background:#fff;border:2px solid #000;color:#000}
 [data-display="eink"] .art .play .ic{fill:#000}
 [data-display="eink"] .art .badge{background:#000;color:#fff}
-[data-display="eink"] .ptr .ptr-mark{border:2px solid #000;color:#000;background:#fff;box-shadow:none}
+[data-display="eink"] .ptr .ptr-mark{color:#000;opacity:1}
 [data-display="eink"] .ptr .ptr-mark .ic{animation:none}
 [data-display="eink"] .skel{background:#fff;outline:1px dashed #000;outline-offset:-1px}
 [data-display="eink"] .board{scroll-snap-type:none}

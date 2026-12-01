@@ -469,7 +469,7 @@ on Home; "You're up to date" is for a Home with nothing waiting.
 for what arrived and when each source was last checked, with the time the next check is expected
 (an estimate: sources are checked every few minutes, not the moment something is published).
 
-**Refreshing by hand.** On a touch screen, draw any page down from its top until the round arrow lights up, and let go: the
+**Refreshing by hand.** On a touch screen, draw any page down from its top until the arrow lights up, and let go: the
 arrow turns while PURSS is asked again for everything on the page, such as items that arrived, states and counts. It shows what
 PURSS has collected; it does not make the sources be checked sooner. If PURSS can't be reached, a message says so and what was
 on the page stays.

@@ -7,7 +7,7 @@ test("a finger drawn straight down pulls at half its travel, up to a limit, and 
   assert.equal(p.move(100, 103, 10), null, "a tap's wobble is no pull");
   assert.equal(p.move(102, 146, 30), 20);
   assert.ok(p.move(105, 100 + 2 * PULL_READY + 10, 60)! >= PULL_READY);
-  assert.equal(p.move(105, 2000, 80), 90);
+  assert.equal(p.move(105, 2000, 80), 72);
   assert.equal(p.move(105, 90, 90), 0, "pushed back up, it is still this pull");
 });
 
