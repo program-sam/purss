@@ -5,7 +5,7 @@ import { emit } from "../app.ts";
 import { badRequest } from "../http.ts";
 import { fullTextAvailable, queueAutoCapture } from "./captures.ts";
 import { NO_TITLE, authorNames, displayTitle, toText } from "./content.ts";
-import { applyFilters, filterBasics, filterRow, filteredItem, filtersBySource, latestPosts, queueJudging, recheckItems, recordVerdict, saveFilterRow, scopeSources } from "./filters.ts";
+import { applyFilters, filterBasics, filterRow, filteredItem, filtersBySource, droppedBefore, latestPosts, queueJudging, recheckItems, recordVerdict, saveFilterRow, scopeSources } from "./filters.ts";
 import type { FilterRow, FilteredItem, Owner } from "./filters.ts";
 import { Haystack, hasPhrase } from "./text-match.ts";
 import { server } from "@purss/translations/server";
@@ -47,14 +47,14 @@ export function saveBasicFilter(app: App, p: Principal, scope: AiFilterScope, { 
 // ---------- judging ----------
 
 /** What the conditions look at in a post. Its text is read from the stored markup only when a condition asks for it. */
-type Post = { title: Haystack; author: Haystack; text: () => Haystack; categories: ReadonlySet<string> };
+type Post = { title: Haystack; authors: Haystack[]; text: () => Haystack; categories: ReadonlySet<string> };
 
 function postOf(app: App, itemId: string): Post {
   const r = app.db.get<{ title: string; author: string | null; categories: string | null }>("SELECT title, author, categories FROM items WHERE id = ?", itemId)!;
   let text: Haystack | undefined;
   return {
     title: new Haystack(r.title === NO_TITLE ? "" : displayTitle(r.title)),
-    author: new Haystack(r.author ?? ""),
+    authors: authorNames(r.author ?? "").map((name) => new Haystack(name)),
     text: () => {
       if (text) return text;
       const v = app.db.get<{ html: string | null }>("SELECT COALESCE(v.content_html, v.summary_html) AS html FROM items i JOIN item_versions v ON v.id = i.current_version_id WHERE i.id = ?", itemId);
@@ -67,8 +67,8 @@ function postOf(app: App, itemId: string): Post {
 function matches(post: Post, c: BasicFilterCondition): boolean {
   switch (c.field) {
     case "category": return post.categories.has(caselessKey(c.value));
-    // Feeds run several authors together in one line, so a name is looked for inside it.
-    case "author": return hasPhrase(post.author, { value: c.value, wholeWords: true, matchCase: false });
+    // Some feeds run several authors together in one name, so it is looked for inside it.
+    case "author": return post.authors.some((name) => hasPhrase(name, { value: c.value, wholeWords: true, matchCase: false }));
     case "title": return hasPhrase(post.title, c);
     case "text": return hasPhrase(post.title, c) || hasPhrase(post.text(), c);
   }
@@ -78,20 +78,19 @@ function drops(rule: BasicFilterRule, post: Post): boolean {
   return rule.drop.some((c) => matches(post, c)) || (rule.keep.length > 0 && !rule.keep.some((c) => matches(post, c)));
 }
 
-type Judgement = { dropping: boolean; loosened: boolean };
+/** Whether a filter drops a post, and whether one that dropped it now keeps it. `record` stores it, once it has been acted on. */
+type Judgement = { dropping: boolean; loosened: boolean; record: () => void };
 
-/** What these filters decide about a post, recorded: whether one drops it, and whether one that dropped it now keeps it. Null with no filters. */
+/** What these filters decide about a post. Null with no filters. */
 function judge(app: App, itemId: string, filters: readonly FilterRow[]): Judgement | null {
   if (!filters.length) return null;
   const post = postOf(app, itemId);
-  const out: Judgement = { dropping: false, loosened: false };
-  for (const f of filters) {
-    const dropped = drops(ruleOf(f), post);
-    const before = recordVerdict(app, f, itemId, dropped, null);
-    out.dropping ||= dropped;
-    out.loosened ||= before && !dropped;
-  }
-  return out;
+  const verdicts = filters.map((f) => ({ f, dropped: drops(ruleOf(f), post) }));
+  return {
+    dropping: verdicts.some((v) => v.dropped),
+    loosened: verdicts.some((v) => !v.dropped && droppedBefore(app, v.f, itemId)),
+    record: () => { for (const v of verdicts) recordVerdict(app, v.f, itemId, v.dropped, null); },
+  };
 }
 
 const filtersOf = (app: App, owner: Owner, sourceId: string | null) => (sourceId ? filtersBySource(app, owner.accountId, "basic", [sourceId]).get(sourceId) ?? [] : []);
@@ -110,7 +109,9 @@ export function arrivalFilter(app: App, owner: Owner): (itemId: string, sourceId
   return (itemId, sourceId) => {
     let filters = bySource.get(sourceId);
     if (!filters) bySource.set(sourceId, (filters = filtersOf(app, owner, sourceId)));
-    if (!judge(app, itemId, filters)?.dropping) return false;
+    const j = judge(app, itemId, filters);
+    j?.record();
+    if (!j?.dropping) return false;
     return applyFilters(app, owner, filteredItem(app, owner, itemId)!, true, false) === "ignored";
   };
 }
@@ -126,6 +127,7 @@ export function settleBasic(app: App, owner: Owner, itemIds: readonly string[]):
     const item = filteredItem(app, owner, itemId);
     const basic = item && judgeBasic(app, owner, item);
     if (!item || !basic) continue; // the filter was turned off or removed meanwhile
+    basic.record();
     const smart = item.source_id ? filtersBySource(app, owner.accountId, "smart", [item.source_id]).get(item.source_id) ?? [] : [];
     const answers = smart.map((f) => app.db.get<{ dropped: number }>("SELECT dropped FROM filter_verdicts WHERE filter_id = ? AND item_id = ? AND version = ?", f.id, itemId, f.version));
     const to = applyFilters(app, owner, item, basic.dropping || answers.some((a) => a?.dropped === 1), basic.loosened);

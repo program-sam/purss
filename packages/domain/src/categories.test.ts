@@ -26,5 +26,6 @@ test("spellings of one category are named after the one that says most about its
 test("case, Unicode form and spacing don't tell categories apart; anything else does", () => {
   assert.equal(caselessKey("Book  Review "), caselessKey("BOOK REVIEW"));
   assert.equal(caselessKey("Café"), caselessKey("café"));
+  for (const c of ["ışık", "straße", "İstanbul", "ΣΑΣ", "ახალი", "ǆ"]) assert.equal(caselessKey(categoryName(c)), caselessKey(c), "a category is found by the name it is shown by");
   assert.notEqual(caselessKey("cafe"), caselessKey("café"));
 });

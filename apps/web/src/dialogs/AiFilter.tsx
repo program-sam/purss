@@ -49,17 +49,18 @@ function FilterEditor({ scope, name, settings, filter, onDone, onClose }: { scop
   const [drop, setDrop] = useState(filter?.drop ?? "");
   const [whenUnsure, setWhenUnsure] = useState<WhenUnsure>(filter?.whenUnsure ?? "keep");
   const [enabled, setEnabled] = useState(filter?.enabled ?? true);
-  const [preview, setPreview] = useState<AiFilterPreview | null>(null);
+  const [tried, setTried] = useState<{ rule: string; result: AiFilterPreview } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "preview" | "save" | "remove">("");
   const rule = { keep: keep.trim(), drop: drop.trim() || null, whenUnsure };
+  const key = JSON.stringify(rule);
   const ready = rule.keep.length >= 3;
   const route = settings.ready;
   const what = "sourceId" in scope ? t.editor.thisSource : t.editor.thisCollection;
 
   async function tryIt() {
     setBusy("preview"); setError("");
-    try { setPreview(await post<AiFilterPreview>(`${base(scope)}/preview`, rule)); } catch (err) { setError(messageOf(err)); } finally { setBusy(""); }
+    try { setTried({ rule: key, result: await post<AiFilterPreview>(`${base(scope)}/preview`, rule) }); } catch (err) { setError(messageOf(err)); } finally { setBusy(""); }
   }
   async function save() {
     setBusy("save"); setError("");
@@ -72,8 +73,8 @@ function FilterEditor({ scope, name, settings, filter, onDone, onClose }: { scop
     setBusy("remove"); setError("");
     try { await del(base(scope)); onDone(t.editor.removed(isolate(name))); } catch (err) { setError(messageOf(err)); setBusy(""); }
   }
-  // A preview of other words than the ones shown would mislead; it goes when the words change.
-  const edit = (f: () => void) => { f(); setPreview(null); };
+  // A preview of other words than the ones shown would mislead: it shows only for the words it was made of.
+  const preview = tried?.rule === key ? tried.result : null;
 
   const kept = preview?.posts.filter((p) => !p.dropped).length ?? 0;
   return (
@@ -93,13 +94,13 @@ function FilterEditor({ scope, name, settings, filter, onDone, onClose }: { scop
               : t.editor.includedInPro}</span></p>
         ) : null}
         <Field label={t.editor.keepLabel} htmlFor="aif-keep" hint={t.editor.keepHint}>
-          <TextInput id="aif-keep" value={keep} maxLength={AI_FILTER_TEXT_MAX} onChange={(e) => edit(() => setKeep(e.target.value))} autoComplete="off" />
+          <TextInput id="aif-keep" value={keep} maxLength={AI_FILTER_TEXT_MAX} onChange={(e) => setKeep(e.target.value)} autoComplete="off" />
         </Field>
         <Field label={t.editor.dropLabel} htmlFor="aif-drop" hint={t.editor.dropHint}>
-          <TextInput id="aif-drop" value={drop} maxLength={AI_FILTER_TEXT_MAX} onChange={(e) => edit(() => setDrop(e.target.value))} autoComplete="off" />
+          <TextInput id="aif-drop" value={drop} maxLength={AI_FILTER_TEXT_MAX} onChange={(e) => setDrop(e.target.value)} autoComplete="off" />
         </Field>
         <div className="field"><div className="lbl" id="aif-unsure">{t.editor.whenUnsure}</div>
-          <Segmented labelledBy="aif-unsure" value={whenUnsure} onChange={(v) => edit(() => setWhenUnsure(v))} style={{ justifySelf: "start" }} buttonStyle={{ height: 30, padding: "0 14px" }}
+          <Segmented labelledBy="aif-unsure" value={whenUnsure} onChange={(v) => setWhenUnsure(v)} style={{ justifySelf: "start" }} buttonStyle={{ height: 30, padding: "0 14px" }}
             options={[{ value: "keep", label: t.editor.keepThePost }, { value: "drop", label: t.editor.dropThePost }]} /></div>
         <div className="field" style={{ gap: 6 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

@@ -179,18 +179,21 @@ export function filteredItem(app: App, owner: Owner, itemId: string): FilteredIt
      FROM items i JOIN item_state st ON st.item_id = i.id WHERE i.id = ? AND i.account_id = ?`, itemId, owner.accountId);
 }
 
+/** Whether a filter's last verdict on a post was to drop it. */
+export function droppedBefore(app: App, f: FilterRow, itemId: string): boolean {
+  return !!app.db.get("SELECT 1 FROM filter_verdicts WHERE filter_id = ? AND item_id = ? AND dropped = 1", f.id, itemId);
+}
+
 /**
- * Record what a filter decides about a post; returns whether it dropped the post until now. A filter's first verdict takes over the
+ * Record what a filter decides about a post. A filter's first verdict takes over the
  * revision the other filters left, so the post stays untouched when one of them is removed.
  */
-export function recordVerdict(app: App, f: FilterRow, itemId: string, dropped: boolean, keepProbability: number | null): boolean {
-  const before = app.db.get<{ dropped: number }>("SELECT dropped FROM filter_verdicts WHERE filter_id = ? AND item_id = ?", f.id, itemId);
+export function recordVerdict(app: App, f: FilterRow, itemId: string, dropped: boolean, keepProbability: number | null): void {
   app.db.run(
     `INSERT INTO filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, applied_revision, judged_at)
      VALUES (?, ?, ?, ?, ?, ?, (SELECT MAX(applied_revision) FROM filter_verdicts WHERE item_id = ?), ?)
      ON CONFLICT(filter_id, item_id) DO UPDATE SET version = excluded.version, keep_probability = excluded.keep_probability, dropped = excluded.dropped, judged_at = excluded.judged_at`,
     f.id, itemId, f.account_id, f.version, keepProbability, dropped ? 1 : 0, itemId, nowIso());
-  return before?.dropped === 1;
 }
 
 /**

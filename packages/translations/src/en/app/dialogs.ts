@@ -127,6 +127,8 @@ export default {
       addValue: (value: string) => `Add “${value}”`,
       wholeWords: "Whole words only",
       matchCase: "Match case",
+      matchCaseMark: "Aa",
+      anywhere: (value: string) => `…${value}…`,
       removeCondition: (value: string) => `Remove ${value}`,
       previewSummary: (kept: string, dropped: string) => `${kept} kept, ${dropped} dropped.`,
       soFar: (posts: string) => `${posts} marked Ignored so far.`,

@@ -6,7 +6,7 @@ import { emit } from "../app.ts";
 import { HttpError } from "../http.ts";
 import { aiSettings, keyFor, markKeyRejected, recordUsage, serverKeyReady } from "./ai-access.ts";
 import { judgeBasic, settleBasic } from "./basic-filters.ts";
-import { applyFilters, filterBasics, filterRow, filteredItem, filteredSources, filtersBySource, latestPosts, queueJudging, recheckItems, recordVerdict, saveFilterRow } from "./filters.ts";
+import { applyFilters, droppedBefore, filterBasics, filterRow, filteredItem, filteredSources, filtersBySource, latestPosts, queueJudging, recheckItems, recordVerdict, saveFilterRow } from "./filters.ts";
 import type { FilterRow, LatestPost, Owner } from "./filters.ts";
 import { enqueue } from "./jobs.ts";
 import { notifyArrivals } from "./notifications.ts";
@@ -142,7 +142,8 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
       const f = k && filters.get(k.filterId);
       if (!f || f.version !== k.version || !f.enabled) continue;
       const dropped = dropsPost(p, f.when_unsure);
-      if (recordVerdict(app, f, v.itemId, dropped, p) && !dropped) loosened.add(v.itemId);
+      if (!dropped && droppedBefore(app, f, v.itemId)) loosened.add(v.itemId);
+      recordVerdict(app, f, v.itemId, dropped, p);
     }
   }
 
@@ -163,6 +164,7 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
     // A Basic filter changed while the post waited for Jev drops it, whatever Jev says or doesn't.
     const basic = judgeBasic(app, owner, item);
     if (basic?.dropping) {
+      basic.record();
       if (applyFilters(app, owner, item, true, false)) changed = true;
       continue;
     }
@@ -182,6 +184,7 @@ export function completeJudging(app: App, job: { accountId: string | null; paylo
     // Decided once every filter that applies has answered as it is now; a filter changed meanwhile has queued its own re-check.
     if (current.length < applying.length) continue;
     const dropping = current.some((x) => x.dropped === 1);
+    basic?.record();
     if (applyFilters(app, owner, item, dropping, loosened.has(itemId) || basic?.loosened === true)) changed = true;
     else if (!dropping && fresh) keep(item.source_id, itemId);
   }

@@ -51,26 +51,28 @@ function FilterEditor({ scope, name, filter, values, onDone, onClose }: { scope:
   const [saved, setSaved] = useState<BasicFilterRule>({ keep: filter?.keep ?? [], drop: filter?.drop ?? [] });
   const [drafts, setDrafts] = useState<Record<Side, Draft>>({ keep: NEW_DRAFT, drop: NEW_DRAFT });
   const [enabled, setEnabled] = useState(filter?.enabled ?? true);
-  const [preview, setPreview] = useState<BasicFilterPreview | null>(null);
+  const [tried, setTried] = useState<{ rule: string; result: BasicFilterPreview } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "preview" | "save" | "remove">("");
   // Words still in the box count, so nothing typed is lost by not pressing Add.
   const rule = (["keep", "drop"] as const).reduce((r, side) => (isPicked(drafts[side].field) || !drafts[side].text.trim() ? r : withCondition(r, side, conditionOf(drafts[side]))), saved);
   const ready = rule.keep.length + rule.drop.length > 0 && Math.max(rule.keep.length, rule.drop.length) <= BASIC_FILTER_CONDITIONS_MAX;
 
+  // A preview of other conditions than the ones shown would mislead: it shows only for the rule it was made of.
+  const key = JSON.stringify(rule);
+  const preview = tried?.rule === key ? tried.result : null;
+
   async function act(what: typeof busy, f: () => Promise<void>) {
     setBusy(what); setError("");
     try { await f(); } catch (err) { setError(messageOf(err)); }
     setBusy("");
   }
-  const tryIt = () => act("preview", async () => setPreview(await post<BasicFilterPreview>(`${base(scope)}/preview`, rule)));
+  const tryIt = () => act("preview", async () => setTried({ rule: key, result: await post<BasicFilterPreview>(`${base(scope)}/preview`, rule) }));
   const save = () => act("save", async () => {
     await put(base(scope), { ...rule, enabled });
     onDone(enabled ? t.turnedOn(isolate(name)) : t.savedOff(isolate(name)));
   });
   const remove = () => act("remove", async () => { await del(base(scope)); onDone(t.removed(isolate(name))); });
-  // A preview of other conditions than the ones shown would mislead; it goes when they change.
-  const change = (next: BasicFilterRule) => { setSaved(next); setPreview(null); };
 
   return (
     <Dialog title={t.forTitle(isolate(name))} size="md" onClose={onClose} initialFocus="#bf-keep"
@@ -83,7 +85,7 @@ function FilterEditor({ scope, name, filter, values, onDone, onClose }: { scope:
         <p className="hint">{t.hint}</p>
         {(["keep", "drop"] as const).map((side) => (
           <ConditionList key={side} side={side} rule={saved} values={values} draft={drafts[side]}
-            onDraft={(d) => { setDrafts((x) => ({ ...x, [side]: d })); setPreview(null); }} onRule={change} />
+            onDraft={(d) => setDrafts((x) => ({ ...x, [side]: d }))} onRule={setSaved} />
         ))}
         <div className="field" style={{ gap: 6 }}>
           <div><Button onClick={tryIt} disabled={!!busy || !ready}>{busy === "preview" ? app.words.trying : app.words.tryOnLatest(AI_FILTER_PREVIEW_POSTS)}</Button></div>
@@ -115,7 +117,7 @@ function ConditionList({ side, rule, values, draft, onDraft, onRule }: { side: S
     <fieldset className="field bf-list"><legend className="lbl">{label}</legend>
       {rule[side].length ? <ul className="bf-chips">{rule[side].map((c) => (
         <li key={`${c.field}:${c.value}:${c.wholeWords}:${c.matchCase}`} className={`bf-chip ${side}`}>
-          <small>{t.fields[c.field]}</small><span dir="auto">{c.wholeWords ? c.value : `…${c.value}…`}</span>{c.matchCase ? <small title={t.matchCase}>Aa</small> : null}
+          <small>{t.fields[c.field]}</small><span dir="auto">{c.wholeWords ? c.value : t.anywhere(c.value)}</span>{c.matchCase ? <small title={t.matchCase}>{t.matchCaseMark}</small> : null}
           <button type="button" aria-label={t.removeCondition(c.value)} onClick={() => onRule(withoutCondition(rule, c))}><Icon name="x" /></button>
         </li>))}</ul> : null}
       <div className="bf-row">

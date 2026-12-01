@@ -121,6 +121,9 @@ test("each field is looked for where it says, dropping wins, and keeping needs o
   is("ignored", { drop: [{ field: "author", value: "ann lee" }] }, { author: "Bo Chan; Ann Lee" });
   is("ignored", { drop: [{ field: "author", value: "Turin T. C." }] }, { author: "Kaur; S.; Turin; T. C." });
   is("undecided", { drop: [{ field: "author", value: "Ann Lee" }] }, { author: "Ann Leeson" });
+  is("ignored", { drop: [{ field: "author", value: "Smith A." }] }, { author: "Smith; a@example.org (A.)" });
+  is("undecided", { drop: [{ field: "author", value: "Ann Lee" }] }, { author: "Ann; Lee" });
+  is("ignored", { drop: [{ field: "category", value: "Işık" }] }, { categories: ["ışık"] });
   is("ignored", { drop: [{ field: "category", value: "Book Review" }] }, { categories: ["News", "BOOK  REVIEW"] });
   is("undecided", { drop: [{ field: "category", value: "Book" }] }, { categories: ["Book Review"] });
   is("ignored", { keep: [{ field: "category", value: "Climate" }] }, {});
@@ -232,7 +235,37 @@ test("what a filter that is off or gone dropped stays Ignored, and a post droppe
   assert.equal(states(app)["Tabloid giveaway"], "undecided", "and given back by the filter that holds it");
 });
 
-test("a post a changed Basic filter drops while Jev can't be asked is not announced, and one deleted meanwhile holds nothing up", async (t) => {
+test("a late Smart answer to older words leaves a loosened Basic filter its post to give back", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Sponsored"));
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  const input = judgeInput(app, app.db.get<{ account_id: string; payload: string }>("SELECT account_id, payload FROM jobs WHERE id = ?", job.id)!);
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  runJudging(app);
+  assert.equal(states(app).Sponsored, "ignored");
+  saveFilter(app, p, { sourceId: source }, { keep: "other words", drop: null, whenUnsure: "keep", enabled: true });
+  save(app, p, { sourceId: source }, { drop: [word("nothing like it")] });
+  completeLeasedJob(app, job.id, job.leaseId, { route: "server", model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: input.requests.map((r) => ({ itemId: r.itemId, inputTokens: 1, answers: Object.fromEntries(Object.keys(r.questions).map((k) => [k, 1])) })) });
+  runJudging(app, () => 1);
+  assert.equal(states(app).Sponsored, "undecided");
+});
+
+test("a post a changed Basic filter drops while Jev can't be asked is not announced", async (t) => {
+  const { app, p, source } = setup(t);
+  await withKey(app);
+  app.db.run("UPDATE sources SET notify = 'on' WHERE id = ?", source);
+  saveFilter(app, p, { sourceId: source }, { keep: "serious news", drop: null, whenUnsure: "keep", enabled: true });
+  sync(app, p, fresh("feed/1", "Sponsored"));
+  const job = leaseJobs(app, ["filter.judge"], 1)[0]!;
+  save(app, p, { sourceId: source }, { drop: [word("sponsored")] });
+  completeLeasedJob(app, job.id, job.leaseId, { route: null, model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: [] });
+  assert.equal(states(app).Sponsored, "ignored");
+  assert.equal(app.db.get("SELECT 1 FROM notifications WHERE kind = 'arrivals'"), undefined);
+});
+
+test("a post deleted or dropped while Jev was asked holds nothing up, and one given back gets its readable copy", async (t) => {
   const { app, p, source } = setup(t);
   await withKey(app);
   app.db.run("UPDATE sources SET notify = 'on', full_text = 1 WHERE id = ?", source);
