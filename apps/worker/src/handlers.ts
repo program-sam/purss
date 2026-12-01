@@ -25,7 +25,7 @@ export type PicturesFn = (urls: string[], opts: { maxBytes: number; shrink: bool
 
 /** What `resolveSourceIcon` from `@purss/connectors` returns. */
 export type IconResult =
-  | { ok: true; icon: { data: Buffer; width: number; from: string }; tried: number }
+  | { ok: true; icon: { data: Buffer; width: number; png?: Buffer | null; from: string }; tried: number }
   | { ok: false; tried: number; reasons: string[] };
 export type IconFn = (input: { kind: string; feedUrl: string | null; siteUrl: string | null }, opts?: { signal?: AbortSignal }) => Promise<IconResult>;
 export type CoverFn = (url: string, showArt: Buffer | null, opts: { signal?: AbortSignal }) => Promise<CoverResult>;
@@ -378,7 +378,7 @@ export function createHandlers(deps: HandlerDeps): Handlers {
               const result = await deps.icon!({ kind: payload.kind, feedUrl: payload.feedUrl, siteUrl: payload.siteUrl }, { signal });
               // Finding no icon is an answer, not a failure: the source keeps its initials until the next check.
               return result.ok
-                ? { found: true, data: result.icon.data.toString("base64"), width: result.icon.width, from: result.icon.from }
+                ? { found: true, data: result.icon.data.toString("base64"), width: result.icon.width, ...(result.icon.png ? { png: result.icon.png.toString("base64") } : {}), from: result.icon.from }
                 : { found: false, reasons: result.reasons.slice(0, 10) };
             }),
         }

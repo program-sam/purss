@@ -670,15 +670,18 @@ test("source.icon: a found icon goes back as base64, a miss is an answer, and lo
     running++; most = Math.max(most, running);
     await new Promise((r) => setTimeout(r, 20));
     running--;
-    return input.siteUrl ? { ok: true, icon: { data: Buffer.from("RIFFxxxxWEBP"), width: 128, from: "https://a.example/i.png" }, tried: 2 } : { ok: false, tried: 1, reasons: ["http 404"] };
+    if (input.kind === "podcast") return { ok: true, icon: { data: Buffer.from("RIFFxxxxWEBP"), width: 128, png: null, from: "https://a.example/art.png" }, tried: 1 };
+    return input.siteUrl ? { ok: true, icon: { data: Buffer.from("RIFFxxxxWEBP"), width: 128, png: Buffer.from("PNGxx"), from: "https://a.example/i.png" }, tried: 2 } : { ok: false, tried: 1, reasons: ["http 404"] };
   };
   const t = await setup({ icon });
   try {
-    const [hit, miss] = await Promise.all([
+    const [hit, miss, noPng] = await Promise.all([
       t.run("source.icon", { sourceId: "s1", kind: "feed", feedUrl: "https://a.example/feed", siteUrl: "https://a.example/" }, "job_a"),
       t.run("source.icon", { sourceId: "s2", kind: "private", feedUrl: null, siteUrl: null }, "job_b"),
+      t.run("source.icon", { sourceId: "s3", kind: "podcast", feedUrl: "https://a.example/show", siteUrl: null }, "job_c"),
     ]);
-    assert.deepEqual(hit, { found: true, data: Buffer.from("RIFFxxxxWEBP").toString("base64"), width: 128, from: "https://a.example/i.png" });
+    assert.deepEqual(hit, { found: true, data: Buffer.from("RIFFxxxxWEBP").toString("base64"), width: 128, png: Buffer.from("PNGxx").toString("base64"), from: "https://a.example/i.png" }, "the PNG for emails goes back beside the WebP");
+    assert.deepEqual(noPng, { found: true, data: Buffer.from("RIFFxxxxWEBP").toString("base64"), width: 128, from: "https://a.example/art.png" }, "an icon whose PNG could not be made is still an answer, without one");
     assert.deepEqual(miss, { found: false, reasons: ["http 404"] });
     assert.equal(most, 1, "never two lookups at once");
     assert.deepEqual(seen[1], { kind: "private", feedUrl: null, siteUrl: null });

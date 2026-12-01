@@ -1,5 +1,7 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import sharp from "sharp";
+import { isMailIcon } from "@purss/connectors";
 import { normalizeIcon } from "@purss/connectors/image";
 import assert from "node:assert/strict";
 import type { App } from "../app.ts";
@@ -8,7 +10,7 @@ import { createBasket } from "./collections.ts";
 import { getItemDetail, listItems } from "./items.ts";
 import { changeState, keepItem } from "./state.ts";
 import { reconcile } from "./storage.ts";
-import { completeIconCheck, readIcon, scheduleIconChecks } from "./icons.ts";
+import { completeIconCheck, mailIcon, readIcon, scheduleIconChecks } from "./icons.ts";
 import { lookupSources, followSource, getSource, patchSource, unfollowSource } from "./sources.ts";
 import { NEWS_INITIAL_POSTS, NEWS_TITLE, createNewsPost, deleteNewsPost, deliverNews, newsAdmin, renderNewsAtom, renderNewsBody, updateNewsPost } from "./news.ts";
 import { insertItem } from "./item-store.ts";
@@ -189,23 +191,39 @@ test("the news source shows the app's own icon, which no icon lookup replaces", 
   assert.ok(icon, "it has an icon from the start");
   const shipped = readFileSync(new URL("./news-icon.webp", import.meta.url));
   assert.deepEqual(Buffer.from(readIcon(app, reader, id).bytes), shipped);
+  const shippedPng = readFileSync(new URL("./news-icon.png", import.meta.url));
+  assert.deepEqual(Buffer.from(mailIcon(app, id, reader.accountId)!.bytes), shippedPng, "and a PNG for emails");
 
   scheduleIconChecks(app);
   assert.equal(app.db.get("SELECT 1 FROM jobs WHERE kind = 'source.icon' AND idempotency_key = ?", `icon:${id}`), undefined, "the worker is never asked to look for one");
   const other = (await normalizeIcon(readFileSync(new URL("../../../web/public/apple-touch-icon.png", import.meta.url)))) as { ok: true; data: Buffer };
   completeIconCheck(app, id, { found: true, data: other.data.toString("base64"), from: "https://example.org/favicon.ico" });
   assert.deepEqual(Buffer.from(readIcon(app, reader, id).bytes), shipped, "and an answer that arrives anyway doesn't replace it");
+  assert.deepEqual(Buffer.from(mailIcon(app, id, reader.accountId)!.bytes), shippedPng);
 
   // A source made before the icon changed gets the new one on the next pass.
   app.db.run("UPDATE source_icons SET digest = 'old' WHERE source_id = ?", id);
   deliverNews(app);
   assert.equal(app.db.get<{ digest: string }>("SELECT digest FROM source_icons WHERE source_id = ?", id)!.digest === "old", false);
   assert.equal(getSource(app, reader, id).iconUrl, icon);
+
+  // An icon stored before emails had PNGs gets one too, with its WebP and its address unchanged.
+  app.db.run("UPDATE source_icons SET png = NULL WHERE source_id = ?", id);
+  assert.equal(mailIcon(app, id, reader.accountId), null);
+  deliverNews(app);
+  assert.deepEqual(Buffer.from(mailIcon(app, id, reader.accountId)!.bytes), shippedPng);
+  assert.equal(getSource(app, reader, id).iconUrl, icon);
 });
 
 test("the shipped news icon is the app icon, encoded as the worker encodes source icons", async () => {
   const fresh = await normalizeIcon(readFileSync(new URL("../../../web/public/icon-512.png", import.meta.url)));
   assert.ok(fresh.ok);
-  // When the app icon changes: write `fresh.data` to apps/api/src/services/news-icon.webp.
+  // When the app icon changes: write `fresh.data` to apps/api/src/services/news-icon.webp and `fresh.png` to news-icon.png.
   assert.deepEqual(readFileSync(new URL("./news-icon.webp", import.meta.url)), fresh.data, "news-icon.webp no longer matches apps/web/public/icon-512.png");
+  const shipped = readFileSync(new URL("./news-icon.png", import.meta.url));
+  assert.ok(isMailIcon(shipped) && fresh.png && isMailIcon(fresh.png));
+  const pixels = (png: Buffer) => sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const [a, b] = await Promise.all([pixels(shipped), pixels(fresh.png)]);
+  assert.deepEqual({ ...a.info }, { ...b.info });
+  assert.deepEqual(a.data, b.data, "news-icon.png no longer shows the same picture as apps/web/public/icon-512.png");
 });

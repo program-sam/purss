@@ -1,12 +1,13 @@
 import sharp from "sharp";
 import type { Sharp } from "sharp";
-import { MAX_ICON_BYTES, sniffImage } from "./icon-format.ts";
+import { isMailIcon, MAIL_ICON_SIDE, MAX_ICON_BYTES, sniffImage } from "./icon-format.ts";
 
 /**
  * Turns untrusted icon bytes into a small, freshly encoded square WebP. PNG, JPEG, GIF, WebP,
  * AVIF and ICO are decoded (libvips through sharp, which shrinks large JPEGs while decoding,
  * so 3000 px podcast artwork stays cheap), fitted into a square, scaled down and re-encoded:
- * nothing of the original file survives except its pixels. SVG and anything else is refused.
+ * nothing of the original file survives except its pixels. SVG and anything else is refused. A PNG of the same
+ * pixels, at most MAIL_ICON_SIDE square, comes with it for emails, which cannot show WebP reliably.
  */
 
 export const ICON_SIZE = 128;
@@ -19,7 +20,8 @@ const MAX_ASPECT = 1.3;
 sharp.cache(false);
 sharp.concurrency(1);
 
-export type IconImage = { mime: "image/webp"; data: Buffer; width: number; height: number };
+/** `png`: the same icon for email, null when it could not be made (the WebP is still good). */
+export type IconImage = { mime: "image/webp"; data: Buffer; width: number; height: number; png: Buffer | null };
 export type IconRejection = "format" | "corrupt" | "toolarge" | "small" | "shape" | "empty";
 export type NormalizeResult = ({ ok: true } & IconImage) | { ok: false; reason: IconRejection };
 
@@ -54,9 +56,24 @@ export async function normalizeIcon(input: Uint8Array): Promise<NormalizeResult>
     if (!hasVisiblePixels(data)) return { ok: false, reason: "empty" };
     const out = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).webp({ quality: 90, alphaQuality: 100, effort: 4 }).toBuffer();
     if (out.length > MAX_ICON_BYTES) return { ok: false, reason: "toolarge" };
-    return { ok: true, mime: "image/webp", data: out, width: info.width, height: info.height };
+    return { ok: true, mime: "image/webp", data: out, width: info.width, height: info.height, png: await mailPng(data, info.width) };
   } catch (error) {
     return { ok: false, reason: /pixel limit/i.test(String(error)) ? "toolarge" : "corrupt" };
+  }
+}
+
+/**
+ * The icon's pixels (a square of raw RGBA) as a PNG for email: scaled down to MAIL_ICON_SIDE when larger, never enlarged, transparency kept.
+ * Full colour: 96 x 96 RGBA is under 38 KB even when nothing compresses, inside the cap. Null if encoding fails or the file fails the API's own check.
+ */
+async function mailPng(rgba: Buffer, side: number): Promise<Buffer | null> {
+  try {
+    let image = sharp(rgba, { raw: { width: side, height: side, channels: 4 } });
+    if (side > MAIL_ICON_SIDE) image = image.resize(MAIL_ICON_SIDE, MAIL_ICON_SIDE);
+    const out = await image.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+    return isMailIcon(out) ? out : null;
+  } catch {
+    return null;
   }
 }
 

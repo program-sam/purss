@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import { isMailIcon } from "./icon-format.ts";
 import { manifestIcons, ogImage, pageIcons, resolveSourceIcon } from "./icons.ts";
 import type { SafeFetchResult } from "./safe-fetch.ts";
 import { fakeResponse } from "./testing.ts";
@@ -48,6 +49,8 @@ test("a website's large advertised icon beats a small feed image and the favicon
   const r = await resolveSourceIcon({ kind: "feed", feedUrl: "https://news.example/feed", siteUrl: "https://news.example/" }, { fetch: w.fetch });
   assert.ok(r.ok);
   assert.equal(r.icon.from, "https://news.example/touch.png");
+  assert.ok(r.icon.png && isMailIcon(r.icon.png), "the icon found comes with its PNG for emails");
+  assert.equal((await sharp(r.icon.png).metadata()).width, 96);
   assert.ok(!w.requested.includes("https://news.example/fav-16.png"), "the good icon came first");
   assert.ok(!w.requested.includes("https://news.example/favicon.ico"));
 });
@@ -60,6 +63,7 @@ test("when nothing better exists the small icon found earlier is kept", async ()
   const r = await resolveSourceIcon({ kind: "feed", feedUrl: "https://news.example/feed", siteUrl: "https://news.example/" }, { fetch: w.fetch });
   assert.ok(r.ok);
   assert.equal(r.icon.width, 32);
+  assert.equal((await sharp(r.icon.png!).metadata()).width, 32, "the PNG belongs to the icon that was kept, at its size");
 });
 
 test("a dead site link falls back to the site's home page, then the feed host's home page", async () => {
