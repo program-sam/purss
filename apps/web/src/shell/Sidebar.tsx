@@ -41,9 +41,11 @@ export function HealthMark({ source }: { source: SourceDTO }) {
   return <span className={`hm ${m.cls ?? ""}`} role="img" aria-label={m.label} title={m.label}><Icon name={m.icon} /></span>;
 }
 
-/** A Smart filter that is on: on a source for its own filter, on a collection for the one that covers all its sources. */
-function FilterMark() {
-  return <span className="hm" role="img" aria-label={t.smartFilterOn} title={t.smartFilterOn}><Icon name="filter" /></span>;
+/** A filter that is on: on a source for its own filter, on a collection for the one that covers all its sources. */
+function FilterMark({ basic, smart }: { basic: boolean; smart: boolean }) {
+  if (!basic && !smart) return null;
+  const label = basic && smart ? t.bothFiltersOn : basic ? t.basicFilterOn : t.smartFilterOn;
+  return <span className="hm" role="img" aria-label={label} title={label}><Icon name="filter" /></span>;
 }
 
 function SourceRow({ s, place }: { s: SourceDTO; place: Place | null }) {
@@ -56,7 +58,7 @@ function SourceRow({ s, place }: { s: SourceDTO; place: Place | null }) {
         <span className="nm" dir="auto">{s.title}</span>
         {s.curator ? <span className="shared">{t.sharedBy(s.curator)}</span> : null}
         <span className="sp" />
-        {s.aiFiltered ? <FilterMark /> : null}
+        <FilterMark basic={s.basicFiltered} smart={s.aiFiltered} />
         <HealthMark source={s} />
         {s.newCount ? <span className="cnt" title={t.newCount(formatCount(s.newCount))}>{formatCount(s.newCount)}<span className="u">{app.words.newSpaced}</span></span> : null}
       </button>
@@ -89,7 +91,7 @@ function Group({ id, label, sources, collection, place }: { id: string; label: s
             {collection.emoji ? <span className="gem" aria-hidden="true">{collection.emoji}</span> : null}<bdi>{collection.name}</bdi>
           </button>
         ) : <span className="glabel loose">{label}</span>}
-        {collection?.aiFiltered ? <FilterMark /> : null}
+        {collection ? <FilterMark basic={collection.basicFiltered} smart={collection.aiFiltered} /> : null}
         {!open && fresh ? <span className="cnt" title={t.newCount(fresh)}>{fresh}<span className="u">{app.words.newSpaced}</span></span> : null}
       </div>
       {open && expandable ? (

@@ -192,6 +192,7 @@ function Head({ place, newHere, onClearNew }: { place: ListPlace; newHere: numbe
             ...pauseEntries,
             { label: app.words.rename, icon: "pencil", onSelect: () => overlays.open({ kind: "rename-source", id: s.id }) },
             { label: app.words.changeCollections, icon: "folder", onSelect: () => overlays.open({ kind: "move-source", id: s.id }) },
+            { label: app.words.basicFilter, icon: "filter", onSelect: () => overlays.open({ kind: "basic-filter", sourceId: s.id }) },
             { label: app.words.smartFilter, icon: "filter", onSelect: () => overlays.open({ kind: "ai-filter", sourceId: s.id }) },
             ...(s.privacyChangeable ? [{ type: "check" as const, label: app.words.keepThisFeedSLinkPrivate, on: isPrivate, onSelect: () => void setPrivate(!isPrivate) }] : []),
             { type: "separator" },

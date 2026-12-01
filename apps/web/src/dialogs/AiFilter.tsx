@@ -11,6 +11,7 @@ import { plural } from "../lib/format.ts";
 import { useOverlays } from "../state/overlays.tsx";
 import { useToasts } from "../state/toasts.tsx";
 import { usePurss } from "../state/purss.tsx";
+import { FilterPreview } from "./FilterPreview.tsx";
 
 /*
  * Smart filters: describe which posts of a source or collection to keep, try the words on the latest posts, then turn the
@@ -102,24 +103,16 @@ function FilterEditor({ scope, name, settings, filter, onDone, onClose }: { scop
             options={[{ value: "keep", label: t.editor.keepThePost }, { value: "drop", label: t.editor.dropThePost }]} /></div>
         <div className="field" style={{ gap: 6 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <Button onClick={tryIt} disabled={!!busy || !ready || !route}>{busy === "preview" ? t.editor.trying : t.editor.tryOn(AI_FILTER_PREVIEW_POSTS)}</Button>
+            <Button onClick={tryIt} disabled={!!busy || !ready || !route}>{busy === "preview" ? app.words.trying : app.words.tryOnLatest(AI_FILTER_PREVIEW_POSTS)}</Button>
           </div>
           {preview ? (
             <>
               <p className="fine" role="status">{t.editor.previewSummary(plural(kept, app.words.post), plural(preview.posts.length - kept, app.words.post))}</p>
-              <ul className="ordlist aif-preview" aria-label="What the filter would do">
-                {preview.posts.map((p) => (
-                  <li className={`ordrow${p.dropped ? " aif-dropped" : ""}`} key={p.itemId}>
-                    <span className={`aif-verdict ${p.dropped ? "aif-drop" : "aif-keep"}`}>{p.dropped ? t.editor.drop : app.words.keep}</span>
-                    <span className="nm" dir="auto">{p.title}{"collectionId" in scope && p.sourceTitle ? <span className="fine"> · {p.sourceTitle}</span> : null}</span>
-                    <span className="fine aif-pct">{percent(p.keepProbability)}</span>
-                  </li>
-                ))}
-              </ul>
+              <FilterPreview posts={preview.posts.map((p) => ({ ...p, note: percent(p.keepProbability) }))} withSource={"collectionId" in scope} />
             </>
           ) : null}
         </div>
-        <Check checked={enabled} onChange={setEnabled} hint={t.editor.enabledHint}>{t.editor.enabled}</Check>
+        <Check checked={enabled} onChange={setEnabled} hint={t.editor.enabledHint}>{app.words.filterNewPosts}</Check>
         {filter ? <p className="fine">{t.editor.soFar(plural(filter.judgedCount, app.words.post), filter.droppedCount === 1 ? t.editor.droppedOne : t.editor.droppedMany(filter.droppedCount))}</p> : null}
         <p className="fine">{t.editor.privacy(settings.keySource.split(" (")[0]!)}</p>
       </form>

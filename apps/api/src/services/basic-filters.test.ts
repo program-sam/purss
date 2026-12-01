@@ -84,7 +84,7 @@ test("a post a Basic filter drops is Ignored as it arrives: never announced, cap
   sync(app, p, fresh("feed/1", "Another giveaway"));
   assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'arrivals'")!.n, 1, "a batch of nothing but dropped posts announces nothing");
   assert.equal(getBasicFilter(app, p, { sourceId: source })!.droppedCount, 2);
-  assert.equal(sourceStats(app, p, source).filteredOut, 2, "the statistics count them as filtered out");
+  assert.equal(sourceStats(app, p, source).stats.filteredOut, 2, "the statistics count them as filtered out");
 });
 
 test("with no key and no Pro plan a Basic filter works all the same, and a source's backlog is left as it came", (t) => {

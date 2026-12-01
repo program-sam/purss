@@ -370,6 +370,29 @@ mark.anno:focus-visible{outline:2px solid var(--accent-line);outline-offset:2px}
 .aif-verdict.aif-drop{background:var(--surface-2);color:var(--ink-3);border:1px solid var(--line)}
 .aif-dropped .nm{color:var(--ink-3)}
 .aif-pct{flex:none;font-variant-numeric:tabular-nums}
+.bf{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.bf-list{grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.bf-list>legend{margin-bottom:8px}
+.bf-chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0}
+.bf-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 4px 2px 10px;border-radius:99px;font-size:13px;font-weight:700;border:1px solid var(--line-2);background:var(--surface-2)}
+.bf-chip.keep{background:var(--tint);border-color:var(--tint-bd)}
+.bf-chip span{min-width:0;overflow-wrap:anywhere}
+.bf-chip small{flex:none;color:var(--ink-3)}
+.bf-chip button{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:99px}
+.bf-chip button:hover{background:var(--hover)}
+.bf-chip .ic{width:12px;height:12px}
+.bf-row{display:flex;gap:6px}
+.bf-row .in{flex:1;min-width:0}
+.bf-row .sel-in{flex:none;width:auto}
+.bf-ticks{display:flex;flex-wrap:wrap;gap:4px 18px}
+.bf-values{list-style:none;margin:0;padding:4px;max-height:230px;overflow-y:auto;border:1px solid var(--line-2);border-radius:10px;background:var(--surface-2)}
+.bf-values button{display:flex;gap:10px;align-items:center;width:100%;min-height:32px;padding:4px 10px;border-radius:7px;text-align:start}
+.bf-values button:hover{background:var(--hover)}
+.bf-values button[aria-pressed=true]{background:var(--tint);font-weight:700}
+.bf-values span{flex:1;min-width:0;overflow-wrap:anywhere}
+.bf-values em{font-style:normal;font-size:12px;font-weight:700;color:var(--accent-ink)}
+.bf-values small{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink-3)}
+@media (max-width:700px){.bf-row{flex-wrap:wrap}.bf-row .sel-in{flex:1 1 100%}.bf-values button{min-height:40px}}
 /* The mark on items downloaded to this device. */
 .dl-tag{display:inline-flex;align-items:center;gap:4px;font-size:0.75rem;font-weight:700;color:var(--accent-ink)}
 .dl-tag::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}

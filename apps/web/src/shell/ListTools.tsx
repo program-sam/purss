@@ -62,6 +62,7 @@ export function ListTools({ place }: { place: Exclude<Place, { t: "home" }> }) {
         { label: app.words.collectionSettings, icon: "gear", onSelect: () => overlays.open({ kind: "collection-settings", id: place.id }) },
         ...(c?.mode === "sources" ? [
           { label: t.addSourceHere, icon: "plus" as const, onSelect: () => overlays.open({ kind: "add-source", collectionId: place.id }) },
+          { label: app.words.basicFilter, icon: "filter" as const, onSelect: () => overlays.open({ kind: "basic-filter", collectionId: place.id }) },
           { label: app.words.smartFilter, icon: "filter" as const, onSelect: () => overlays.open({ kind: "ai-filter", collectionId: place.id }) },
         ] : []),
       ];

@@ -22,6 +22,7 @@ export type Overlay =
   | { kind: "move-source"; id: string }
   | { kind: "rename-source"; id: string }
   | { kind: "unfollow"; id: string }
+  | { kind: "basic-filter"; sourceId?: string; collectionId?: string }
   | { kind: "ai-filter"; sourceId?: string; collectionId?: string }
   | { kind: "keep-in"; itemIds: string[] }
   | { kind: "delete-items"; itemIds: string[] }
