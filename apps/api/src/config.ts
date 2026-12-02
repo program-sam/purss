@@ -159,6 +159,12 @@ function mailConfig(env: NodeJS.ProcessEnv): MailConfig | null {
   return { host, port, security, user: env.PURSS_SMTP_USER?.trim() || null, password: env.PURSS_SMTP_PASSWORD || null, from };
 }
 
+/** A web origin and nothing else: http or https, a host (and port), and no user name, path, query or fragment, however the parser would read the characters that end one. */
+function plainOrigin(origin: string): boolean {
+  if (!/^https?:\/\/[^/\\?#@\s]+$/i.test(origin)) return false;
+  try { const u = new URL(origin); return u.pathname === "/" && !u.search && !u.hash && !u.username && !u.password; } catch { return false; }
+}
+
 function sendConfig(env: NodeJS.ProcessEnv, publicOrigin: string): SendConfig {
   const v = env.PURSS_SEND?.trim().toLowerCase();
   if (v && v !== "on" && v !== "off") throw new Error(`PURSS_SEND must be on or off, not "${v}".`);
@@ -170,7 +176,8 @@ function sendConfig(env: NodeJS.ProcessEnv, publicOrigin: string): SendConfig {
     return n;
   };
   // The links PURSS builds from the origin are `<origin>/app/sent#…`, `/send/optout/…`, `/send/report/…` and `/follow?…`: a path, a query, a fragment or a user name in it would break or redirect them. Plain http is fine (a LAN).
-  const originProblem = !/^https?:\/\/[^/?#@\s]+$/i.test(publicOrigin);
+  // The raw text is checked first (a URL parser reads `\` as `/`, so `https://example.test\subdir` has a path), then what the parser makes of it.
+  const originProblem = !plainOrigin(publicOrigin);
   return {
     enabled: v !== "off" && !originProblem,
     originProblem,

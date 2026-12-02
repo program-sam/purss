@@ -393,7 +393,7 @@ test("the maintenance step drops what is old: expired sends and cards go, a send
 test("Send is unavailable unless the public origin is a plain http(s) origin, with the reason in the administration: its links are built from it", async (t) => {
   const cases: [string, boolean][] = [
     ["https://purss.example.org", true], ["http://purss.example.org", true], ["http://192.168.1.20:8940", true], ["http://localhost:8940", true],
-    ["https://purss.example.org/app", false], ["https://purss.example.org/?x=1", false], ["https://purss.example.org?x=1", false], ["https://purss.example.org#top", false],
+    ["https://purss.example.org/app", false], ["https://purss.example.org\\app", false], ["https://purss.example.org/?x=1", false], ["https://purss.example.org?x=1", false], ["https://purss.example.org#top", false],
     ["https://ann:secret@purss.example.org", false], ["https://ann@purss.example.org", false], ["ftp://purss.example.org", false], ["https://purss.example.org//", false],
   ];
   for (const [origin, ok] of cases) {

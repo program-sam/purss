@@ -1,8 +1,10 @@
 import { useCallback, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Bootstrap, Preferences } from "@purss/domain";
-import { messageOf, patch } from "../api/client.ts";
-import { keys } from "../api/queries.ts";
+import type { Preferences } from "@purss/domain";
+import { patch } from "../api/client.ts";
+import type { PreferencePatch } from "./prefs-save.ts";
+import { savePreferences } from "./prefs-save.ts";
+import { sameSession } from "./session-change.ts";
 import { useToasts } from "./toasts.tsx";
 import { writeVisualHint } from "./ui-store.ts";
 import { useDisplayMode } from "../lib/display.ts";
@@ -10,28 +12,15 @@ import { useDisplayMode } from "../lib/display.ts";
 /** The page background in each theme (packages/ui tokens), for the browser's title bar. Keep in step with index.html and the manifest. */
 const THEME_COLOR = { light: "#fcfcfd", dark: "#181c21", eink: "#ffffff" };
 
-export type PreferencePatch = Partial<Omit<Preferences, "notifications">> & { notifications?: Preferences["notifications"] };
+export type { PreferencePatch } from "./prefs-save.ts";
 
-/** Save preferences on the account. The screen updates immediately and snaps back with a message if the save fails. */
+/** Save preferences on the account; see `savePreferences`. */
 export function useSavePreferences() {
   const qc = useQueryClient();
   const { toast } = useToasts();
-  return useCallback(async (change: PreferencePatch) => {
-    const before = qc.getQueryData<Bootstrap>(keys.bootstrap);
-    if (before) qc.setQueryData<Bootstrap>(keys.bootstrap, { ...before, preferences: { ...before.preferences, ...change } });
-    try {
-      const saved = await patch<Preferences>("/api/preferences", change);
-      // Take the server's answer only for what was changed here, so a second change made while this one was in flight keeps showing.
-      qc.setQueryData<Bootstrap>(keys.bootstrap, (cur) => {
-        if (!cur) return cur;
-        const merged: Record<string, unknown> = { ...cur.preferences };
-        for (const k of Object.keys(change)) merged[k] = (saved as Record<string, unknown>)[k];
-        return { ...cur, preferences: merged as Preferences };
-      });
-    } catch (err) {
-      if (before) qc.setQueryData<Bootstrap>(keys.bootstrap, (cur) => (cur ? { ...cur, preferences: before.preferences } : cur));
-      toast(messageOf(err), { tone: "error" });
-    }
+  return useCallback((change: PreferencePatch) => {
+    const sameAccount = sameSession();
+    return savePreferences(qc, change, { patch: (c) => patch<Preferences>("/api/preferences", c), toast: (message) => toast(message, { tone: "error" }), sameSession: sameAccount });
   }, [qc, toast]);
 }
 

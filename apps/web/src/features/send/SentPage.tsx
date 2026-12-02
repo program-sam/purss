@@ -7,7 +7,7 @@ import { ApiError } from "../../api/client.ts";
 import { inApp } from "../../app-base.ts";
 import { useNav } from "../../nav.ts";
 import { useOverlays } from "../../state/overlays.tsx";
-import { useSessionEpoch } from "../../state/session-change.ts";
+import { useSessionConfirmed, useSessionEpoch } from "../../state/session-change.ts";
 import { SendCard } from "./SendCard.tsx";
 import { previewSend } from "./send-api.ts";
 import { cardOpens, copyableLink, pageActions } from "./send-model.ts";
@@ -29,8 +29,9 @@ type Phase = { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | 
 export function SentPage() {
   const epoch = useSessionEpoch();
   const answer = useSession().data;
-  // Who is signed in ("" for no one), once it is known: the token is used only for the session that saved it.
-  const session = answer ? answer.account?.id ?? "" : null;
+  const confirmed = useSessionConfirmed();
+  // Who is signed in ("" for no one), once it is known: the token is used only for the session that saved it. The answer held from before another tab changed the account is not it.
+  const session = answer && confirmed ? answer.account?.id ?? "" : null;
   // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown. An account change takes the token away.
   const [held, setHeld] = useState(heldSentToken);
   useEffect(() => subscribeSentToken(() => setHeld((now) => { const next = heldSentToken(); return sameHeld(now, next) ? now : next; })), []);

@@ -1236,6 +1236,77 @@ async function main(): Promise<void> {
       } finally { await ann.page.unroute(refetched).catch(() => undefined); }
     });
 
+    await scenario("J1: Back to an entry saved by another session, while the new session is still being asked for, asks for nothing and shows nothing; when it answers, the entry is refused", async () => {
+      const problems: string[] = [];
+      const previews: number[] = [];
+      const { ctx, tabA, tabB } = await inContextOf("ben");
+      tabA.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
+      await tabA.goto(`${origin}/app/sent#${token}`);
+      await tabA.getByText(ENGLISH_NOTE).waitFor();
+      await tabA.getByRole("button", { name: t.page.keep, exact: true }).click();
+      await dialogNamed(tabA, copy.words.keepThisPage).waitFor();
+      const asked = previews.length;
+      // The server is slow to say who is signed in, from now on.
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let held = 0;
+      await tabA.route("**/api/session", async (route) => { if (route.request().method() === "GET") { held++; await gate; } await route.continue(); });
+      try {
+        await switchTo(ctx, tabB, "ann");
+        await dialogNamed(tabA, copy.words.keepThisPage).waitFor({ state: "hidden", timeout: 10_000 });
+        await waitFor("this tab to ask who is signed in", () => held > 0);
+        await tabA.goBack();
+        await tabA.waitForTimeout(1500);
+        if (previews.length !== asked) problems.push("the preview was asked for while the new session was still unanswered, on the old one's say");
+        if ((await tabA.getByText(ENGLISH_NOTE).count()) !== 0) problems.push("the old account's card was shown while the new session was unanswered");
+        release();
+        await tabA.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
+        if (previews.length !== asked) problems.push("the preview was asked for after all");
+        if (await entryHolds(tabA)) problems.push("the entry still holds the token");
+      } finally { release(); await tabA.unroute("**/api/session"); }
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
+    await scenario("J3: a delayed save of a setting across another tab's sign-in changes nothing the new account shows", async () => {
+      const problems: string[] = [];
+      const { ctx, tabA, tabB } = await inContextOf("ann");
+      await tabA.getByRole("button", { name: copy.words.settings, exact: true }).first().click();
+      const dlg = dialogNamed(tabA, copy.words.settings);
+      await dlg.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
+      const receive = dlg.getByRole("checkbox", { name: t.settings.receive, exact: true });
+      await receive.waitFor();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      // The server saves it at once, as the first account; the page is given the answer only when the gate opens.
+      await tabA.route("**/api/preferences", async (route) => {
+        if (route.request().method() !== "PATCH") { await route.continue(); return; }
+        const answer = await route.fetch({ url: route.request().url().replace(origin, local) });
+        await gate;
+        await route.fulfill({ response: answer });
+      });
+      try {
+        await dlg.locator("label.chk", { hasText: t.settings.receive }).click();
+        await switchTo(ctx, tabB, "ben");
+        await dlg.waitFor({ state: "hidden", timeout: 10_000 });
+        const answered = tabA.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/preferences"));
+        release();
+        await answered;
+        await tabA.waitForTimeout(800);
+        // What the page now shows of Ben's settings is Ben's: he receives cards.
+        await tabA.getByRole("button", { name: copy.words.settings, exact: true }).first().click();
+        await dlg.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
+        const mine = dlg.getByRole("checkbox", { name: t.settings.receive, exact: true });
+        await mine.waitFor();
+        if (!(await mine.isChecked())) problems.push("the new account's page shows the first account's saved setting");
+        if ((await tabA.locator("#toasts .toast").count()) !== 0) problems.push("a message about the first account's save is showing");
+      } finally { release(); await tabA.unroute("**/api/preferences"); }
+      // The save itself went through, for the first account.
+      assert.equal((await getJson(ann.page, "/api/preferences")).notifications.include.sent, false, "Ann's own setting was saved");
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
     await scenario("F6: the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
       await stopApi();
       {

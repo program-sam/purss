@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../api/queries.ts";
-import { dropAccountData, sameSession, sessionEpoch } from "./session-change.ts";
+import { dropAccountData, refreshSession, sameSession, sessionConfirmed, sessionEpoch } from "./session-change.ts";
 
 test("when the account changes in another tab every cached answer of the old account is removed, the bell and the administration's Send data included, and only the session is kept to ask again", () => {
   const qc = new QueryClient();
@@ -41,4 +41,38 @@ test("work that finishes later can tell that the account changed under it, and e
   const second = sameSession();
   assert.equal(second(), true, "work that began after it is");
   assert.equal(first(), false, "and stays false");
+});
+
+test("after a change of account the session answer held is not trusted until the server has answered afresh, and an answer that fails or is from before a newer change confirms nothing", async () => {
+  const qc = new QueryClient();
+  const held = { state: "signed_in", account: { id: "acc_ann" } };
+  qc.setQueryData(keys.session, held);
+  sessionConfirmed.confirm(sessionEpoch.get());
+  assert.equal(sessionConfirmed.get(), true, "a session fetched in this epoch is current");
+
+  dropAccountData(qc);
+  assert.equal(sessionConfirmed.get(), false, "at once, synchronously, before anything is asked");
+  assert.deepEqual(qc.getQueryData(keys.session), held, "though the old answer is still what the page holds");
+  let answer!: () => void;
+  const refreshing = refreshSession(qc, () => new Promise<void>((resolve) => { answer = resolve; }));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(sessionConfirmed.get(), false, "while the server hasn't answered, still no");
+  answer();
+  await refreshing;
+  assert.equal(sessionConfirmed.get(), true, "its answer confirms the session");
+
+  dropAccountData(qc);
+  await refreshSession(qc, () => Promise.reject(new Error("offline")));
+  assert.equal(sessionConfirmed.get(), false, "an answer that doesn't come confirms nothing");
+
+  // Two changes in a row: the first one's answer, arriving late, is not the second one's.
+  let first!: () => void;
+  const firstRefresh = refreshSession(qc, () => new Promise<void>((resolve) => { first = resolve; }));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  dropAccountData(qc);
+  first();
+  await firstRefresh;
+  assert.equal(sessionConfirmed.get(), false, "it confirmed an epoch that is over");
+  await refreshSession(qc, () => Promise.resolve());
+  assert.equal(sessionConfirmed.get(), true);
 });
