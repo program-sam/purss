@@ -143,10 +143,8 @@ export class Outbox {
   private puts = 0;
   /** The account whose changes are being discarded: nothing more of them is sent. */
   private discarding: string | null = null;
-  /** How many of this page's changes are on their way to the device and not yet in its queue. */
-  private savingEntries = 0;
-  /** This page's changes on their way to the device: signing out waits for them (a little), so it sees them. */
-  private readonly saving = new Set<Promise<void>>();
+  /** This page's changes on their way to the device, with the account they are kept for: signing out waits for its own (a little), so it sees them. */
+  private readonly saving = new Map<Promise<void>, { scope: string; count: number }>();
   private sending: string | null = null;
   private running: Promise<void> | null = null;
   private again = false;
@@ -185,7 +183,11 @@ export class Outbox {
   pendingItemIds(): ReadonlySet<string> { return this.ids; }
   pendingCount(): number { return this.shown.length; }
   /** What signing out asks about: the changes waiting, and those still on their way to the device. */
-  unsentCount(): number { return this.shown.length + this.savingEntries; }
+  unsentCount(): number {
+    let saving = 0;
+    for (const { scope, count } of this.saving.values()) if (scope === this.scope) saving += count;
+    return this.shown.length + saving;
+  }
   /** Whether the session ended with changes still waiting. */
   needsSignIn(): boolean { return this.stopped === "signed-out" && this.shown.length > 0; }
 
@@ -325,13 +327,17 @@ export class Outbox {
       this.seq = Math.max(this.seq + 1, this.now());
       return { ...change, id: this.newId(), installation: this.installation, accountId, seq: this.seq, createdAt: new Date(this.now()).toISOString(), attempts: 0, notBefore: 0 };
     });
-    const answers = entries.map((entry) => new Promise<Outcome>((resolve) => this.callers.set(entry.id, resolve)));
+    const resolvers: ((o: Outcome) => void)[] = [];
+    const answers = entries.map((entry) => new Promise<Outcome>((resolve) => { resolvers.push(resolve); this.callers.set(entry.id, resolve); }));
     this.puts++;
     const saving = Promise.all(entries.map((entry) => this.store.put(entry).catch(() => undefined))).then(() => undefined);
-    this.saving.add(saving);
-    this.savingEntries += entries.length;
-    try { await saving; } finally { this.puts--; this.saving.delete(saving); this.savingEntries -= entries.length; } // storage refused: still sent from memory, just not kept across a reload
-    if (this.account !== accountId) return Promise.all(answers); // signed out or switched while saving: they stay filed under their own account
+    this.saving.set(saving, { scope: scopeOf(this.installation, accountId), count: entries.length });
+    try { await saving; } finally { this.puts--; this.saving.delete(saving); } // storage refused: still sent from memory, just not kept across a reload
+    if (this.account !== accountId) {
+      // Signed out or switched while saving: they stay filed under their own account, kept for later, and the caller is told so.
+      entries.forEach((entry, i) => { this.callers.delete(entry.id); resolvers[i]!({ status: "deferred", entry }); });
+      return Promise.all(answers);
+    }
     // One that signing out has already sent or removed meanwhile (it found it on the device) is not taken up again.
     this.mem.push(...entries.filter((e) => !this.gone.has(e.id)));
     this.changed();
@@ -497,10 +503,11 @@ export class Outbox {
 
   /** Waits until this page's changes being kept have reached the device, or for as long as the device may take to answer. */
   private async savingDone(): Promise<void> {
-    if (!this.saving.size) return;
+    const mine = [...this.saving].filter(([, s]) => s.scope === this.scope).map(([p]) => p);
+    if (!mine.length) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const wait = new Promise<void>((resolve) => { timer = setTimeout(resolve, STORE_WAIT_MS); });
-    try { await Promise.race([Promise.all([...this.saving]), wait]); } finally { clearTimeout(timer); }
+    try { await Promise.race([Promise.all(mine), wait]); } finally { clearTimeout(timer); }
   }
 
   /**

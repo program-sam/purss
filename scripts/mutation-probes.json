@@ -793,8 +793,8 @@
  },
  {
   "source": "apps/web/src/outbox/outbox.ts",
-  "find": "unsentCount(): number { return this.shown.length + this.savingEntries; }",
-  "replace": "unsentCount(): number { return this.shown.length; }",
+  "find": "if (scope === this.scope) saving += count;",
+  "replace": "saving += count;",
   "test": "apps/web/src/outbox/outbox.test.ts"
  }
 ]

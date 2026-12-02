@@ -965,6 +965,39 @@ test("signing out asks about a change that is still on its way to the device", a
   await writing;
 });
 
+test("a change of one account still on its way to the device is not asked about when another account signs out", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.down = true;
+  const { store, letGo } = heldPuts("a");
+  const { outbox } = make(fake, store, "acc_1");
+  await outbox.ready;
+  const writing = outbox.submit(workflow("a", "undecided", "toread"));
+  await tick();
+  outbox.setAccount("acc_2");
+  await outbox.ready;
+  assert.equal(await signOutGate(outbox, async () => { throw new Error("asked"); }), "go");
+  letGo("a");
+  await writing;
+});
+
+test("a change still on its way to the device when another account signs in gets an answer and stays filed under its own account", { timeout: 5_000 }, async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.down = true;
+  const { store, letGo } = heldPuts("a");
+  const { outbox } = make(fake, store, "acc_1");
+  await outbox.ready;
+  let answer: Outcome | null = null;
+  const writing = outbox.submit(workflow("a", "undecided", "toread")).then((o) => { answer = o; });
+  await tick();
+  outbox.setAccount("acc_2");
+  await outbox.ready;
+  letGo("a");
+  await writing;
+  assert.equal(answer!.status, "deferred");
+  assert.equal((await stored(store, "acc_1")).length, 1);
+  assert.equal(outbox.pendingCount(), 0, "nothing of it in the other account's queue");
+});
+
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });
   const lock = sharedLock();
