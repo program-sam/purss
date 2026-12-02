@@ -270,6 +270,9 @@ const CAPTURE_NEWS_MS = 48 * 3_600_000;
 /** A notice about several sources that stopped working names this many of them (the title counts all of them). */
 const PROBLEM_NAMES = 5;
 
+/** The title and body of a notice about several sources that stopped working: how many, and the first few by name. */
+const severalNotWorking = (titles: string[]) => ({ title: server.api.notifications.sourcesStoppedWorking(titles.length), body: titles.slice(0, PROBLEM_NAMES).join(", ") });
+
 /**
  * Tell about sources that have stopped working and readable-text copies that could not be saved, when the person asked for
  * it, once for each failure. Which failure was told about is kept on the source (its episode: what is wrong and since when
@@ -297,11 +300,12 @@ export function runProblemCheck(app: App, accountId: string, now: Date = new Dat
       if (failing.length) {
         const one = failing.length === 1 ? failing[0]! : null;
         // Several at once have no source of their own to open: they lead to where Home lists the sources that need attention.
+        // The sources it is about are kept in its data, so unfollowing one can take it out (deleteSourceNotifications).
         const note = one
-          ? { title: server.api.notifications.sourceNotWorking(one.title), body: one.health_text, sourceId: one.id, key: `source:${one.id}:${iso}` }
-          : { title: server.api.notifications.sourcesStoppedWorking(failing.length), body: failing.slice(0, PROBLEM_NAMES).map((s) => s.title).join(", "), sourceId: null, key: `source:problems:${iso}` };
-        n += app.db.run("INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, created_at) VALUES (?, ?, 'source', ?, ?, ?, ?, ?)",
-          newId("ntf"), accountId, note.title, note.body, note.sourceId, note.key, iso).changes;
+          ? { title: server.api.notifications.sourceNotWorking(one.title), body: one.health_text, sourceId: one.id, key: `source:${one.id}:${iso}`, data: null }
+          : { ...severalNotWorking(failing.map((s) => s.title)), sourceId: null, key: `source:problems:${iso}`, data: JSON.stringify({ sources: failing.map((s) => s.id) }) };
+        n += app.db.run("INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, data, created_at) VALUES (?, ?, 'source', ?, ?, ?, ?, ?, ?)",
+          newId("ntf"), accountId, note.title, note.body, note.sourceId, note.key, note.data, iso).changes;
       }
       for (const s of failing) app.db.run("UPDATE sources SET problem_notified_for = ?, problem_notified_at = ? WHERE id = ?", s.episode, iso, s.id);
     }
@@ -385,9 +389,26 @@ export function pruneNotifications(app: App, accountId: string, now: Date = new 
   return n;
 }
 
-/** An unfollowed source's notifications go with it. */
+/**
+ * An unfollowed source's notifications go with it. A notification about several sources that stopped working stops naming it
+ * and counts only the sources still followed that it was about (their current names); with one left it becomes that source's own
+ * notification, and with none it goes. Whether it was seen stays as it was.
+ */
 export function deleteSourceNotifications(app: App, sourceId: string): number {
-  return app.db.run("DELETE FROM notifications WHERE source_id = ?", sourceId).changes;
+  let n = app.db.run("DELETE FROM notifications WHERE source_id = ?", sourceId).changes;
+  const several = app.db.all<{ id: string; data: string }>(
+    "SELECT n.id, n.data FROM notifications n, json_each(n.data, '$.sources') j WHERE n.kind = 'source' AND n.source_id IS NULL AND j.value = ?", sourceId);
+  for (const g of several) {
+    const members = (JSON.parse(g.data) as { sources: string[] }).sources.filter((id) => id !== sourceId);
+    const left = app.db.all<{ id: string; title: string; health_text: string | null }>(
+      `SELECT id, title, health_text FROM sources WHERE followed = 1 AND id IN (${members.map(() => "?").join(",")}) ORDER BY title COLLATE NOCASE, id`, ...members);
+    n += left.length === 0 ? app.db.run("DELETE FROM notifications WHERE id = ?", g.id).changes
+      : left.length === 1 ? app.db.run("UPDATE notifications SET title = ?, body = ?, source_id = ?, data = NULL WHERE id = ?",
+        server.api.notifications.sourceNotWorking(left[0]!.title), left[0]!.health_text, left[0]!.id, g.id).changes
+        : app.db.run("UPDATE notifications SET title = ?, body = ?, data = ? WHERE id = ?",
+          ...Object.values(severalNotWorking(left.map((s) => s.title))), JSON.stringify({ sources: left.map((s) => s.id) }), g.id).changes;
+  }
+  return n;
 }
 
 // ---------- reading ----------

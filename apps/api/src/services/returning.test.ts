@@ -861,6 +861,43 @@ test("sources found failing in one check share one notification; a lone source k
   assert.equal(notes(app)[0]!.title, notifications.sourcesStoppedWorking(7));
 });
 
+test("unfollowing takes a source out of the notification about several that stopped working; it names the rest, becomes a lone source's notification for the last, and goes with it", (t) => {
+  const { app, p, cleanup } = setup();
+  t.after(cleanup);
+  const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"];
+  const ids = names.map((name, i) => makeSource(app, p, name, `feed/${i + 1}`));
+  const other = makeSource(app, p, "Other", "feed/8");
+  for (const id of ids) app.db.run("UPDATE sources SET health = 'error', health_text = 'The site refused us.' WHERE id = ?", id);
+  const bell = () => notes(app).map((n) => [n.kind, n.title, n.body, n.source_id]);
+  assert.equal(runProblemCheck(app, p.accountId, new Date()), 1);
+  assert.deepEqual(bell(), [["source", notifications.sourcesStoppedWorking(7), "Alpha, Bravo, Charlie, Delta, Echo", null]]);
+  app.db.run("UPDATE notifications SET seen_at = ?", nowIso());
+  app.db.run("INSERT INTO notifications (id, account_id, kind, title, dedup_key, created_at, source_id) VALUES ('mine', ?, 'arrivals', 'Other news', 'k', ?, ?)", p.accountId, nowIso(), other);
+
+  unfollowSource(app, p, ids[1]!);
+  assert.deepEqual(bell().filter((n) => n[0] === "source"), [["source", notifications.sourcesStoppedWorking(6), "Alpha, Charlie, Delta, Echo, Foxtrot", null]],
+    "the count and the names are of the sources left, the sixth now named");
+  assert.ok(notes(app).filter((n) => n.kind === "source").every((n) => n.seen_at !== null), "a notification already seen stays seen");
+  for (const i of [0, 2, 3, 4]) unfollowSource(app, p, ids[i]!);
+  assert.deepEqual(bell().filter((n) => n[0] === "source"), [["source", notifications.sourcesStoppedWorking(2), "Foxtrot, Golf", null]]);
+  unfollowSource(app, p, ids[5]!);
+  assert.deepEqual(bell().filter((n) => n[0] === "source"), [["source", notifications.sourceNotWorking("Golf"), "The site refused us.", ids[6]]], "one source left: its own notification");
+  unfollowSource(app, p, ids[6]!);
+  assert.deepEqual(bell().filter((n) => n[0] === "source"), [], "the last one gone, the notification goes");
+  assert.deepEqual(notes(app).map((n) => n.title), ["Other news"], "other notifications stay");
+});
+
+test("a notification about several sources that stopped working goes when none of the sources it names is followed any more", (t) => {
+  const { app, p, cleanup } = setup();
+  t.after(cleanup);
+  const [a, b] = ["Alpha", "Bravo"].map((name, i) => makeSource(app, p, name, `feed/${i + 1}`)) as [string, string];
+  app.db.run("UPDATE sources SET health = 'error' WHERE id IN (?, ?)", a, b);
+  assert.equal(runProblemCheck(app, p.accountId, new Date()), 1);
+  app.db.run("UPDATE sources SET followed = 0 WHERE id = ?", b); // gone some other way than unfollowing
+  unfollowSource(app, p, a);
+  assert.deepEqual(notes(app), []);
+});
+
 test("a failed text save is told about once; a new attempt that fails is told about again", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
