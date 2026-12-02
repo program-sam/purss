@@ -128,8 +128,7 @@ function Hold({ hold }: { hold: NonNullable<AdminSendOverview["hold"]> }) {
       const out = await stepUp.run(() => post<SendHoldCleared>("/api/admin/sends/hold/clear"));
       if (out) {
         void qc.invalidateQueries({ queryKey: skeys.admin });
-        const { messages, suppressions } = out.dropped;
-        toast(messages || suppressions ? t.hold.clearedDropped(messages, suppressions) : t.hold.cleared);
+        toast(out.dropped.messages ? t.hold.clearedDropped(out.dropped.messages) : t.hold.cleared);
       }
     } catch (err) { setError(messageOf(err)); } finally { setBusy(false); }
   }
@@ -137,7 +136,6 @@ function Hold({ hold }: { hold: NonNullable<AdminSendOverview["hold"]> }) {
     <div className="as-warn" role="group" aria-labelledby="as-hold-h">
       <p><Icon name="alert" /><span><b id="as-hold-h">{t.hold.title}</b>. {t.hold.reasons[hold.reason]} {t.hold.since(dateTime(hold.since))}</span></p>
       <p><span>{t.hold.warning}</span></p>
-      {hold.reason === "key_changed" || hold.reason === "key_missing" ? <p><span>{t.hold.keyChanged}</span></p> : <p><span>{t.hold.restored}</span></p>}
       <Check checked={ack} onChange={setAck}>{t.hold.ack}</Check>
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <div className="fx-acts-row"><Button variant="primary" disabled={!ack || busy} onClick={() => void clear()}>{t.hold.clear}</Button></div>

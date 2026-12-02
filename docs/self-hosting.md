@@ -567,7 +567,7 @@ sends were accepted in the last ten minutes (or 5,000 in a day, more if `PURSS_S
 - **The Send key.** `secrets/send-key` is made at the first start. The address of someone who opted out is kept only as an HMAC under it, so a lost or changed key would silently forget every opt-out:
   PURSS notices (it keeps the key's fingerprint in the database), refuses to make a new key while an opt-out or a fingerprint exists, and puts Send on hold. A restore puts Send on hold too, drops
   what was waiting to go, replaces every link's token so links from before it stop, and says that opt-outs made after the backup are lost with it (the restore is staged and renamed into place last, so one that stops leaves no database to start). Sending stays off until an administrator clears the hold in *Administration → Send*
-  (with a recent sign-in). Clearing it with a key that isn't the one the opt-outs were made under (a new key, or a changed one) drops the opt-outs and blocks by address that could never match it and the messages waiting, and says how many;
+  (with a recent sign-in). Clearing it never deletes an opt-out or a block by address: their rows stay, and match again if the original key is put back. Clearing it with a key that isn't the one the waiting messages were made under (a new key, or a changed one) drops those messages and says how many;
   with the original key put back it drops nothing, and a restore's hold drops what was waiting. Back up `secrets/` with the database.
 - **Retention.** A send, its link and a card last 90 days. See [storage and retention](storage-and-retention.md#what-send-keeps).
 

@@ -83,6 +83,6 @@ export function resumeSender(app: App, admin: Principal, accountId: string): { o
 export function clearHold(app: App, admin: Principal): SendHoldCleared {
   const dropped = clearSendHold(app);
   if (!dropped) throw new HttpError(409, "no_hold", server.send.errors.noHold);
-  audit(app, admin.accountId, "send_hold_clear", null, "success", `dropped ${dropped.messages} messages and ${dropped.suppressions} opt-outs and blocks`);
+  audit(app, admin.accountId, "send_hold_clear", null, "success", `dropped ${dropped.messages} messages`);
   return { ok: true, dropped };
 }

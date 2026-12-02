@@ -150,8 +150,8 @@ export type SendSenderCountsDTO = {
   paused: { reason: string; at: string } | null;
 };
 
-/** POST /api/admin/sends/hold/clear: what clearing dropped. Messages waiting under another key, and opt-outs and blocks by address that could no longer match, go; with the original key back, nothing does (a restore drops what was waiting). */
-export type SendHoldCleared = { ok: true; dropped: { messages: number; suppressions: number } };
+/** POST /api/admin/sends/hold/clear: what clearing dropped. Messages waiting under another key go; with the original key back, nothing does (a restore drops what was waiting). Opt-outs and blocks are never dropped. */
+export type SendHoldCleared = { ok: true; dropped: { messages: number } };
 
 export type AdminSendOverview = {
   enabled: boolean;

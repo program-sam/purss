@@ -207,7 +207,7 @@ test("Send's key: made at the first start, fingerprinted; a key that changes or 
   assert.equal((await b.api(person(b.app, { admin: true, authAgeSeconds: 3600 }).session, "POST", "/api/admin/sends/hold/clear")).json.error.code, "step_up", "and with a recent sign-in");
   const overview = (await b.api(admin.session, "GET", "/api/admin/sends")).json;
   assert.deepEqual([overview.hold.reason, overview.enabled, overview.mailConfigured], ["key_changed", true, true]);
-  assert.deepEqual((await b.api(admin.session, "POST", "/api/admin/sends/hold/clear")).json, { ok: true, dropped: { messages: 0, suppressions: 0 } }, "nothing was waiting and no opt-out existed, so nothing is dropped");
+  assert.deepEqual((await b.api(admin.session, "POST", "/api/admin/sends/hold/clear")).json, { ok: true, dropped: { messages: 0 } }, "nothing was waiting, so nothing is dropped");
   assert.equal(sendHold(b.app), null);
   assert.equal((await b.send(ada, { targetId: item, address: "ben@example.org" })).status, 200);
   assert.equal((await b.api(admin.session, "POST", "/api/admin/sends/hold/clear")).status, 409, "nothing left to clear");
@@ -220,9 +220,9 @@ test("Send's key: made at the first start, fingerprinted; a key that changes or 
   assert.equal(sendHold(b.app)!.reason, "key_missing");
   assert.ok(!existsSync(keyFile), "not remade behind anyone's back");
   assert.equal(sendOff(b.app), "hold");
-  assert.deepEqual((await b.api(admin.session, "POST", "/api/admin/sends/hold/clear")).json, { ok: true, dropped: { messages: 0, suppressions: 1 } });
+  assert.deepEqual((await b.api(admin.session, "POST", "/api/admin/sends/hold/clear")).json, { ok: true, dropped: { messages: 0 } });
   assert.ok(existsSync(keyFile), "a new key once an administrator has said so");
-  assert.equal(count(b, "mail_optouts"), 0, "the opt-outs that could never match it are dropped");
+  assert.equal(count(b, "mail_optouts"), 1, "an opt-out is never deleted by clearing a hold: its row stays, and matches again if the original key comes back");
 
   // No history at all: a first key, no hold.
   const fresh = await bootSend();
@@ -319,7 +319,7 @@ test("C10: a restore does everything to a staged copy, which becomes product.db 
   assert.equal(JSON.parse(restored.get<{ value: string }>("SELECT value FROM installation WHERE key = 'send_hold'")!.value).reason, "restore");
 });
 
-test("C11: clearing a hold on a changed key drops what was made under the old one and says so; with the original key back it drops nothing, unless the hold is a restore", async (t) => {
+test("C11: clearing a hold on a changed key drops the waiting mail made under the old one and says so, and never an opt-out or a block; with the original key back it drops nothing, unless the hold is a restore", async (t) => {
   const b = await bootSend();
   t.after(b.close);
   const admin = person(b.app, { admin: true, name: "Root" });
@@ -336,16 +336,18 @@ test("C11: clearing a hold on a changed key drops what was made under the old on
     b.app.db.run("INSERT OR REPLACE INTO send_blocks (id, recipient_key, sender_account_id, sender_name, sender_address, created_at) VALUES (?, ?, ?, 'A', 'a@example.org', ?)", newId("sbk"), recipientKey(b.app, address), ada.accountId, nowIso());
   };
 
-  // A different key: the opt-outs and blocks by address can't match it, and what waits carries links sealed under the old one.
+  // A different key: what waits carries links sealed under the old one and goes; the opt-outs and blocks by address stay, though they can't match until the old key is back.
   await stage("one@example.org");
   writeFileSync(keyFile, "a-different-key-entirely\n");
   prepareSend(b.app);
   assert.equal(sendHold(b.app)!.reason, "key_changed");
-  assert.deepEqual(await clear(), { ok: true, dropped: { messages: 3, suppressions: 2 } }, "the queued message and the two sends not yet decided; the opt-out and the block");
-  assert.deepEqual([count(b, "send_queue"), count(b, "sends WHERE state = 'pending'"), count(b, "mail_optouts"), count(b, "send_blocks WHERE recipient_key IS NOT NULL")], [0, 0, 0, 0]);
+  assert.deepEqual(await clear(), { ok: true, dropped: { messages: 3 } }, "the queued message and the two sends not yet decided");
+  assert.deepEqual([count(b, "send_queue"), count(b, "sends WHERE state = 'pending'"), count(b, "mail_optouts"), count(b, "send_blocks WHERE recipient_key IS NOT NULL")], [0, 0, 1, 1], "the opt-out and the block are still there");
 
   // The original key put back: nothing is dropped, the queue and the opt-outs stay.
   b.app.db.run("DELETE FROM sends");
+  b.app.db.run("DELETE FROM mail_optouts");
+  b.app.db.run("DELETE FROM send_blocks WHERE recipient_key IS NOT NULL");
   await stage("two@example.org");
   const before = [count(b, "send_queue"), count(b, "sends WHERE state = 'pending'")];
   const current = readFileSync(keyFile, "utf8");
@@ -353,11 +355,11 @@ test("C11: clearing a hold on a changed key drops what was made under the old on
   prepareSend(b.app);
   assert.equal(sendHold(b.app)!.reason, "key_changed");
   writeFileSync(keyFile, current); // the key the database remembers is back
-  assert.deepEqual(await clear(), { ok: true, dropped: { messages: 0, suppressions: 0 } });
+  assert.deepEqual(await clear(), { ok: true, dropped: { messages: 0 } });
   assert.deepEqual([count(b, "send_queue"), count(b, "sends WHERE state = 'pending'"), count(b, "mail_optouts"), count(b, "send_blocks WHERE recipient_key IS NOT NULL")], [before[0], before[1], 1, 1]);
 
   // A restore's hold drops what was waiting even with the key as it was, and keeps the opt-outs.
   setSendHold(b.app, "restore");
-  assert.deepEqual(await clear(), { ok: true, dropped: { messages: before[0]! + before[1]!, suppressions: 0 } });
+  assert.deepEqual(await clear(), { ok: true, dropped: { messages: before[0]! + before[1]! } });
   assert.deepEqual([count(b, "send_queue"), count(b, "sends WHERE state = 'pending'"), count(b, "mail_optouts")], [0, 0, 1]);
 });

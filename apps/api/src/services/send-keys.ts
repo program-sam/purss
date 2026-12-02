@@ -55,14 +55,14 @@ export function prepareSend(app: App): void {
   setInstallation(app, FINGERPRINT, fingerprintOf(ensureSecret(app.config.secretsDir, KEY)));
 }
 
-/** What clearing a hold dropped: the messages waiting (and sends not yet handed on), and the opt-outs and blocks by address that could no longer match. */
-export type HoldCleared = { messages: number; suppressions: number };
+/** What clearing a hold dropped: the messages waiting (and sends not yet handed on). Opt-outs and blocks by address are never dropped. */
+export type HoldCleared = { messages: number };
 
 /**
  * An administrator clears the hold. The key that is there (or a new one, when none is) becomes the one remembered. When it is not the key the
- * opt-outs and the waiting messages were made under (a changed key, a missing one made again), the opt-outs and blocks by address could never
- * match it and the waiting messages carry links sealed under the old key: all of that is dropped, and the answer counts it. With the original key back
- * nothing is dropped, unless the hold came from a restore, which drops what was waiting. Returns null when there was no hold.
+ * waiting messages were made under (a changed key, a missing one made again), they carry links sealed under the old key: they are dropped, and the
+ * answer counts them. With the original key back nothing is dropped, unless the hold came from a restore, which drops what was waiting. Opt-outs
+ * and blocks by address are never deleted: their rows stay, and match again if the original key comes back. Returns null when there was no hold.
  */
 export function clearSendHold(app: App): HoldCleared | null {
   const hold = sendHold(app);
@@ -74,10 +74,9 @@ export function clearSendHold(app: App): HoldCleared | null {
     const messages = hold.reason === "restore" || !original
       ? app.db.run("DELETE FROM send_queue").changes + app.db.run("UPDATE sends SET state = 'dropped', sealed_message = NULL, decided_at = ? WHERE state = 'pending'", new Date().toISOString()).changes
       : 0;
-    const suppressions = original ? 0 : app.db.run("DELETE FROM mail_optouts").changes + app.db.run("DELETE FROM send_blocks WHERE recipient_key IS NOT NULL").changes;
     setInstallation(app, FINGERPRINT, fingerprintOf(file ?? ensureSecret(app.config.secretsDir, KEY)));
     app.db.run("DELETE FROM installation WHERE key = ?", HOLD);
-    return { messages, suppressions };
+    return { messages };
   });
   keys.delete(app);
   return out;
