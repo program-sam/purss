@@ -508,9 +508,9 @@ no AI is used. Open the source's or collection's *Manage* (or *More*) menu and c
   one of the first (or there are none) and none of the second.
 - A condition looks in the **title**, in the **title or text** (the text the feed gives), at the **author** or at the
   **category**. Words are found whole and in any case, unless you untick *Whole words only* or tick *Match case*.
-- For authors and categories you get the full list for that source or collection, each with how many of its posts have
-  it, the most used first. Press one to add it, or press it again to take it out. Typing narrows the list, and you can add one
-  that isn't there yet. The list is of the posts already in your PURSS; a field none of them has isn't offered.
+- For authors and categories the field drops down the full list for that source or collection, each with how many of its
+  posts have it, the most used first. Press one to add it, or press it again to take it out; the list stays open for more
+  and closes when you leave the field or press Esc. Typing narrows the list, and you can add one that isn't there yet. The list is of the posts already in your PURSS; a field none of them has isn't offered.
 - **Try on the latest 20 posts** shows what the filter would keep and drop.
 - **Turn on**: what a filter drops, what it leaves alone and what changing or removing it does is the same as for a
   [Smart filter](#smart-filters). A source or collection can have one of each: a post then has to pass both, and a post the

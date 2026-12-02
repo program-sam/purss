@@ -583,10 +583,15 @@ async function main(): Promise<void> {
     let dialog = await openBasic();
     const group = (label: string) => dialog.getByRole("group", { name: label });
     await group(bf.dropLabel).getByLabel(bf.field).selectOption("category");
-    const value = group(bf.dropLabel).getByRole("list", { name: bf.fields.category }).getByRole("button");
+    await group(bf.dropLabel).getByRole("combobox", { name: `${bf.dropLabel}: ${bf.fields.category}` }).click();
+    const value = group(bf.dropLabel).getByRole("listbox", { name: bf.fields.category }).getByRole("option");
     assert.equal(await value.count(), 1, "spellings that differ only in case are one category");
     assert.equal((await value.innerText()).replace(/\s+/g, " "), "Field Notes 2");
     await value.click();
+    assert.equal(await value.getAttribute("aria-selected"), "true", "a picked category stays in the open list, marked");
+    await page.keyboard.press("Escape");
+    await group(bf.dropLabel).getByRole("listbox").waitFor({ state: "detached" });
+    assert.equal(await dialog.count(), 1, "Esc closes the list and not the dialog");
     await group(bf.keepLabel).getByRole("textbox").fill("tides");
     await group(bf.keepLabel).getByRole("button", { name: copy.words.add }).click();
     for (const condition of ["Field Notes", "tides"]) await dialog.getByRole("button", { name: bf.removeCondition(condition) }).click({ trial: true });
