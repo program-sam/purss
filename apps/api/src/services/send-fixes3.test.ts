@@ -31,6 +31,11 @@ test("F3: a multipart form is read only when its framing is exact: the closing d
     ["text before the first delimiter", (n, v) => `preamble\r\n${part(n, v)}${close}\r\n`],
     ["a closing delimiter in the middle", (n, v) => `${part(n, v)}${close}\r\n${part("x", "y")}${close}\r\n`],
     ["no closing delimiter", (n, v) => part(n, v)],
+    // The header block of a part is one header line: a name that holds a line break, or a header folded over lines, is not a field.
+    ["a field name with a line feed inside the quotes before a valid field", (n, v) => `--${boundary}\r\nContent-Disposition: form-data; name="a\nb"\r\n\r\nz\r\n${part(n, v)}${close}\r\n`],
+    ["a field name with a line break inside the quotes before a valid field", (n, v) => `--${boundary}\r\nContent-Disposition: form-data; name="a\r\nb"\r\n\r\nz\r\n${part(n, v)}${close}\r\n`],
+    ["a header folded over two lines before a valid field", (n, v) => `--${boundary}\r\nContent-Disposition:\r\n form-data; name="x"\r\n\r\nz\r\n${part(n, v)}${close}\r\n`],
+    ["a name that is itself the wanted field with a line break after it", (n) => `--${boundary}\r\nContent-Disposition: form-data; name="${n}\n"\r\n\r\nall\r\n${close}\r\n`],
   ];
   const accepted: string[] = [];
   for (const [what, make] of bad) {

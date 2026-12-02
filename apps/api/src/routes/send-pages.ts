@@ -29,8 +29,8 @@ function page(res: ServerResponse, status: number, title: string, body: string):
 /**
  * The fields of a bounded HTML form: urlencoded (a browser's form, a mail program's one-click POST) or multipart. Any other kind of body (JSON,
  * plain text, a JSON string) has no fields, so a request that isn't a form can't ask for anything. A multipart body is read only when its
- * framing is exact: it opens with the delimiter line, every part is a header block holding just a form-data Content-Disposition with a name and
- * then its value, and it ends with the closing delimiter as a line of its own (one line break may follow, nothing else). Anything else, a part
+ * framing is exact: it opens with the delimiter line, every part is a header block holding just one header line (no line break inside it, a folded header is not one), a form-data Content-Disposition with a
+ * name that holds no quote or line break, and then its value, and it ends with the closing delimiter as a line of its own (one line break may follow, nothing else). Anything else, a part
  * that is not a field, text after the closing line, a closing line in the middle, rejects the whole form: it has no fields at all.
  */
 function formFields(contentType: string, body: unknown): URLSearchParams {
@@ -51,7 +51,7 @@ function formFields(contentType: string, body: unknown): URLSearchParams {
   const out = new URLSearchParams();
   for (const part of inner.slice(delimiter.length + 2).split(`${delimiter}\r\n`)) {
     const at = part.indexOf("\r\n\r\n");
-    const name = at < 0 ? null : /^Content-Disposition:\s*form-data;\s*name="([^"]*)"\s*$/i.exec(part.slice(0, at));
+    const name = at < 0 ? null : /^Content-Disposition:[ \t]*form-data;[ \t]*name="([^"\r\n]*)"[ \t]*$/i.exec(part.slice(0, at));
     if (!name) return none;
     out.append(name[1]!, part.slice(at + 4));
   }
