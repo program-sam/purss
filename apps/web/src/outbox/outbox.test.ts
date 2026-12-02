@@ -833,6 +833,82 @@ test("a pass asked for by the account signed in while \"Send them first\" ran fo
   assert.equal(fake.log.filter((l) => l === "workflow b toread @5").length, 2, "acc_2's change is sent again without waiting for another reason to");
 });
 
+/** A store whose writes for the given items wait until let go. */
+function heldPuts(...items: string[]) {
+  const waiting = new Map<string, () => void>();
+  class Held extends MemoryStore {
+    override async put(entry: Entry): Promise<void> {
+      if ("itemId" in entry && items.includes(entry.itemId) && !waiting.has(entry.itemId)) await new Promise<void>((r) => waiting.set(entry.itemId, r));
+      return super.put(entry);
+    }
+  }
+  return { store: new Held(), letGo: (item: string) => waiting.get(item)?.() };
+}
+
+for (const choice of ["send", "discard"] as const) {
+  test(`a change of a batch that is half on the device is not taken up again after signing out ${choice === "send" ? "sent" : "discarded"} it`, async () => {
+    const fake = new Fake({ a: "undecided", b: "undecided", c: "undecided" });
+    fake.down = true;
+    const { store, letGo } = heldPuts("b", "c");
+    const { outbox } = make(fake, store);
+    await outbox.ready;
+    const other = outbox.submit(workflow("c", "undecided", "toread")); // keeps the page from reading the device again
+    const batch = outbox.submitMany([workflow("a", "undecided", "toread"), workflow("b", "undecided", "toread")]); // a is on the device, b on its way
+    await tick();
+    fake.down = false;
+    if (choice === "send") await outbox.sendNow(); else await outbox.discard();
+    const sentA = fake.log.filter((l) => l === "workflow a toread @5").length;
+    letGo("b"); // the batch is kept; c is still on its way, so the next pass does not read the device first
+    await batch;
+    await outbox.settled();
+    assert.equal(fake.log.filter((l) => l === "workflow a toread @5").length, sentA, "a is not sent again");
+    letGo("c");
+    await other;
+    assert.equal(sentA, choice === "send" ? 1 : 0);
+  });
+}
+
+test("a change of another tab that \"Send them first\" sends and PURSS refuses is still told", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.down = true;
+  const lock = sharedLock();
+  const { store, letGo } = heldPuts("b");
+  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
+  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
+  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
+  await tabB.outbox.submit(workflow("a", "undecided", "toread")); // only tab B knows it
+  await tabB.outbox.settled();
+  const writing = tabA.outbox.submit(workflow("b", "undecided", "toread")); // tab A's own write, held
+  fake.down = false;
+  fake.failures.push({ when: "workflow a", error: { status: 400, code: "invalid", message: "No." } });
+  const sending = tabA.outbox.sendNow();
+  await new Promise((r) => setTimeout(r, 2_100)); // past the wait for writes on their way to the device
+  letGo("b");
+  await sending;
+  await writing;
+  const dropped = tabA.seen.find((o) => o.status === "dropped");
+  assert.ok(dropped && dropped.status === "dropped" && dropped.late, "told as a late answer, which the page shows");
+});
+
+test("signing out with \"Send them first\" waits for a change still on its way to the device, and sends it", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.down = true;
+  const { store, letGo } = heldPuts("b");
+  const { outbox } = make(fake, store);
+  await outbox.ready;
+  await outbox.submit(workflow("a", "undecided", "toread"));
+  await outbox.settled();
+  const writing = outbox.submit(workflow("b", "undecided", "toread")); // held before it reaches the device
+  fake.down = false;
+  const gate = signOutGate(outbox, async () => "send");
+  await new Promise((r) => setTimeout(r, 300)); // it reaches the device a moment after Send them first was pressed
+  letGo("b");
+  assert.equal(await gate, "go");
+  assert.ok(fake.log.includes("workflow b toread @5"), "b went before signing out went ahead");
+  await writing;
+  assert.deepEqual(await stored(store), []);
+});
+
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });
   const lock = sharedLock();

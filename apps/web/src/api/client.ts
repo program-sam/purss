@@ -67,6 +67,13 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, "error", res.status >= 500 ? app.words.somethingWentWrongOnOurSide : app.words.thatDidnTWorkPleaseTry);
 }
 
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
+
 /** Typed JSON request. Mutations carry the CSRF header; a stale token is refreshed and retried once. */
 export async function api<T>(path: string, opts: RequestOptions = {}, retried = false): Promise<T> {
   const method = opts.method ?? "GET";
@@ -94,7 +101,9 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retried = 
   }
   const err = await parseError(res);
   if (err.code === "csrf" && !retried && refreshCsrf) {
-    const fresh = await refreshCsrf();
+    // The request's time limit holds for the refresh too: a request that has given up does not wait on it, nor go again.
+    const fresh = await (opts.signal ? Promise.race([refreshCsrf(), untilAborted(opts.signal)]) : refreshCsrf());
+    opts.signal?.throwIfAborted();
     if (fresh) { csrfToken = fresh; return api<T>(path, opts, true); }
   }
   // A browser session that ended, or (in the apps) a device that was disconnected.

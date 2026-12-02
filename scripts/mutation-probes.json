@@ -760,5 +760,29 @@
   "find": "const count = await this.locked(() => this.asSender(async () => {",
   "replace": "const count = await ((run: () => Promise<number>) => run())(() => this.asSender(async () => {",
   "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "this.mem.push(...entries.filter((e) => !this.gone.has(e.id)));",
+  "replace": "this.mem.push(...entries);",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "{ if (!this.callers.has(e.id)) this.told.add(e.id); this.seq = Math.max(this.seq, e.seq); } // so a refusal",
+  "replace": "{ this.seq = Math.max(this.seq, e.seq); } // so a refusal",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "      await this.savingDone();\n      if (this.scope !== scope) return;\n      let onDevice: Entry[];",
+  "replace": "      if (this.scope !== scope) return;\n      let onDevice: Entry[];",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/api/client.ts",
+  "find": "opts.signal ? Promise.race([refreshCsrf(), untilAborted(opts.signal)]) : refreshCsrf()",
+  "replace": "refreshCsrf()",
+  "test": "apps/web/src/api/client.test.ts"
  }
 ]
