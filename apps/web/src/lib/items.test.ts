@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ItemDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
-import { belongsInList, displayAuthors, isNewerCopy, isTimeBased, isYouTube, itemDate, itemExcerpt, bannerCover, itemPicture, lengthText, matchesFilter, newMarkerCleared, offeredLink, originalLink, ownCover, playablePicture, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
+import { belongsInList, displayAuthors, isNewerCopy, isTimeBased, isYouTube, itemDate, itemExcerpt, bannerCovers, itemPicture, lengthText, matchesFilter, newMarkerCleared, offeredLink, originalLink, ownCover, playablePicture, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
 import { workflowLabel } from "./constants.ts";
 
 const base: ItemDTO = {
@@ -239,11 +239,13 @@ test("an episode shows the cover this PURSS serves, and in a list never the publ
   const item = { kind: "podcast", imageUrl: "https://cdn.example/ep.png", coverUrl };
   assert.equal(itemPicture(item, art), coverUrl);
   assert.equal(ownCover(item, "large"), `${coverUrl}&size=large`);
-  assert.deepEqual(bannerCover(item), { src: `${coverUrl}&size=large`, small: coverUrl });
+  assert.deepEqual(bannerCovers(item, art), [{ src: `${coverUrl}&size=large`, small: coverUrl, own: true }, { src: art, small: art, own: false }]);
   const waiting = { ...item, coverUrl: null };
   assert.equal(itemPicture(waiting, art), art, "the show's art until there is a copy");
-  assert.equal(bannerCover(waiting), null);
+  assert.deepEqual(bannerCovers(waiting, art), [{ src: art, small: art, own: false }], "the show's art stands above an episode without a cover of its own");
+  assert.deepEqual(bannerCovers(waiting, "https://evil.example/icon.png"), [], "only the icon this PURSS serves");
+  assert.deepEqual(bannerCovers(waiting, null), []);
   assert.equal(playablePicture(waiting, art), "https://cdn.example/ep.png", "the apps' own players take the publisher's picture");
-  assert.equal(bannerCover({}), null, "anything but a podcast");
+  assert.deepEqual(bannerCovers({ ...item, kind: "article" }, art), [], "anything but a podcast");
   for (const bad of ["https://evil.example/cover?v=1", "//evil.example/api/items/x/cover?v=1", "/api/items/itm_1/cover", "/api/items/itm_1/cover?v=1&x=2"]) assert.equal(ownCover({ coverUrl: bad }), null, bad);
 });

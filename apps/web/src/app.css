@@ -334,7 +334,7 @@ table.tbl{border-collapse:separate;border-spacing:0;width:100%;min-width:780px;f
 .back{display:none}
 .panel-body{flex:1;overflow:auto;padding:18px 18px 88px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start}
 .panel-body .art{border-radius:10px;width:100%}
-/* An item's title and what plays it. An episode's own cover stands beside them, on a blurred copy of itself that reaches the panel's edges. */
+/* An item's title and what plays it. An episode's cover (its own, or the show's art) stands beside them, on a blurred copy of itself that reaches the panel's edges. */
 .p-head{display:contents}
 .p-heading{display:grid;gap:6px;min-width:0}
 .p-head.has-cover{position:relative;isolation:isolate;display:grid;grid-template-columns:168px minmax(0,1fr);grid-template-rows:1fr auto auto auto 1fr;gap:0 18px;margin:-18px -18px 0;padding:20px 18px;border-bottom:1px solid var(--line)}

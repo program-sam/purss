@@ -194,10 +194,17 @@ export function ownCover(item: { coverUrl?: string | null }, size: "small" | "la
   return size === "large" ? `${item.coverUrl}&size=large` : item.coverUrl;
 }
 
-/** The cover above an episode, and a small copy of it for the blurred backdrop. */
-export function bannerCover(item: { coverUrl?: string | null }): { src: string; small: string } | null {
+/**
+ * The covers above an episode, best first, each with a small copy for the blurred backdrop: its own cover, then the show's art
+ * (the source's icon), which also stands in while the own cover is being copied or when it fails to load.
+ */
+export function bannerCovers(item: { kind: string; coverUrl?: string | null }, sourceIconUrl: string | null | undefined): { src: string; small: string; own: boolean }[] {
+  if (item.kind !== "podcast") return [];
+  const covers: { src: string; small: string; own: boolean }[] = [];
   const small = ownCover(item);
-  return small ? { src: ownCover(item, "large")!, small } : null;
+  if (small) covers.push({ src: ownCover(item, "large")!, small, own: true });
+  if (sourceIconUrl && SOURCE_ICON.test(sourceIconUrl)) covers.push({ src: sourceIconUrl, small: sourceIconUrl, own: false });
+  return covers;
 }
 
 /** The picture a player outside the page shows (the system's controls, the car): they take a publisher's https picture or the show's art. */
