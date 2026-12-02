@@ -87,6 +87,7 @@ export function adminRouter(): Router<Ctx> {
     return updateNewsPost(ctx.app, requireAdmin(ctx, { stepUp: body.publish || published }), req.params.id!, body);
   });
   r.delete("/api/admin/news/:id", (req, ctx) => {
+    requireAdmin(ctx);
     const published = !!ctx.app.db.get("SELECT 1 FROM news_posts WHERE id = ? AND status = 'published'", req.params.id!);
     return deleteNewsPost(ctx.app, requireAdmin(ctx, { stepUp: published }), req.params.id!);
   });
