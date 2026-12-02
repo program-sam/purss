@@ -157,7 +157,13 @@ Share says so and turns Send off. The emails have a fixed subject, the sender's 
 lists the blocked sender with Unblock and turns cards off and on. The link in an email, opened signed out, loses its fragment at once, asks the server nothing until **Show**, then
 sends one POST with no referrer and stores nothing, and its Keep leads to signing in and back to the ordinary Keep dialog with nothing of the send; a reload and a made-up link each say one sentence.
 Signed in, Keep opens the ordinary Keep dialog. The administrator finds the report among the reports (marked Send), reads the card as reported, pauses the sender with a reason, sees the
-counts, and the sender is told at Share; resuming brings Send back. Finally a hold (Send's key was lost) shows its warning, needs a tick to clear, and clearing brings Send back.
+counts, and the sender is told at Share; resuming brings Send back. A hold (Send's key was lost) shows its warning, needs a tick to clear, and clearing brings Send back.
+Then each fix that came out of review has a scenario of its own, recorded when it fails so one run says which hold: on the page a link opens, signed out the button leads to plain sign-in
+(`/app/signin`, nothing of the card) and says to open the link again, and signed in it opens the Keep dialog from memory, also for the longest address a card carries; a cold load and a second link in the same
+tab register no listener and run none that could read the fragment but the scrubbing (spies on `addEventListener`); in a second tab of the same browser, signing out and in as someone else closes the first tab's open
+Send dialog and leaves none of the first account's addresses or note on its page; each remembered address has a Forget button, a refused request shows its message and is not announced as forgotten, and a slow one is
+announced only once answered; a browser alert (a stand-in `Notification`) for a card opens its card; and with Send turned off, and again with no email set up, Settings still lists the addresses to forget and the blocked
+senders to unblock. `PURSS_WEB_DIST=<directory>` runs it against another build of the web app.
 
 ## Browser extension and bookmarklets
 

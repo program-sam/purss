@@ -575,7 +575,8 @@ from and a short summary): that card, and nothing you added privately (your note
 basket it is in), is what goes. Then:
 
 - **To:** one address. As you type, the addresses you have sent to before are suggested; use the arrow keys and Enter to choose one
-  (Shift and Delete forgets the one you are on), or press **Forget** beside it. Enter alone never sends.
+  (Shift and Delete forgets the one you are on). Under the box, **Remembered addresses** lists them all, each with its own **Forget**
+  button, and says whether it worked or why it didn't. Enter alone never sends.
 - **Note** (optional): a few words for them. A note can't hold web addresses.
 - **Copy link** copies the thing's own address instead; **Send** sends.
 
@@ -590,7 +591,8 @@ What they get is an email with a fixed subject, your name and address, your note
 published page that isn't live. If the address belongs to someone with an account on this PURSS, they also get a card in their bell (below); you can't tell which.
 
 Settings → Notifications and New → **Send** lists the addresses you have sent to, each with **Forget**, with **Forget all**, and can
-stop remembering them. Forgetting an address doesn't change how much you can send. A send and its link expire after 90 days. If your
+stop remembering them, and **Forget**, **Forget all** and **Unblock** stay there even where this PURSS has no Send (it is turned off, or sends
+no email), for as long as there is anything to forget or unblock. Forgetting an address doesn't change how much you can send. A send and its link expire after 90 days. If your
 account is deleted, its sends stop and the links in them stop working; what other people received as cards stays theirs.
 
 An administrator can pause sending for a person, and sees reports and counts for each sender (how many sends, new addresses,
@@ -610,13 +612,16 @@ and **kept there until you deal with it**, seen or not. (*Mark all as seen* neve
   the opt-out link in the email). **Report** sends the card, as you see it, with a reason and an optional explanation, to this PURSS's
   administrators, who can dismiss it or pause the sender. Blocked senders are listed in Settings → Notifications and New → **Send**, with **Unblock**.
 
-*Settings → Notifications and New → Send → Cards for what people send me* turns the cards off; the email arrives either way. On a phone with
-notifications on, a tapped notification opens the card (only its id travels in the notification, and the sender and text appear only if you show titles
-in notifications).
+*Settings → Notifications and New → Send → Cards for what people send me* turns the cards off; the email arrives either way. A browser or
+desktop alert for a card, and a tapped notification on a phone, opens the card (only its id travels in a phone's notification, and the sender and text
+appear only if you show titles in notifications). A card is never saved on the device for offline reading: the saved copy of the bell leaves
+out the notifications about cards, and on a shared computer the bell is not saved at all. If you sign out, or in as someone else, in
+another tab of the same browser, this tab closes any Send popup and drops what Send showed.
 
 **The link in the email** (`/app/sent`) opens without an account, and does nothing until you press **Show**; then it shows the sender, the note
-and the card with **Open original**, and **Keep** or **Follow**, which need you to sign in (signing in brings you to the ordinary Keep or Add source
-dialog; reopen the email's link to see the card again). Anyone who has the link can open it, and it expires with the send. A link that
+and the card with **Open original**, and **Keep** or **Follow**, which need you to sign in. Signed in, **Keep** or **Follow** opens the
+ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page says to sign in and then open the
+link in the email again (nothing of the card goes into any address). Anyone who has the link can open it, and it expires with the send. A link that
 has expired or isn't valid says only that.
 
 ## Workflow states
