@@ -144,7 +144,7 @@ the backlog and settling rules, Keep, bulk state changes, captures and notificat
 `npm test` guards the queries on generated accounts of a thousand or two thousand items. The database keeps no statistics, so a plan does
 not depend on how many rows there are, and these accounts have every state, kept items, captures and notifications for each query to run on.
 [performance.test.ts](../apps/api/src/services/performance.test.ts) asks the real server, in process, for `GET /api/bootstrap`,
-`GET /api/home`, `GET /api/items` (a page, and one item) and `GET /api/search`, records every query it runs and asserts how the database plans each:
+`GET /api/home`, `GET /api/items` (a page, and one item), an item's annotations and `GET /api/search`, records every query it runs and asserts how the database plans each:
 
 - No query behind opening the app, Home, a page of a list or a sync batch reads a whole large table, or a whole index of one, to find
   rows; a partial index of the rare rows may be read whole.
@@ -158,8 +158,8 @@ not depend on how many rows there are, and these accounts have every state, kept
 - On an account followed from now, where most items arrived Ignored, Home, the counts and the lists leave them out, a collection's
   total counted from its rows reads an index of the items alone, and a page is still read in order.
 - A sync batch finds items by source and link, and a source's newest item time is one row read from its own index.
-- The first line of a kept item's note on a list, and a search's note snippets, find the page's items through the index of an item's
-  annotations, not through the account's, so a page costs the same whatever the person has annotated elsewhere.
+- The first line of a kept item's note on a list, a search's note snippets and an opened item's annotations find the items through the
+  index of an item's annotations, not through the account's, so a page costs the same whatever the person has annotated elsewhere.
 
 `item-view.test.ts` holds the rows, total, "Select all" and collection count of every scope and state filter to a model of the
 items (items of sources nobody follows kept or annotated, every workflow state, New and not), whichever way the total is counted;

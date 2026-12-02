@@ -243,7 +243,7 @@ function assertNotesFoundByItem(app: App, queries: Seen[], what: string): void {
   }
 }
 
-test("the notes shown on a page of kept items, on one item and in a search are found by item, not read from all the account's annotations", async () => {
+test("the notes shown on a page of kept items, on one item, in a search and when an item is opened are found by item, not read from all the account's annotations", async () => {
   const w = await world("all", 2000);
   const basket = w.app.db.get<{ id: string }>("SELECT basket_id AS id FROM basket_items GROUP BY basket_id ORDER BY COUNT(*) DESC LIMIT 1")!.id;
   const keptIds = w.app.db.all<{ id: string }>("SELECT item_id AS id FROM basket_items WHERE basket_id = ? ORDER BY item_id LIMIT 5", basket).map((r) => r.id);
@@ -269,6 +269,10 @@ test("the notes shown on a page of kept items, on one item and in a search are f
   assert.deepEqual(search.json.items.map((i: { id: string }) => i.id), [otherId]);
   assert.ok(/zzquuxnote/.test(search.json.noteSnippets[otherId]), "the search shows the words of the note that matched");
   assertNotesFoundByItem(w.app, notesLookups(search.seen), "a search");
+
+  const opened = await read(w, `/api/items/${keptIds[0]}/annotations`);
+  assert.equal(opened.json.annotations.length, 2, "the item's note and highlight");
+  assertNotesFoundByItem(w.app, opened.seen.filter((q) => /\bFROM annotations\b/.test(q.sql) && /\bitem_id = \?/.test(q.sql)), "an opened item's annotations");
 });
 
 // ---------- an account followed from now ----------

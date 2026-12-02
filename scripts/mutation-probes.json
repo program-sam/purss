@@ -826,5 +826,11 @@
   "find": "const p = requirePrincipal(ctx);\n    const q = parse(itemIdsQuerySchema, Object.fromEntries(req.query));",
   "replace": "const q = parse(itemIdsQuerySchema, Object.fromEntries(req.query));\n    const p = requirePrincipal(ctx);",
   "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/annotations.ts",
+  "find": "WHERE item_id = ? AND +account_id = ? AND deleted_at IS NULL ORDER BY created_at, id",
+  "replace": "WHERE item_id = ? AND account_id = ? AND deleted_at IS NULL ORDER BY created_at, id",
+  "test": "apps/api/src/services/performance.test.ts"
  }
 ]
