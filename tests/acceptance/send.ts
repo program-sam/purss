@@ -9,7 +9,7 @@
 // (light, dark, phone width and the e-ink display), the accessible tree of the main parts, the text each screen shows and the emails' HTML there.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -23,6 +23,7 @@ import { server as serverCopy } from "@purss/translations/server";
 import { claim, ensureClaimCode } from "../../apps/api/src/auth/accounts.ts";
 import { loadConfig } from "../../apps/api/src/config.ts";
 import { createApp } from "../../apps/api/src/main.ts";
+import { sentCardMail } from "../../apps/api/src/mail/templates.ts";
 import { htmlOf, startSmtpSink, textOf } from "../../apps/api/src/mail/testing.ts";
 import type { Received } from "../../apps/api/src/mail/testing.ts";
 import { createBasket } from "../../apps/api/src/services/collections.ts";
@@ -512,11 +513,20 @@ async function main(): Promise<void> {
       writeFileSync(path.join(SHOTS, "email-item.txt"), textOf(toBen[0]!));
       writeFileSync(path.join(SHOTS, "email-arabic.html"), htmlOf(toArabic));
       writeFileSync(path.join(SHOTS, "email-item-no-account.html"), htmlOf(toCarol));
+      // A mail program shows the pictures the message carries by their cid; a browser can't, so here they are put in as data.
+      const appIcon = `data:image/png;base64,${readFileSync(path.join(repo, "apps/api/src/services/news-icon.png")).toString("base64")}`;
+      const shown = (html: string) => html.replace(/cid:brand-icon/g, appIcon);
       const mailPage = await browser.newPage({ viewport: { width: 700, height: 900 } });
       for (const [file, m] of [["email-item", toBen[0]!], ["email-arabic", toArabic], ["email-item-no-account", toCarol]] as const) {
-        await mailPage.setContent(htmlOf(m));
+        await mailPage.setContent(shown(htmlOf(m)));
         await mailPage.screenshot({ path: path.join(SHOTS, `${file}.png`), fullPage: true });
       }
+      // The same email as a hosted installation sends it: PURSS in the footer links to the website.
+      const hosted = sentCardMail(BEN, { origin, home: "https://purss.app/", token: "T".repeat(43), optOutToken: "OPTOUT.token", reportToken: "REPORT.token", card: JSON.parse(JSON.stringify({ kind: "item", title: seed.itemTitle, summary: "Summary of part 1.", itemKind: "article", url: "https://example.org/post/1", host: "example.org", source: { title: seed.sourceTitle, hue: 210, initials: "SL" }, followAddress: "https://example.org/feed.xml", publishedAt: null })), sender: { name: "Ann Archer", address: ANN }, note: ENGLISH_NOTE, iconPngBase64: null, oneClick: false, messageId: "<hosted@purss.example.org>" });
+      writeFileSync(path.join(SHOTS, "email-item-hosted.html"), hosted.html);
+      writeFileSync(path.join(SHOTS, "email-item-hosted.txt"), hosted.text);
+      await mailPage.setContent(shown(hosted.html));
+      await mailPage.screenshot({ path: path.join(SHOTS, "email-item-hosted.png"), fullPage: true });
       await mailPage.close();
     }
     // The footer is one line, and the email explains nothing about itself.
