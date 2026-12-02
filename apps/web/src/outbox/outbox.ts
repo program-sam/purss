@@ -141,6 +141,10 @@ export class Outbox {
   private loading: Promise<void> = Promise.resolve();
   private seq = 0;
   private puts = 0;
+  /** The account whose changes are being discarded: nothing more of them is sent. */
+  private discarding: string | null = null;
+  /** How many of this page's changes are on their way to the device and not yet in its queue. */
+  private savingEntries = 0;
   /** This page's changes on their way to the device: signing out waits for them (a little), so it sees them. */
   private readonly saving = new Set<Promise<void>>();
   private sending: string | null = null;
@@ -180,6 +184,8 @@ export class Outbox {
   /** Ids of the items with a change not yet confirmed. The same object until something changes. */
   pendingItemIds(): ReadonlySet<string> { return this.ids; }
   pendingCount(): number { return this.shown.length; }
+  /** What signing out asks about: the changes waiting, and those still on their way to the device. */
+  unsentCount(): number { return this.shown.length + this.savingEntries; }
   /** Whether the session ended with changes still waiting. */
   needsSignIn(): boolean { return this.stopped === "signed-out" && this.shown.length > 0; }
 
@@ -256,6 +262,12 @@ export class Outbox {
   async discard(): Promise<number> {
     const scope = this.scope;
     if (!scope) return 0;
+    // From now on no pass of this page starts another of the account's changes, while Discard waits for the lock.
+    this.discarding = scope;
+    try { return await this.discardUnderLock(scope); } finally { if (this.discarding === scope) this.discarding = null; }
+  }
+
+  private async discardUnderLock(scope: string): Promise<number> {
     // Under the send lock no tab is sending one of these while it goes, and none sends it after. Everything is for the account
     // that asked: if another account is signed in by the time the lock is held, nothing is removed.
     const count = await this.locked(() => this.asSender(async () => {
@@ -317,7 +329,8 @@ export class Outbox {
     this.puts++;
     const saving = Promise.all(entries.map((entry) => this.store.put(entry).catch(() => undefined))).then(() => undefined);
     this.saving.add(saving);
-    try { await saving; } finally { this.puts--; this.saving.delete(saving); } // storage refused: still sent from memory, just not kept across a reload
+    this.savingEntries += entries.length;
+    try { await saving; } finally { this.puts--; this.saving.delete(saving); this.savingEntries -= entries.length; } // storage refused: still sent from memory, just not kept across a reload
     if (this.account !== accountId) return Promise.all(answers); // signed out or switched while saving: they stay filed under their own account
     // One that signing out has already sent or removed meanwhile (it found it on the device) is not taken up again.
     this.mem.push(...entries.filter((e) => !this.gone.has(e.id)));
@@ -465,12 +478,12 @@ export class Outbox {
       let onDevice: Entry[];
       try { onDevice = (await this.loadStore(scope)).filter((e) => !this.gone.has(e.id)); } catch { return; }
       if (this.scope !== scope) return;
-      // What is sent: every change on the device (this page's copy where it has one, as it may carry a newer revision), and this page's
-      // own changes still on their way to the device. A change only this page remembers, which another tab has since sent or
+      // What is sent: every change on the device, as the device has it (another tab may have moved it to a newer revision), and this
+      // page's own changes still on their way to the device. A change only this page remembers, which another tab has since sent or
       // discarded, is not among them.
       const ids = new Set(onDevice.map((e) => e.id));
-      const kept = this.mem.filter((e) => ids.has(e.id) || this.callers.has(e.id));
-      this.mem = [...kept, ...onDevice.filter((e) => !kept.some((k) => k.id === e.id))].sort((a, b) => a.seq - b.seq);
+      const ownOnTheirWay = this.mem.filter((e) => !ids.has(e.id) && this.callers.has(e.id));
+      this.mem = [...onDevice, ...ownOnTheirWay].sort((a, b) => a.seq - b.seq);
       for (const e of this.mem) { if (!this.callers.has(e.id)) this.told.add(e.id); this.seq = Math.max(this.seq, e.seq); } // so a refusal of another tab's change is still told
       this.changed();
       this.stopped = null;
@@ -482,10 +495,6 @@ export class Outbox {
     if (this.again && (outcome !== "stalled" || this.scope !== scope)) void this.drain();
   }
 
-  /**
-   * Runs `fn` as this page's sending: once no pass of its own is running, and with every pass asked for meanwhile waiting for it
-   * (with or without Web Locks), so nothing this page sends or removes in `fn` is sent by it at the same time.
-   */
   /** Waits until this page's changes being kept have reached the device, or for as long as the device may take to answer. */
   private async savingDone(): Promise<void> {
     if (!this.saving.size) return;
@@ -494,6 +503,10 @@ export class Outbox {
     try { await Promise.race([Promise.all([...this.saving]), wait]); } finally { clearTimeout(timer); }
   }
 
+  /**
+   * Runs `fn` as this page's sending: once no pass of its own is running, and with every pass asked for meanwhile waiting for it
+   * (with or without Web Locks), so nothing this page sends or removes in `fn` is sent by it at the same time.
+   */
   private async asSender<T>(fn: () => Promise<T>): Promise<T> {
     while (this.running) await this.running.catch(() => undefined);
     const run = (async () => { try { return await fn(); } finally { this.running = null; } })();
@@ -526,6 +539,7 @@ export class Outbox {
       const items = [...itemIdsOf([entry])];
       if (items.some((id) => blocked.has(id))) { items.forEach((id) => blocked.add(id)); continue; } // nothing later on any of its items overtakes it
       if (entry.notBefore > this.now() && !waitsSkipped.has(entry.id)) { items.forEach((id) => blocked.add(id)); soonest = Math.min(soonest, entry.notBefore); continue; }
+      if (this.discarding === scope) return "stalled"; // signing out discards them
       const out = await this.attempt(entry, scope);
       if (out === "connection") { this.retryIn(RECHECK_MS); return "stalled"; }
       if (out === "signed-out" || out === "away") return "stalled";

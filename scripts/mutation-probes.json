@@ -727,12 +727,6 @@
  },
  {
   "source": "apps/web/src/outbox/outbox.ts",
-  "find": "this.mem = [...kept, ...onDevice.filter((e) => !kept.some((k) => k.id === e.id))].sort((a, b) => a.seq - b.seq);",
-  "replace": "this.mem = kept;",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
-  "source": "apps/web/src/outbox/outbox.ts",
   "find": "(outcome !== \"stalled\" || this.scope !== scope)",
   "replace": "outcome !== \"stalled\"",
   "test": "apps/web/src/outbox/outbox.test.ts"
@@ -784,5 +778,23 @@
   "find": "opts.signal ? Promise.race([refreshCsrf(), untilAborted(opts.signal)]) : refreshCsrf()",
   "replace": "refreshCsrf()",
   "test": "apps/web/src/api/client.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "const ownOnTheirWay = this.mem.filter((e) => !ids.has(e.id) && this.callers.has(e.id));\n      this.mem = [...onDevice, ...ownOnTheirWay]",
+  "replace": "const ownOnTheirWay = this.mem.filter((e) => ids.has(e.id) || this.callers.has(e.id));\n      this.mem = [...ownOnTheirWay, ...onDevice.filter((e) => !ownOnTheirWay.some((k) => k.id === e.id))]",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "      if (this.discarding === scope) return \"stalled\"; // signing out discards them\n",
+  "replace": "",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "unsentCount(): number { return this.shown.length + this.savingEntries; }",
+  "replace": "unsentCount(): number { return this.shown.length; }",
+  "test": "apps/web/src/outbox/outbox.test.ts"
  }
 ]

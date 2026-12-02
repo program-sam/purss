@@ -909,6 +909,62 @@ test("signing out with \"Send them first\" waits for a change still on its way t
   assert.deepEqual(await stored(store), []);
 });
 
+test("\"Send them first\" sends a change as another tab last moved it, not this page's older copy", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.down = true;
+  const lock = sharedLock();
+  const store = new MemoryStore();
+  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
+  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
+  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
+  await tabA.outbox.submit(workflow("a", "undecided", "toread"));
+  await tabA.outbox.submit(workflow("a", "toread", "finished"));
+  await tabA.outbox.settled();
+  fake.down = false;
+  fake.failures.push({ when: "workflow a finished", error: offline });
+  await tabB.outbox.drain(); // sends To read (revision 6) and moves Finished on to 6 on the device, then loses the connection
+  await tabA.outbox.sendNow();
+  assert.equal(fake.rows.get("a")!.workflow, "finished", "Finished went through on the revision tab B left it at");
+  assert.equal(tabA.seen.filter((o) => o.status === "dropped").length, 0);
+});
+
+test("changes queued behind a send in progress are not sent once Discard is chosen", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.down = true;
+  const { outbox, store } = make(fake);
+  await outbox.ready;
+  await outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true });
+  await outbox.submit({ kind: "keep", itemId: "b", basketId: "bkt_1", on: true });
+  await outbox.settled();
+  fake.down = false; fake.log.length = 0;
+  let letGo!: () => void;
+  fake.holds.set("keep a", new Promise<void>((r) => { letGo = r; }));
+  const passing = outbox.drain(); // a is out
+  await tick();
+  const discarding = outbox.discard();
+  await tick();
+  letGo();
+  await passing;
+  await discarding;
+  assert.deepEqual(fake.log, ["keep a bkt_1"], "b is not sent after Discard was chosen");
+  assert.deepEqual(await stored(store), []);
+});
+
+test("signing out asks about a change that is still on its way to the device", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.down = true;
+  const { store, letGo } = heldPuts("a");
+  const { outbox } = make(fake, store);
+  await outbox.ready;
+  const writing = outbox.submit(workflow("a", "undecided", "toread"));
+  await tick();
+  let asked = 0;
+  assert.equal(await signOutGate(outbox, async () => { asked += 1; return "stay"; }), "stay");
+  assert.equal(asked, 1, "it is not signed out as if nothing waited");
+  letGo("a");
+  await writing;
+});
+
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });
   const lock = sharedLock();
