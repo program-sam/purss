@@ -150,11 +150,12 @@ export class OfflineServiceWorker {
     const accountId = this.state.enabled ? this.state.accountId : null;
     if (!accountId) return this.env.fetch(request);
     const name = pictureCacheName(accountId);
+    const generation = this.generation;
     if (await this.env.caches.has(name)) {
       const hit = await (await this.env.caches.open(name)).match(request.url);
-      if (hit) return hit;
+      // Not served if the account, the setting or a wipe changed while the cache was read: the network answers for whoever is signed in now.
+      if (hit && this.generation === generation && this.state.enabled && this.state.accountId === accountId) return hit;
     }
-    const generation = this.generation;
     const response = await this.env.fetch(request);
     // Only a picture is kept: never an error, a sign-in page, or whatever else a proxy might answer with.
     if (response.status === 200 && /^image\//i.test(response.headers.get("content-type") ?? "")) {
@@ -319,12 +320,15 @@ export class OfflineServiceWorker {
   private async copyFor(url: string): Promise<Response | null> {
     const accountId = this.state.accountId;
     if (!accountId || !this.state.enabled) return null;
+    const generation = this.generation;
+    const bell = new URL(url).pathname === BELL_PATH;
     // Checked here, when a copy would be served, not only when the request began: the session may have said meanwhile that this is a shared computer.
-    if (this.state.shared && new URL(url).pathname === BELL_PATH) return null;
+    if (this.state.shared && bell) return null;
     const name = dataCacheName(accountId);
     if (!(await this.env.caches.has(name))) return null;
     const hit = await (await this.env.caches.open(name)).match(url);
-    if (!hit) return null;
+    // And again after the last wait, right before it is returned: the account, the setting or a wipe may have changed while the cache was read.
+    if (!hit || this.generation !== generation || this.state.accountId !== accountId || !this.state.enabled || (this.state.shared && bell)) return null;
     const headers = new Headers(hit.headers);
     headers.set(OFFLINE_HEADER, hit.headers.get(SAVED_HEADER) ?? new Date(this.env.now()).toISOString());
     return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers });
