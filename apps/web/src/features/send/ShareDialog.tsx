@@ -7,7 +7,7 @@ import { showsSavedCopy, useOfflineStatus } from "../../offline/status.ts";
 import { useOverlays } from "../../state/overlays.tsx";
 import { useToasts } from "../../state/toasts.tsx";
 import { publicationForQuery } from "../shared/api.ts";
-import { copyRow, sendOffer, copyableLink } from "./send-model.ts";
+import { copyRow, sendOffer } from "./send-model.ts";
 import type { SendOffer, SendTarget, ShareTarget } from "./send-model.ts";
 import { sendStatusQuery, sendabilityQuery, useSendAccount } from "./send-api.ts";
 import "./send.css";

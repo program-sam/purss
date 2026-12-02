@@ -137,7 +137,7 @@ test("PURSS_SEND_FROM sets the sender; List-Unsubscribe is sent only when the ad
   assert.throws(() => load({ PURSS_SEND_ONE_CLICK: "yes" }), /PURSS_SEND_ONE_CLICK/);
   assert.throws(() => load({ PURSS_SEND: "maybe" }), /PURSS_SEND/);
   assert.throws(() => load({ PURSS_SEND_CEILING: "-1" }), /PURSS_SEND_CEILING/);
-  assert.deepEqual(load({}).send, { enabled: true, from: null, oneClick: false, dailyLimit: 100, newAddressLimit: 25, perAddressLimit: 3, ceiling: 1000 });
+  assert.deepEqual(load({}).send, { enabled: true, originProblem: false, from: null, oneClick: false, dailyLimit: 100, newAddressLimit: 25, perAddressLimit: 3, ceiling: 1000 });
   assert.equal(load({ PURSS_SEND: "off" }).send.enabled, false);
   assert.equal(load({ PURSS_SEND: "", PURSS_SEND_FROM: "", PURSS_SEND_ONE_CLICK: "", PURSS_SEND_CEILING: "" }).send.enabled, true, "Compose passes unset variables as empty strings");
 });
