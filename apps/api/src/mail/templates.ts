@@ -285,11 +285,10 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
     `${t.openInApp(NAME)}:\n${link}`,
     ...(original ? [`${t.openOriginal}:\n${original}`] : []),
     ...(follow ? [`${t.follow}${source ? ` ${source}` : ""}:\n${follow}`] : []),
-    t.reply(m.sender.address),
-    `${t.why(name, m.sender.address, NAME)}\n${t.unchecked(NAME)}`,
-    `${t.stop} ${t.stopLink}:\n${optOut}`,
-    `${t.report} ${t.reportLink}:\n${report}`,
-  ].join("\n\n") + `\n\n-- \n${NAME}\n`;
+    t.footer.sentWith(NAME),
+    `${t.footer.stop}:\n${optOut}`,
+    `${t.footer.report}:\n${report}`,
+  ].join("\n\n") + "\n";
 
   const tile = m.iconPngBase64
     ? `<img src="cid:${CARD_ICON_CID}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border-radius:10px;border:0">`
@@ -318,10 +317,8 @@ ${summary ? `<p style="margin:0 0 8px;font-size:15px;line-height:1.55;color:${IN
 ${host ? `<p style="margin:0;font-size:13px;line-height:1.5;color:${MUTED}">${escape(t.opens(host))}</p>` : ""}
 </td></tr></table>
 ${buttons}
-<p style="margin:0 0 20px;font-size:13px;line-height:1.5;color:${MUTED}">${escape(t.reply(m.sender.address))}</p>
 </td></tr>
-<tr><td style="padding:0 32px 24px"><p style="margin:0 0 8px;font-size:12px;line-height:1.55;color:${MUTED}">${escape(t.why(name, m.sender.address, NAME))} ${escape(t.unchecked(NAME))}</p>
-<p style="margin:0;font-size:12px;line-height:1.55;color:${MUTED}">${escape(t.stop)} <a href="${escape(optOut)}" style="color:${BRAND}">${escape(t.stopLink)}</a> · ${escape(t.report)} <a href="${escape(report)}" style="color:${BRAND}">${escape(t.reportLink)}</a></p></td></tr>
+<tr><td style="padding:8px 32px 24px"><p style="margin:0;font-size:12px;line-height:1.55;color:${MUTED}">${escape(t.footer.sentWith(NAME))} · <a href="${escape(optOut)}" style="color:${BRAND}">${escape(t.footer.stop)}</a> · <a href="${escape(report)}" style="color:${BRAND}">${escape(t.footer.report)}</a></p></td></tr>
 </table>
 </td></tr></table>
 </body></html>

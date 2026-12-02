@@ -65,8 +65,28 @@ test("third-party text is cleaned, escaped and broken so it can't be a link, in 
   assert.ok(![...tags.keys()].some((n) => ["script", "iframe", "form", "object", "embed", "link", "style", "video"].includes(n)));
   assert.deepEqual(attrs.filter((a) => /^(src|srcset|background|poster)$/.test(a.name)), [], "no picture or resource is loaded from anywhere");
   // The text part is complete and its links stand alone.
-  for (const need of [t.noteLabel, t.from, "ada@example.org", base.token, "https://example.org/post/1", "https://purss.example.org/send/optout/OPTOUT.token", "https://purss.example.org/send/report/REPORT.token", t.reply("ada@example.org")]) assert.ok(m.text.includes(need), `the text part holds ${need}`);
+  for (const need of [t.noteLabel, t.from, "ada@example.org", base.token, "https://example.org/post/1", "https://purss.example.org/send/optout/OPTOUT.token", "https://purss.example.org/send/report/REPORT.token"]) assert.ok(m.text.includes(need), `the text part holds ${need}`);
   for (const line of m.text.split("\n").filter((l) => /^https:\/\//.test(l))) assert.ok(!/\s/.test(line), "a link stands alone on its line");
+});
+
+test("the footer is one line, \"Sent with PURSS · Stop these emails · Report\", the last two being the opt-out and report links; no sentence about replying, why it came or that it is unchecked", () => {
+  const m = sentCardMail("ben@example.org", { ...base, card: card(), note: "You will like this" });
+  const { text } = walk(m.html);
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  assert.equal(lines.at(-1), "Sent with PURSS · Stop these emails · Report", "the HTML ends with exactly the footer");
+  const links = walk(m.html).attrs.filter((a) => a.tag === "a" && a.value.includes("/send/"));
+  assert.deepEqual(links.map((a) => a.value), ["https://purss.example.org/send/optout/OPTOUT.token", "https://purss.example.org/send/report/REPORT.token"]);
+  const foot = parseDocument(m.html);
+  const anchors: string[] = [];
+  const visit = (n: any) => { if (n.name === "a" && /\/send\//.test(n.attribs?.href ?? "")) anchors.push(n.children.map((c: any) => c.data).join("")); for (const c of n.children ?? []) visit(c); };
+  visit(foot);
+  assert.deepEqual(anchors, ["Stop these emails", "Report"], "only these two words are the links");
+  for (const [name, part] of [["text", m.text], ["html", text]] as const) {
+    for (const gone of ["Reply to this email", "chose to send you this", "mailing list", "didn't check it", "think before you forward", "Don't want emails like this", "Something wrong with it"]) assert.ok(!part.includes(gone), `${name}: no "${gone}"`);
+  }
+  assert.ok(m.text.includes("Sent with PURSS") && m.text.includes("Stop these emails:\nhttps://purss.example.org/send/optout/OPTOUT.token") && m.text.includes("Report:\nhttps://purss.example.org/send/report/REPORT.token"));
+  assert.ok(m.text.includes(t.noteLabel) && m.text.includes(t.from) && m.text.includes("You will like this"), "the From line and the note stay");
+  assert.equal(m.html.match(/padding:12px 8px/g)?.length, 2, "the two buttons stay");
 });
 
 test("the email: a fixed subject, two equal buttons, the host beside Open original, Reply-To the sender, nothing remote", async (t0) => {
