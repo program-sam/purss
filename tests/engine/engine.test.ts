@@ -84,6 +84,22 @@ async function subscribeAndFetch(user: { username: string; client: GReaderClient
   return added.streamId; // the engine fetches the feed and stores its entries as part of quick-add
 }
 
+/**
+ * Waits until the engine's web process acts on the extension's setting. It holds the settings it last read for a couple of seconds, so a
+ * change to the file is seen by a feed it fetches (a quick-add) only after that: a throwaway feed with an episode cover is added afresh
+ * until the picture the extension passes on is there (`on`) or is not.
+ */
+async function webReadsExtension(on: boolean): Promise<void> {
+  const probe = await engine.newUser("probe");
+  await waitFor(async () => {
+    const episode = { ...items(1, "pb")[0]!, enclosure: { url: "https://cdn.example.invalid/pb.mp3", type: "audio/mpeg", length: 1000 }, cover: "https://cdn.example.invalid/pb.jpg" };
+    const streamId = await subscribeAndFetch(probe, newFeed("Probe", [episode]).url);
+    const page = await probe.client.streamContents({ count: 50, order: "desc" });
+    const raw = page.items.find((i) => i.origin?.streamId === streamId);
+    return (raw?.summary?.content ?? raw?.content?.content ?? "").includes("#purss-cover") === on;
+  }, { timeoutMs: 30_000, everyMs: 250, what: `the web process to ${on ? "run" : "skip"} the covers extension` });
+}
+
 describe("provisioning and lifecycle", () => {
   test("the engine is up and healthy, the administrator can log in, and only the administrator user exists", async () => {
     const s = await engine.life.status();
@@ -527,7 +543,7 @@ describe("entries: shape, paging, incremental sync", () => {
     const opts = { client: u.client, engineUserId: "eu_cv", engineIdentity: await engine.admin.engineIdentity(), submit: store.submit, overlapSeconds: 0 };
     const by = (title: string) => [...store.byExternalId.values()].find((e) => e.title === title)!;
     await enable(false);
-    await sleep(3000); // the web server holds the settings it last read for two seconds
+    await webReadsExtension(false);
     try {
       const feed = newFeed("Covers", list);
       const sid = await subscribeAndFetch(u, feed.url);
@@ -535,7 +551,7 @@ describe("entries: shape, paging, incremental sync", () => {
       const before = { ...by("Title cv 0") };
       assert.equal(before.imageUrl, null, "the engine alone does not read itunes:image");
       await enable(true);
-      await sleep(3000);
+      await webReadsExtension(true);
       engine.feeds.setFeed({ path: feed.path, title: "Covers", items: [...list, { ...items(1, "cv", 3)[0]!, enclosure: audio(3), cover: cover(3) }] });
       await engine.refresh(u.username, sid);
       await runSync({ ...opts, checkpoint: store.checkpoint });

@@ -1,7 +1,7 @@
 # On the first of every month: take the dependency updates that are safe once the checks pass, and report the rest
 # (scripts/update-dependencies.ts says which is which). Four jobs, so new dependency code never runs
 # with the right to change the repository:
-#   prepare  read-only: finds the updates and runs every check on them; hands on the diff
+#   prepare  read-only: finds the updates and runs every check on them (the browser journeys included); hands on the diff
 #   publish  runs no updated code: stages the diff and checks the staged result touches only versions
 #            (scripts/check-update.ts), and pushes it to main only if main is still the commit that was tested
 #   deploy   the usual test-and-deploy workflow, for that commit
@@ -25,7 +25,7 @@ jobs:
     # Only main is updated, also when started by hand from another branch.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
       contents: read
     outputs:
@@ -61,6 +61,23 @@ jobs:
         run: npm test
       - if: steps.update.outputs.changed == 'true'
         run: npm run build
+      # The browser journeys that deploy.yml runs before it deploys, on the updated tree.
+      - if: steps.update.outputs.changed == 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.update.outputs.changed == 'true'
+        run: npm run build:extension
+      - name: Journeys
+        if: steps.update.outputs.changed == 'true'
+        env:
+          PURSS_FAILURE_DIR: ${{ runner.temp }}/e2e-failures
+        run: node tests/acceptance/all.ts --hermetic
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: e2e-failures
+          path: ${{ runner.temp }}/e2e-failures
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Compare the new RSS-Bridge image with the current one on every bridged service
         id: bridge
         if: steps.update.outputs.bridge_new != ''

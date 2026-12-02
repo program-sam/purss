@@ -1,0 +1,674 @@
+[
+ {
+  "source": "apps/api/src/services/annotations.ts",
+  "find": "if (existing.updated_at >= at) return {",
+  "replace": "if (false && existing.updated_at >= at) return {",
+  "test": "apps/api/src/services/annotations.test.ts"
+ },
+ {
+  "source": "packages/domain/src/features.ts",
+  "find": "export const DISCOVER_MIN_READERS = 10;",
+  "replace": "export const DISCOVER_MIN_READERS = 5;",
+  "test": "apps/api/src/services/discover.test.ts"
+ },
+ {
+  "source": "packages/domain/src/features.ts",
+  "find": "export const DISCOVER_MIN_READERS = 10;",
+  "replace": "export const DISCOVER_MIN_READERS = 11;",
+  "test": "apps/api/src/services/discover.test.ts"
+ },
+ {
+  "source": "apps/api/src/server.ts",
+  "find": "if (principal) assertStillUsable(app, principal);",
+  "replace": "",
+  "test": "apps/api/src/services/deletion-stalled.test.ts"
+ },
+ {
+  "source": "apps/api/src/mcp/server.ts",
+  "find": "try { assertStillUsable(app, caller.principal); } catch {",
+  "replace": "try { void 0; } catch {",
+  "test": "apps/api/src/services/deletion-stalled.test.ts"
+ },
+ {
+  "source": "apps/api/src/mcp/server.ts",
+  "find": "try { assertStillUsable(app, caller.principal); } catch {",
+  "replace": "try { void 0; } catch {",
+  "test": "apps/api/src/services/deletion-adjacent.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/sends.ts",
+  "find": "INSERT INTO send_accepts (at) VALUES (?)",
+  "replace": "INSERT INTO send_accepts (at) SELECT ? WHERE 0",
+  "test": "apps/api/src/services/sends.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/send-keys.ts",
+  "find": "return createHmac(\"sha256\", k).update(",
+  "replace": "return createHmac(\"sha256\", \"x\").update(",
+  "test": "apps/api/src/services/sends.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/send-keys.ts",
+  "find": "if (!text) return null;",
+  "replace": "if (!text) return { purpose, recipientKey: \"x\", sendId: \"y\" };",
+  "test": "apps/api/src/services/send-pages.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/returning.ts",
+  "find": "if (n < EXPIRE_BATCH) break;",
+  "replace": "break;",
+  "test": "apps/api/src/services/new-marker-expiry.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/state.ts",
+  "find": "if (!page.length) break;",
+  "replace": "break;",
+  "test": "apps/api/src/services/new-marker-expiry.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/push.ts",
+  "find": "if (inQuietHours(new Date(now), n.quietStart, n.quietEnd, validTimezone(prefs.timezone))) return null;",
+  "replace": "if (false && inQuietHours(new Date(now), n.quietStart, n.quietEnd, validTimezone(prefs.timezone))) return null;",
+  "test": "apps/api/src/services/push.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/portability.ts",
+  "find": "WHERE i.account_id = ? ORDER BY i.seq",
+  "replace": "WHERE ? <> '' ORDER BY i.seq",
+  "test": "apps/api/src/services/portability.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/portability.ts",
+  "find": "SELECT id FROM sources WHERE account_id = ? AND kind = 'manual'",
+  "replace": "SELECT id FROM sources WHERE ? <> '' AND kind = 'manual'",
+  "test": "apps/api/src/services/portability.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/portability.ts",
+  "find": "SELECT id, name FROM baskets WHERE account_id = ?",
+  "replace": "SELECT id, name FROM baskets WHERE ? <> ''",
+  "test": "apps/api/src/services/portability.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/portability.ts",
+  "find": "FROM basket_items WHERE account_id = ? ORDER BY kept_at, basket_id, item_id",
+  "replace": "FROM basket_items WHERE ? <> '' ORDER BY kept_at, basket_id, item_id",
+  "test": "apps/api/src/services/portability.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/portability.ts",
+  "find": "FROM baskets WHERE account_id = ? ORDER BY position, created_at",
+  "replace": "FROM baskets WHERE ? <> '' ORDER BY position, created_at",
+  "test": "apps/api/src/services/portability.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/sync.ts",
+  "find": "account_id = ? AND source_id = ? ORDER BY listed_at DESC LIMIT 1",
+  "replace": "account_id = ? AND source_id = ? ORDER BY +listed_at DESC LIMIT 1",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/counts.ts",
+  "find": "FROM items WHERE account_id = ? GROUP BY source_id",
+  "replace": "FROM items WHERE account_id = ? AND title IS NOT NULL GROUP BY source_id",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
+  "source": "apps/api/src/db/migrations/001_schema.sql",
+  "find": "CREATE INDEX items_account_title ON items(account_id, lower(title), id);",
+  "replace": "CREATE INDEX items_account_title ON items(account_id, id);",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
+  "source": "apps/api/src/db/migrations/001_schema.sql",
+  "find": "CREATE INDEX items_account_sortkey ON items(account_id, listed_at DESC, id DESC);",
+  "replace": "CREATE INDEX items_account_sortkey ON items(account_id, id DESC);",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
+  "source": "apps/api/src/db/migrations/001_schema.sql",
+  "find": "CREATE INDEX item_state_rare ON item_state(account_id, workflow, is_new, source_id) WHERE NOT (workflow = 'undecided' AND is_new = 0);",
+  "replace": "CREATE INDEX item_state_rare ON item_state(account_id, workflow, is_new, source_id);",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
+  "source": "apps/api/src/server.ts",
+  "find": "if (principal && !safeEqual(String(raw.headers[\"x-purss-csrf\"] ?? \"\"), principal.csrf)) {",
+  "replace": "if (false) {",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/app.ts",
+  "find": "if (!p.isAdmin) throw new HttpError(403, \"forbidden\",",
+  "replace": "if (false) throw new HttpError(403, \"forbidden\",",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/collections.ts",
+  "find": "\"SELECT 1 FROM baskets WHERE id = ? AND account_id = ?\", id, p.accountId)",
+  "replace": "\"SELECT 1 FROM baskets WHERE id = ? AND ? IS NOT NULL\", id, p.accountId)",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/on-this-day.ts",
+  "find": "reminderAction(ctx.app, requirePrincipal(ctx), req.params.id!, action)",
+  "replace": "reminderAction(ctx.app, ctx.principal!, req.params.id!, action)",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/server.ts",
+  "find": "if (!auth.startsWith(\"Bearer \") || !safeEqual(auth.slice(7), app.serviceToken)) throw",
+  "replace": "if (!auth.startsWith(\"Bearer \")) throw",
+  "test": "apps/api/src/routes/internal.test.ts"
+ },
+ {
+  "source": "apps/api/src/server.ts",
+  "find": "if (!auth.startsWith(\"Bearer \") || !safeEqual(auth.slice(7), app.serviceToken)) throw",
+  "replace": "if (!safeEqual(auth.slice(7), app.serviceToken)) throw",
+  "test": "apps/api/src/routes/internal.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/publications.ts",
+  "find": "\"SELECT * FROM publications WHERE id = ? AND account_id = ?\", id, p.accountId",
+  "replace": "\"SELECT * FROM publications WHERE id = ? AND ? IS NOT NULL\", id, p.accountId",
+  "test": "apps/api/src/routes/publications.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/publications.ts",
+  "find": "\"SELECT name FROM baskets WHERE id = ? AND account_id = ?\", id, accountId",
+  "replace": "\"SELECT name FROM baskets WHERE id = ? AND ? IS NOT NULL\", id, accountId",
+  "test": "apps/api/src/routes/publications.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/public.ts",
+  "find": "\"SELECT id FROM sessions WHERE account_id = ? AND substr(id, 1, 16) = ? AND id <> ?\"",
+  "replace": "\"SELECT id FROM sessions WHERE ? IS NOT NULL AND substr(id, 1, 16) = ? AND id <> ?\"",
+  "test": "apps/api/src/auth/account-isolation.test.ts"
+ },
+ {
+  "source": "apps/api/src/auth/passkeys.ts",
+  "find": "\"SELECT kind FROM sign_in_methods WHERE id = ? AND account_id = ?\", methodId, accountId",
+  "replace": "\"SELECT kind FROM sign_in_methods WHERE id = ? AND ? IS NOT NULL\", methodId, accountId",
+  "test": "apps/api/src/auth/account-isolation.test.ts"
+ },
+ {
+  "source": "apps/api/src/auth/passkeys.ts",
+  "find": "if (!row || row.expires_at < nowIso()) throw new HttpError(400, \"expired\", server.api.passkeys.tookTooLong);",
+  "replace": "if (!row) throw new HttpError(400, \"expired\", server.api.passkeys.tookTooLong);",
+  "test": "apps/api/src/auth/passkeys.test.ts"
+ },
+ {
+  "source": "apps/api/src/auth/passkeys.ts",
+  "find": "FROM auth_challenges WHERE id = ? AND purpose = ?\", id, purpose",
+  "replace": "FROM auth_challenges WHERE id = ? AND ? IS NOT NULL\", id, purpose",
+  "test": "apps/api/src/auth/passkeys.test.ts"
+ },
+ {
+  "source": "apps/api/src/auth/passkeys.ts",
+  "find": "if (ch.account_id !== accountId) throw",
+  "replace": "if (false) throw",
+  "test": "apps/api/src/auth/passkeys.test.ts"
+ },
+ {
+  "source": "apps/api/src/connect/app-association.ts",
+  "find": "return [app.config.publicOrigin, ...app.config.apps.androidCerts.map(androidOrigin)];",
+  "replace": "return [app.config.publicOrigin, \"https://evil.example\", ...app.config.apps.androidCerts.map(androidOrigin)];",
+  "test": "apps/api/src/auth/passkeys.test.ts"
+ },
+ {
+  "source": "apps/api/src/auth/passkeys.ts",
+  "find": "counter: cred.counter,",
+  "replace": "counter: 0,",
+  "test": "apps/api/src/auth/passkeys.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/public.ts",
+  "find": "if (result.accountId !== p.accountId) throw new HttpError(403, \"wrong_account\",",
+  "replace": "if (false) throw new HttpError(403, \"wrong_account\",",
+  "test": "apps/api/src/auth/passkeys.test.ts"
+ },
+ {
+  "source": "apps/api/src/auth/passwords.ts",
+  "find": "await verifyPassword(password, await dummyHash);",
+  "replace": "",
+  "test": "apps/api/src/auth/sign-in-email.test.ts"
+ },
+ {
+  "source": "apps/api/src/auth/accounts.ts",
+  "find": "retryAt: unknownRelease || !releases.length ? null",
+  "replace": "retryAt: !releases.length ? null",
+  "test": "apps/api/src/auth/enrollment.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/state.ts",
+  "find": "WHERE i.id = ? AND i.account_id = ?`, itemId, p.accountId);",
+  "replace": "WHERE i.id = ? AND ? IS NOT NULL`, itemId, p.accountId);",
+  "test": "apps/api/src/mcp/mcp.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/discovery-cache.ts",
+  "find": "if (!h || h.accountId !== accountId) return null;",
+  "replace": "if (!h) return null;",
+  "test": "apps/api/src/mcp/mcp.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/collections.ts",
+  "find": "if (!app.db.get(\"SELECT 1 FROM sources WHERE id = ? AND account_id = ?\", id, p.accountId)) throw notFound(server.api.shared.thatSource);",
+  "replace": "if (!app.db.get(\"SELECT 1 FROM sources WHERE id = ? AND ? IS NOT NULL\", id, p.accountId)) throw notFound(server.api.shared.thatSource);",
+  "test": "apps/api/src/mcp/mcp.test.ts"
+ },
+ {
+  "source": "apps/api/src/db/migrations/003_basic_filters.sql",
+  "find": "version, created_at, updated_at FROM ai_filters;",
+  "replace": "version, created_at, updated_at FROM ai_filters WHERE 0;",
+  "test": "apps/api/src/db/migrations.test.ts"
+ },
+ {
+  "source": "apps/api/src/db/migrations/003_basic_filters.sql",
+  "find": "applied_revision, judged_at FROM ai_filter_verdicts;",
+  "replace": "applied_revision, judged_at FROM ai_filter_verdicts WHERE 0;",
+  "test": "apps/api/src/db/migrations.test.ts"
+ },
+ {
+  "source": "apps/api/src/db/database.ts",
+  "find": "db.tx(() => {",
+  "replace": "((run: () => void) => run())(() => {",
+  "test": "apps/api/src/db/migrations.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/portability.ts",
+  "find": "assertDiskRoom(ctx.app, 0); // the turn and the check took a while: still above the reserve as it's kept",
+  "replace": "/* removed */",
+  "test": "apps/api/src/routes/features.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/portability.ts",
+  "find": "assertDiskRoom(ctx.app, 0); // all of it written: the disk must still be above its reserve before it's kept",
+  "replace": "/* removed */",
+  "test": "apps/api/src/routes/features.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/portability.ts",
+  "find": "assertDiskRoom(ctx.app, Math.max(0, room - size));",
+  "replace": "/* removed */",
+  "test": "apps/api/src/routes/features.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/portability.ts",
+  "find": "assertDiskRoom(ctx.app, uploadingBytes + room);",
+  "replace": "assertDiskRoom(ctx.app, room);",
+  "test": "apps/api/src/routes/features.test.ts"
+ },
+ {
+  "source": "apps/api/src/server.ts",
+  "find": "export const CSP = \"default-src 'self';",
+  "replace": "export const CSP = \"script-src 'self' 'unsafe-eval'; default-src 'self';",
+  "test": "apps/api/src/http.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/item-writer.ts",
+  "find": "if (r.status === \"away\") return; // another account is signed in now: nothing of this one to show or send",
+  "replace": "/* removed */",
+  "test": "apps/web/src/outbox/item-writer.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (this.scope !== scope) { await this.store.remove(entry.id).catch(() => undefined); return \"away\"; }",
+  "replace": "if (this.scope !== scope) { return \"away\"; }",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": ".filter((e) => !this.gone.has(e.id))",
+  "replace": ".filter(() => true)",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "try { await Promise.all(waiting.map((e) => this.store.put(e).catch(() => undefined))); } finally { this.puts--; }",
+  "replace": "try { void waiting; } finally { this.puts--; }",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/store.ts",
+  "find": ".index(\"scope\").getAll(scope)",
+  "replace": ".index(\"scope\").getAll()",
+  "test": "apps/web/src/outbox/indexeddb-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/store.ts",
+  "find": "scope: scopeOf(entry.installation, entry.accountId)",
+  "replace": "scope: entry.accountId",
+  "test": "apps/web/src/outbox/indexeddb-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/store.ts",
+  "find": "tx.objectStore(TABLE).delete(id);",
+  "replace": "void id;",
+  "test": "apps/web/src/outbox/indexeddb-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/store.ts",
+  "find": "tx.objectStore(TABLE).clear();",
+  "replace": "void tx;",
+  "test": "apps/web/src/outbox/indexeddb-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/store.ts",
+  "find": "tx.objectStore(TABLE).put({ ...entry",
+  "replace": "tx.objectStore(TABLE).add({ ...entry",
+  "test": "apps/web/src/outbox/indexeddb-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/annotations/outbox.ts",
+  "find": "await this.store.remove(gone.map((e) => e.seq!));",
+  "replace": "void gone;",
+  "test": "apps/web/src/annotations/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/annotations/outbox.ts",
+  "find": "const gone = this.entries.filter((e) => e.accountId !== accountId);",
+  "replace": "const gone = this.entries.filter((e) => e.accountId === accountId);",
+  "test": "apps/web/src/annotations/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/annotations/outbox.ts",
+  "find": "await this.store.remove(gone.map((e) => e.seq!));",
+  "replace": "void gone;",
+  "test": "apps/web/src/annotations/outbox-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/annotations/outbox-store.ts",
+  "find": "for (const seq of seqs) s.delete(seq);",
+  "replace": "for (const seq of seqs) void seq;",
+  "test": "apps/web/src/annotations/outbox-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/annotations/outbox-store.ts",
+  "find": "if (typeof indexedDB === \"undefined\") return new MemoryOutboxStore();",
+  "replace": "if (typeof indexedDB !== \"undefined\") return new MemoryOutboxStore();",
+  "test": "apps/web/src/annotations/outbox-store.test.ts"
+ },
+ {
+  "source": "apps/web/src/downloads/manager.ts",
+  "find": "if (origin === \"auto\" && !fitsAfterDownload(this.settings(), this.usage())) await this.remove(itemId);",
+  "replace": "void fitsAfterDownload;",
+  "test": "apps/web/src/downloads/manager.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (judgeConflict(entry, server) === \"done\") {",
+  "replace": "if (judgeConflict(entry, server) === \"never\") {",
+  "test": "apps/web/src/outbox/api-contract.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/state.ts",
+  "find": "if (change.workflow && change.workflow !== cur.workflow) {",
+  "replace": "if (change.workflow) {",
+  "test": "apps/web/src/outbox/api-contract.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/fake-purss.ts",
+  "find": "if (r.workflow !== workflow) { r.workflow = workflow;",
+  "replace": "{ r.workflow = workflow;",
+  "test": "apps/web/src/outbox/api-contract.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/feed.ts",
+  "find": "let t = Date.parse(withZone(v));",
+  "replace": "let t = Date.parse(v);",
+  "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/feed.ts",
+  "find": "CET: \"+0100\",",
+  "replace": "CET: \"+0000\",",
+  "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/content-type.ts",
+  "find": "const candidates = [bomCharset(body), parseContentType(contentType).charset, declaredCharset(body), \"utf-8\"];",
+  "replace": "const candidates = [bomCharset(body), declaredCharset(body), parseContentType(contentType).charset, \"utf-8\"];",
+  "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/feed.ts",
+  "find": "if (year < 1980 || year > 2200) return null;",
+  "replace": "if (year < 1940 || year > 2200) return null;",
+  "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/feed.ts",
+  "find": "const items = entries.slice(0, max).map((e) => rssItem(e, base, false));",
+  "replace": "const items = entries.slice(0, max).reverse().map((e) => rssItem(e, base, false));",
+  "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/safe-fetch.ts",
+  "find": "socket.once(\"connect\", verify);",
+  "replace": "",
+  "test": "packages/connectors/src/safe-fetch.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/safe-fetch.ts",
+  "find": "if (encodings.length > 3) {",
+  "replace": "if (encodings.length > 4) {",
+  "test": "packages/connectors/src/safe-fetch.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/safe-fetch.ts",
+  "find": "if (input.length > MAX_URL_LENGTH) return",
+  "replace": "if (input.length >= MAX_URL_LENGTH) return",
+  "test": "packages/connectors/src/safe-fetch.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/safe-fetch.ts",
+  "find": "if (input.length > MAX_URL_LENGTH) return",
+  "replace": "if (input.length > MAX_URL_LENGTH * 2) return",
+  "test": "packages/connectors/src/safe-fetch.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/safe-fetch.ts",
+  "find": "const target = parseTarget(current);",
+  "replace": "const target = hop === 0 ? parseTarget(current) : { ok: true as const, url: new URL(current) };",
+  "test": "packages/connectors/src/safe-fetch.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/safe-fetch.ts",
+  "find": "if (isBlockedPort(port)) return { ok: false, reason: \"blocked\"",
+  "replace": "if (process.env.PURSS_ALLOW_PRIVATE !== \"1\" && isBlockedPort(port)) return { ok: false, reason: \"blocked\"",
+  "test": "packages/connectors/src/safe-fetch.test.ts"
+ },
+ {
+  "source": "packages/domain/src/downloads.ts",
+  "find": "if (total + size > settings.limitBytes) continue;",
+  "replace": "if (total + size >= settings.limitBytes) continue;",
+  "test": "packages/domain/src/downloads.test.ts"
+ },
+ {
+  "source": "packages/domain/src/downloads.ts",
+  "find": "return usedBytesIncludingIt <= settings.limitBytes;",
+  "replace": "return usedBytesIncludingIt < settings.limitBytes;",
+  "test": "packages/domain/src/downloads.test.ts"
+ },
+ {
+  "source": "packages/domain/src/quiet-hours.ts",
+  "find": "const parts = clock(timeZone).formatToParts(now);",
+  "replace": "const parts = clock(timeZone === \"Europe/Amsterdam\" ? \"Etc/GMT-1\" : timeZone).formatToParts(now);",
+  "test": "packages/domain/src/quiet-hours.test.ts"
+ },
+ {
+  "source": "packages/domain/src/purss-address.ts",
+  "find": "|| (a === 169 && b === 254);",
+  "replace": ";",
+  "test": "packages/connectors/src/addresses.test.ts"
+ },
+ {
+  "source": "packages/freshrss/src/sync.ts",
+  "find": "export const DEFAULT_OVERLAP_SECONDS = 3600;",
+  "replace": "export const DEFAULT_OVERLAP_SECONDS = 1200;",
+  "test": "packages/freshrss/src/sync.test.ts"
+ },
+ {
+  "source": "packages/freshrss/src/sync.ts",
+  "find": "export const DEFAULT_OVERLAP_SECONDS = 3600;",
+  "replace": "export const DEFAULT_OVERLAP_SECONDS = 14400;",
+  "test": "packages/freshrss/src/sync.test.ts"
+ },
+ {
+  "source": "packages/freshrss/src/sync.ts",
+  "find": "if (page.continuation !== null && page.continuation === continuation) {",
+  "replace": "if (false) {",
+  "test": "packages/freshrss/src/sync.test.ts"
+ },
+ {
+  "source": "packages/freshrss/src/sync.ts",
+  "find": "if (reads >= maxPages) throw",
+  "replace": "if (summary.pages >= maxPages) throw",
+  "test": "packages/freshrss/src/sync.test.ts"
+ },
+ {
+  "source": "packages/freshrss/src/lifecycle.ts",
+  "find": "'internal_host_allowlist' => [${phpString(proxyHostPort)}],",
+  "replace": "'internal_host_allowlist' => [${phpString(proxyHostPort)}, '*'],",
+  "test": "packages/freshrss/src/lifecycle.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/link-lookup.ts",
+  "find": "const PROBE_REDIRECTS = 2;",
+  "replace": "const PROBE_REDIRECTS = 10;",
+  "test": "packages/connectors/src/discover-sources.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/link-lookup.ts",
+  "find": "else if (probe.inconclusive) siteStrained = true;",
+  "replace": "else if (probe.inconclusive) siteStrained = false;",
+  "test": "packages/connectors/src/discover-sources.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/link-lookup.ts",
+  "find": "Math.min(REQUEST_MS, Math.floor(ctx.remainingMs() / 2))",
+  "replace": "REQUEST_MS",
+  "test": "packages/connectors/src/discover-sources.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/link-lookup.ts",
+  "find": "if (draft.ok && max <= 1 && draft.candidates.some(isJournalArticlesFeed)) {",
+  "replace": "if (false) {",
+  "test": "packages/connectors/src/journals.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/bridges.ts",
+  "find": "params: (key) => ({ context: \"Channel\", u: `@${key}` })",
+  "replace": "params: (key) => ({ context: `Channel ${key}`, u: `@${key}` })",
+  "test": "packages/connectors/src/bridges.test.ts"
+ },
+ {
+  "source": "apps/push-relay/src/server.ts",
+  "find": "${platform}\\n${token}\\n${scope}",
+  "replace": "${platform}\\n${scope}",
+  "test": "apps/push-relay/src/relay.test.ts"
+ },
+ {
+  "source": "apps/push-relay/src/server.ts",
+  "find": "${platform}\\n${token}\\n${scope}",
+  "replace": "${platform}\\n${token}",
+  "test": "apps/push-relay/src/relay.test.ts"
+ },
+ {
+  "source": "apps/push-relay/src/server.ts",
+  "find": "createHmac(\"sha256\", secret)",
+  "replace": "createHmac(\"sha256\", Buffer.alloc(32, 7))",
+  "test": "apps/push-relay/src/relay.test.ts"
+ },
+ {
+  "source": "apps/push-relay/src/server.ts",
+  "find": "if (!trustProxy || !PRIVATE_PEER.test(peer)) return peer;",
+  "replace": "if (!trustProxy) return peer;",
+  "test": "apps/push-relay/src/relay.test.ts"
+ },
+ {
+  "source": "apps/push-relay/src/server.ts",
+  "find": "return hops.at(-1) ?? peer;",
+  "replace": "return hops[0] ?? peer;",
+  "test": "apps/push-relay/src/relay.test.ts"
+ },
+ {
+  "source": "apps/egress/src/proxy.ts",
+  "find": "if (!decision.internal && remote && !deps.testAllowAddress?.(remote) && !classifyAddress(remote).allowed) {",
+  "replace": "if (false) {",
+  "test": "apps/egress/src/proxy.test.ts"
+ },
+ {
+  "source": "apps/egress/src/proxy.ts",
+  "find": "if (remote && !deps.testAllowAddress?.(remote) && !classifyAddress(remote).allowed) {",
+  "replace": "if (false) {",
+  "test": "apps/egress/src/proxy.test.ts"
+ },
+ {
+  "source": "apps/egress/src/proxy.ts",
+  "find": "if (tunnel) return { ok: false, status: 403, reason: \"internal-tunnel\", message: \"Internal destinations can't be tunnelled.\" };",
+  "replace": "",
+  "test": "apps/egress/src/proxy.test.ts"
+ },
+ {
+  "source": "apps/egress/src/proxy.ts",
+  "find": "if (isBlockedPort(port)) return { ok: false, status: 403, reason: \"port\", message: \"Blocked by egress policy: that port is not used for websites.\" };",
+  "replace": "",
+  "test": "apps/egress/src/proxy.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/sync.ts",
+  "find": "if (prior) return { ...(JSON.parse(prior.result) as BatchResult), duplicates: batch.entries.length };",
+  "replace": "void prior;",
+  "test": "apps/worker/src/sync-idempotency.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/jobs.ts",
+  "find": "account_id, payload FROM jobs WHERE id = ? AND lease_id = ? AND status = 'leased'",
+  "replace": "account_id, payload FROM jobs WHERE id = ? AND ? IS NOT NULL AND status = 'leased'",
+  "test": "apps/worker/src/sync-idempotency.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/internal.ts",
+  "find": "WHERE lease_id = ? AND status = 'leased' AND kind = 'engine.sync'",
+  "replace": "WHERE ? IS NOT NULL AND status = 'leased' AND kind = 'engine.sync'",
+  "test": "apps/worker/src/sync-idempotency.test.ts"
+ },
+ {
+  "source": "apps/worker/src/secrets.ts",
+  "find": "export const DEFAULT_GATEWAY_ENGINE_URL = \"http://feed-gateway.internal:8947\";",
+  "replace": "export const DEFAULT_GATEWAY_ENGINE_URL = \"http://feed-gateway.internal:8948\";",
+  "test": "apps/worker/src/gateway-wiring.test.ts"
+ },
+ {
+  "source": "apps/egress/src/config.ts",
+  "find": "env.EGRESS_GATEWAY_ALIAS || \"feed-gateway.internal\"",
+  "replace": "env.EGRESS_GATEWAY_ALIAS || \"feed-gw.internal\"",
+  "test": "apps/worker/src/gateway-wiring.test.ts"
+ },
+ {
+  "source": "apps/worker/src/handlers.ts",
+  "find": "if (large !== true) throw e;",
+  "replace": "if (false) throw e;",
+  "test": "apps/worker/src/handlers.test.ts"
+ },
+ {
+  "source": "apps/worker/src/handlers.ts",
+  "find": "if (trimmed || !trimmable || !overloaded || !deps.isLargeFeed) throw e;",
+  "replace": "if (!trimmable || !overloaded || !deps.isLargeFeed) throw e;",
+  "test": "apps/worker/src/handlers.test.ts"
+ },
+ {
+  "source": "scripts/test-preflight.ts",
+  "find": "else if (!existsSync(link))",
+  "replace": "else if (existsSync(link))",
+  "test": "scripts/test-preflight.test.ts"
+ },
+ {
+  "source": "scripts/test-preflight.ts",
+  "find": "if (!linked) problems.push",
+  "replace": "if (linked) problems.push",
+  "test": "scripts/test-preflight.test.ts"
+ }
+]

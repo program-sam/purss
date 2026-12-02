@@ -1,8 +1,16 @@
 # Acceptance journey
 
-`npm run test:e2e` runs the core journey against the real stack, not mocks:
-a separate FreshRSS container (`purss-freshrss-acceptance`), the egress proxy, API and
-worker on their own ports (189xx) and a throwaway data directory, driven in Chromium.
+`npm run test:e2e` builds the web app and the extension and runs `tests/acceptance/all.ts`: every journey in this folder, one after
+the other, each in a process of its own, in this order: `run` (the core journey), `offline`, `home`, `rtl`, `connect`, `oauth`,
+`media`, `eink`, `email`, `send`, `google`, `extension`. It goes on after a journey fails, lists how each ended, and exits non-zero if
+any did not pass; a journey that hangs is stopped at its limit (15 to 30 minutes). `--hermetic` leaves out the core journey, which
+needs podman and network, and `--only offline,home` runs just those; CI runs `--hermetic` before it deploys. `support.ts` holds what
+the journeys share: free ports, a throwaway directory, the API as a child process, waits for a condition, signing in on the sign-in
+page and the failure screenshot.
+
+The core journey, `run.ts`, runs against the real stack, not mocks:
+a separate FreshRSS container (`purss-freshrss-acceptance-<port>`, named after the API's port so that two runs on one machine do
+not stop each other's engine), the egress proxy, API and worker on free ports and a throwaway data directory, driven in Chromium.
 
 Set up with the one-time code, an email address and a password → add a passkey (virtual
 authenticator) → paste and follow two real public sources → items arrive through
@@ -16,8 +24,8 @@ again with its password.
 Needs Node 26, podman with the pinned FreshRSS image, network access to the public
 feeds, and Playwright's Chromium (`npx playwright install chromium`). It takes a few
 minutes; run it under the host's work lock. On failure it prints the job and capture
-state and saves a screenshot to the system temp directory; the containers and data
-are always removed.
+state and saves a screenshot to `PURSS_FAILURE_DIR`, or to the system temp directory when that is not set (every journey does the
+same); the containers and data are always removed.
 
 What these journeys leave to other checks: engine outage recovery, the storage pause when the storage allowance or the disk is full,
 multi-basket and deletion paths (API integration tests and `npm run test:engine`), publishing, export and import and
@@ -28,10 +36,9 @@ what to verify by hand.
 
 ## Install and offline reading
 
-`tests/acceptance/offline.ts` is a second, hermetic journey for the installable app; `npm run
-test:e2e` builds the web app and runs it after the core journey, and `node tests/acceptance/offline.ts`
+`tests/acceptance/offline.ts` is a second, hermetic journey for the installable app; `node tests/acceptance/offline.ts`
 (after `npm run build`) runs it alone. It needs only Node 26 and Playwright's Chromium: no podman, FreshRSS or network. It
-starts the API on its own ports (199xx) with a throwaway data directory and the web build copied beside it,
+starts the API on free ports with a throwaway data directory and the web build copied beside it,
 and seeds a small library from the API's own test fixtures, posted through the same sync path the
 worker uses. The hermetic journeys make their account in-process with an email address and the shared test
 password (`testPassword` and `TEST_PASSWORD` in `apps/api/src/testing.ts`) and sign in with them on the
@@ -49,10 +56,10 @@ server can't take yet, sees the sign-out warning and that sign-out deletes it; s
 checks that no offline copy or record stays while the app shell does; and, in a context that reports
 itself as an installed app, that offline reading starts on by itself.
 
-## Home, reading progress and focus
+## Home, reading progress, focus and plan limits
 
-`tests/acceptance/home.ts` is a hermetic journey (Node 26 and Chromium only, a seeded library; `npm run test:e2e` runs it
-after the offline journey, or `node tests/acceptance/home.ts` after `npm run build`). It checks in the real page that
+`tests/acceptance/home.ts` is a hermetic journey (Node 26 and Chromium only, a seeded library, run as a hosted installation with a second
+account on the Free plan; alone: `node tests/acceptance/home.ts` after `npm run build`). It checks in the real page that
 reading progress counts only a person's own scrolling and reopening goes back to where an item was left; that Home's
 rows above the boxes start closed and stay open once opened, To read lists what was put aside and the boxes below list
 only Undecided items, open row or closed, and a video put aside is in To watch, not To read; that the filter menu narrows a list; that a Basic filter is made, tried, turned on and removed; that a source followed
@@ -60,29 +67,23 @@ from now has its backlog Ignored, off Home, said so on its own page and found by
 progress is in Home's To read row, first and marked; that a row action's tip shows on mouse hover and keyboard focus but
 not after a tap on a phone; and that keyboard focus never falls to the page when a row leaves its list, a dialog or
 the phone drawer opens or closes, and that the account button, Sign out and the bell never sit on another control; and that on a touch screen drawing Home or a collection down from its top refreshes it, while a short,
-sideways or scrolled drag does not, and a refresh that fails says so.
+sideways or scrolled drag does not, and a refresh that fails says so. The Free plan account has 4 of its 5 collections: when the server
+refuses a new collection after all, the reason shows and has focus; once the fifth exists, *New collection* says the plan's limit instead
+of asking for a name, with a link to the plan, and Add source's *New collection…* choice is unavailable with the same words under it.
 
 ## Right-to-left text
 
-`tests/acceptance/rtl.ts` is a hermetic journey like Home's (Node 26 and Chromium only; `npm run test:e2e` runs it after Home's, or
-`node tests/acceptance/rtl.ts` after `npm run build`; free ports). A person whose display name starts in Arabic follows Arabic and
+`tests/acceptance/rtl.ts` is a hermetic journey like Home's (Node 26 and Chromium only; alone: `node tests/acceptance/rtl.ts` after
+`npm run build`). A person whose display name starts in Arabic follows Arabic and
 mixed-script sources in one collection, and the journey checks in the real page that the box's source names keep their order with each separator right
 after the name before it, that the Front page lays a New Arabic headline out right to left from the column's right edge, that a podcast's
 notes whose publisher joined every word with a no-break space wrap at spaces with no word cut in half, and that the phone's top
 bar reads a name that starts in Arabic in its own direction, so its start is what stays when it doesn't fit.
 
-## A Free account at its collection limit
-
-`tests/acceptance/limits.ts` is a hermetic journey on a hosted installation (Node 26 and Chromium only; `npm run test:e2e` runs it
-after the right-to-left journey, or `node tests/acceptance/limits.ts` after `npm run build`; free ports). A non-administrator
-account has the Free plan's 5 collections and 4 of them. When the server refuses a new collection after all, the reason shows and
-has focus; once the fifth exists, *New collection* says the plan's limit instead of asking for a name, with a link to the plan, and Add
-source's *New collection…* choice is unavailable with the same words under it.
-
 ## Connected apps
 
 `tests/acceptance/connect.ts` is a hermetic journey for connecting the mobile app and the browser
-extension (see [connected apps](../../docs/architecture.md)); `npm run test:e2e` runs it after the offline journey, and `node tests/acceptance/connect.ts` (after
+extension (see [connected apps](../../docs/architecture.md)); `node tests/acceptance/connect.ts` (after
 `npm run build`) runs it alone. Like the offline journey it needs only Node 26 and Playwright's
 Chromium, and starts the API on free ports with a throwaway data directory. A browser
 extension's request sends a signed-out person through sign-in and back to the approval page; the
@@ -97,9 +98,8 @@ one opens the password form.
 ## Assistants signing in with OAuth
 
 `tests/acceptance/oauth.ts` is a hermetic journey for assistants that connect with OAuth ([assistants](../../docs/assistants.md));
-`npm run test:e2e` runs it after the connected-apps journey, and `node tests/acceptance/oauth.ts`
-(after `npm run build`) runs it alone. It needs Node 26, Playwright's Chromium and `openssl`, and
-runs the API in its own process on free ports with OAuth turned on, so the client metadata document
+`node tests/acceptance/oauth.ts` (after `npm run build`) runs it alone. It needs Node 26, Playwright's Chromium and `openssl`, and
+runs the API in the journey's own process on free ports with OAuth turned on, so the client metadata document
 can come from a local HTTPS server through the safe fetcher's in-process test hooks. The script acts
 as the assistant: `/mcp`'s 401 leads it to the protected resource and authorization server
 metadata; the browser opens the consent page signed out, signs in with the email address and password and comes
@@ -111,31 +111,29 @@ foreign return address is stopped on the page.
 
 ## The player and playback positions
 
-`tests/acceptance/media.ts` is a hermetic journey like the offline one (Node 26 and Chromium only;
-`npm run test:e2e` runs it after the connected-apps journey, or `node tests/acceptance/media.ts` after `npm run build`). The server
-keeps no audio or video files, so the journey first leaves a media folder as an earlier version would have and
-checks the API removes it when it starts, and that the page's `media-src` policy allows publishers' https files only. It seeds a
-podcast source with two episodes and plays one from the publisher's own address (the browser answers that address with a
-generated WAV, as the page may only play https files), keeps it playing across pages, pauses and checks the
-position on the server, changes speed, resumes after a reload, sees a plain failure for a publisher file
-that can't be reached, checks that nothing offers to save or download the file (in a browser there are no device downloads),
-and checks the player fits a phone screen.
+`tests/acceptance/media.ts` is a hermetic journey like the offline one (Node 26 and Chromium only; alone: `node tests/acceptance/media.ts`
+after `npm run build`). The server keeps no audio or video files, so the journey checks that the page's `media-src` policy allows
+publishers' https files only. It seeds three podcast sources (one private) with six episodes and plays one from the publisher's own
+address (the browser answers that address with a generated WAV, as the page may only play https files), keeps it playing across
+pages, pauses and checks the position on the server, changes speed, sets the sleep timer, makes the player smaller, resumes after a
+reload, sees a plain failure for a publisher file that can't be reached, and checks that nothing offers to save or download the file
+(in a browser there are no device downloads). Playing moves an episode to In progress and finishing it to Finished, and jumping to the
+end changes nothing. An episode with no picture of its own plays with the show's art; a podcast's episode has no *Open original* and
+no link to its audio file, with or without a page of its own, and offers the show's website; and the reader, the list and the menu end
+above the player on a laptop and on a phone.
 
 ## E-ink display
 
-`tests/acceptance/eink.ts` is a hermetic check that `npm run test:e2e` runs after the media journey (or alone with
-`node tests/acceptance/eink.ts` after `npm run build`; API on ports 19970 and 19978). It seeds a 40-item
-library, records the standard look, turns on *E-ink display* in Settings, and checks computed styles:
-white page, black text and borders, no gradients, shadows, transitions or dialog animation, row
-actions shown without hovering. It pages the list and an article with the Page buttons (exactly one
-screen less one line, at once), reloads (still e-ink, still light over a dark account theme), turns
-it off and checks the standard look is exactly what it was, and repeats the paging on a phone-sized
-screen. Screenshots of each look go to the system temp directory (`purss-eink-*.png`).
+`tests/acceptance/eink.ts` is a hermetic check (alone: `node tests/acceptance/eink.ts` after `npm run build`). It seeds a 40-item
+library, records the standard look, turns on *E-ink display* in Settings, and checks that the page is marked as e-ink, light, and has
+the Page buttons. It pages the list and an article with them (exactly one screen less one line, at once), reloads (still e-ink, still
+light over a dark account theme), turns it off and checks the standard look is exactly what it was, and repeats the paging on a
+phone-sized screen. Screenshots of each look go to the system temp directory (`purss-eink-*.png`).
 
 ## Account email
 
-`tests/acceptance/email.ts` runs last in `npm run test:e2e` (alone: `node tests/acceptance/email.ts`
-after `npm run build`; ports 19980 and 19988). It starts a local SMTP server (`apps/api/src/mail/testing.ts`)
+`tests/acceptance/email.ts` (alone: `node tests/acceptance/email.ts`
+after `npm run build`) starts a local SMTP server (`apps/api/src/mail/testing.ts`)
 and a hosted installation with open sign-up, waits for sign-up to open once the mail check passes,
 asks a new person for just an address and finishes their account from the emailed link with a password (the link
 confirms the address; the passkey offer is skipped), changes the address (the new one takes over only once its link is
@@ -146,7 +144,7 @@ link, checks the notice, that the first browser was signed out, and that only th
 
 ## Send
 
-`tests/acceptance/send.ts` runs after the account email journey (alone: `node tests/acceptance/send.ts` after `npm run build`; free ports; with
+`tests/acceptance/send.ts` (alone: `node tests/acceptance/send.ts` after `npm run build`; with
 `PURSS_SHOTS=<directory>` it also saves a screenshot of every screen in light, dark and phone width, the text each screen shows (`text-*.txt`) and the emails' HTML there). It starts a local SMTP
 server and an installation with email, two people with confirmed addresses, one with a library, a published basket, a private source and an item in Arabic,
 and an administrator. Each screen's text is compared with the exact words it may show, so a hint or a sentence that slips in fails the run. The sender opens **Share** from an item's row
@@ -160,15 +158,14 @@ lists the blocked sender with Unblock beside two switches and no sentence, and t
 with no referrer, stores nothing in any storage, keeps the token in memory only (never in the history entry's state or the address), so a reload, or Back between two links opened in one tab, says to open the link in the email again; signed out, its Keep and Follow lead to plain sign-in with nothing of the card in the address, and say to open the link again afterwards; a bare address
 and a made-up link each say one sentence. Signed in, Keep opens the ordinary Keep dialog. The administrator finds the report among the reports (marked Send), reads the card as reported, pauses the sender with a reason, sees the
 counts, and the sender's Send button says why; resuming brings Send back. A hold (Send's key was lost) shows its warning, needs a tick to clear, and clearing brings Send back.
-Then each fix that came out of review has a scenario of its own, recorded when it fails so one run says which hold: on the page a link opens, signed out the button leads to plain sign-in
-(`/app/signin`, nothing of the card) and says to open the link again, and signed in it opens the Keep dialog from memory, also for the longest address a card carries; a cold load and a second link in the same
-tab register no listener and run none that could read the fragment but the scrubbing (spies on `addEventListener`); Back between two links opened in one tab (both are `/app/sent`) shows only the no-link text and asks for no preview, and so does a page restored from the browser's back-forward cache (the full headless browser with the cache on, to another site and Back); each matching address has a Remove button, a refused request shows its message and is not announced as removed, and a slow one is
-announced only once answered, never waiting for the list to be fetched again, which is the only Send query asked for again; a browser alert (a stand-in `Notification`) for a card says only that something was sent while titles are off, who sent what with them on, and opens its card; and with Send turned off, and again with no email set up, Settings still lists the addresses (in a box that scrolls at 240 pixels, each with ×, and Forget all) and the blocked
+Then a set of scenarios, each recorded when it fails and the rest still run, so one run says which hold: signed in, Keep on the page a link opens is the ordinary Keep dialog, made from the card in memory, with nothing of the card in the address; a cold load and a second link in the same
+tab register no listener and run none that could read the fragment but the scrubbing (spies on `addEventListener`); each matching address has a Remove button of its own, by pointer or by key, a refused request shows its message and is not announced as removed, and a slow one is
+announced only once answered; a removal is announced when the server answers, never waiting for the list to be fetched again, which is the only Send query asked for again; a browser alert (a stand-in `Notification`) for a card says only that something was sent while previews are off, who sent what with them on, and opens its card; Back between two links opened in one tab (both are `/app/sent`) shows only the no-link text and asks for no preview, and so does Forward, and so does a page restored from the browser's back-forward cache (the full headless browser with the cache on, to another site and Back); and with Send turned off, and again with no email set up, Settings still lists the addresses (in a box that scrolls, each with ×, and Forget all) and the blocked
 senders to unblock. `PURSS_WEB_DIST=<directory>` runs it against another build of the web app.
 
 ## Browser extension and bookmarklets
 
-`tests/acceptance/extension.ts` runs last in `npm run test:e2e` (alone: `node tests/acceptance/extension.ts`
+`tests/acceptance/extension.ts` (alone: `node tests/acceptance/extension.ts`
 after `npm run build` and `npm run build:extension`). Like the other hermetic journeys it needs only Node
 26 and Playwright's Chromium; it starts the API on free ports and a small local "publisher" site. It loads
 the built Chromium extension unpacked into Chromium's new headless mode (the headless shell can't run
@@ -188,8 +185,7 @@ keyword can't be driven from Playwright; their logic has unit tests.
 ## Signing in with Google
 
 `tests/acceptance/google.ts` is a hermetic journey for signing in with an external OpenID Connect sign-in provider
-([self-hosting](../../docs/self-hosting.md#signing-in-with-google-or-another-sign-in-provider)); `npm run test:e2e` runs it after the email journey, and
-`node tests/acceptance/google.ts` (after `npm run build`) runs it alone. It needs only Node 26 and Playwright's
+([self-hosting](../../docs/self-hosting.md#signing-in-with-google-or-another-sign-in-provider)); `node tests/acceptance/google.ts` (after `npm run build`) runs it alone. It needs only Node 26 and Playwright's
 Chromium: a hosted API with open sign-up, a local SMTP server (open sign-up needs working email) and a local fake issuer
 (`oauth2-mock-server`) configured as Google. A stranger makes an account with *Continue with Google* (no password) and
 reaches Home; Settings → Security lists Google and refuses to remove the last way in; signing out and in

@@ -11,11 +11,7 @@
 // Run: node tests/acceptance/oauth.ts (after npm run build)
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 import { app } from "@purss/translations/app";
 import { server } from "@purss/translations/server";
@@ -27,24 +23,18 @@ import { createApp, start } from "../../apps/api/src/main.ts";
 import { applySyncBatch } from "../../apps/api/src/services/sync.ts";
 import { TEST_PASSWORD, batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
 import { startClientSite } from "../../apps/api/src/oauth/testing.ts";
+import { escapeRe, failureShot, freePorts, journey, removeWork, step, waitFor, webDist, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-oauth-"));
-async function freePort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
-  const port = (srv.address() as AddressInfo).port;
-  await new Promise((resolve) => srv.close(resolve));
-  return port;
-}
-const PORT = await freePort();
+const work = workDir("oauth");
+const [PORT, INTERNAL_PORT] = await freePorts(2);
 const origin = `http://localhost:${PORT}`;
+// The API runs in this process, so its settings are exactly these and nothing of this process's environment.
 const env: Record<string, string> = {
   PURSS_DATA_DIR: path.join(work, "data"),
   PURSS_PORT: String(PORT),
-  PURSS_INTERNAL_PORT: String(await freePort()),
+  PURSS_INTERNAL_PORT: String(INTERNAL_PORT),
   PURSS_PUBLIC_ORIGIN: origin,
-  PURSS_WEB_DIST: path.join(repo, "apps/web/dist"),
+  PURSS_WEB_DIST: webDist(),
   PURSS_DISK_RESERVE_BYTES: "0",
   PURSS_ASSISTANT_OAUTH: "on",
 };
@@ -52,8 +42,6 @@ const EMAIL = "reader@example.test";
 // The words people read come from the catalogues, so rewording one cannot break this journey.
 const consentCopy = app.assistant.authorizePage;
 const assistantsCopy = app.assistant.assistantSettings;
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const step = (s: string) => console.log(`✓ ${s}`);
 const b64url = (b: Buffer) => b.toString("base64url");
 
 /** A claimed installation with one source and an article; assistant access on for the installation only. */
@@ -87,7 +75,6 @@ async function mcp(token: string, method: string, params: Record<string, unknown
 }
 
 async function main(): Promise<void> {
-  if (!existsSync(path.join(repo, "apps/web/dist/index.html"))) throw new Error("Build the web app first: npm run build");
   prepare();
   const site = await startClientSite();
   const running = await start(loadConfig(env));
@@ -141,7 +128,7 @@ async function main(): Promise<void> {
     await page.getByRole("button", { name: consentCopy.allow, exact: true }).and(page.locator(":enabled")).waitFor();
     assert.equal(await page.getByRole("checkbox", { name: new RegExp(escapeRe(consentCopy.allowChanges)) }).isChecked(), false, "changes stay off until the person ticks it");
     await page.getByRole("button", { name: consentCopy.allow, exact: true }).click();
-    await waitUntil(() => arrived.length > 0);
+    await waitFor("the assistant's callback", () => arrived.length > 0);
     const back = new URL(arrived[0]!);
     assert.deepEqual([back.searchParams.get("state"), back.searchParams.get("iss")], [state, issuer]);
     const code = back.searchParams.get("code")!;
@@ -198,7 +185,7 @@ async function main(): Promise<void> {
     await page.goto(authorizeUrl(declineState));
     await page.getByText(consentCopy.title("Helpful Assistant")).waitFor();
     await page.getByRole("button", { name: app.words.donTAllow }).click();
-    await waitUntil(() => arrived.some((u) => u.includes(`state=${declineState}`)));
+    await waitFor("the refusal to reach the assistant", () => arrived.some((u) => u.includes(`state=${declineState}`)));
     const declined = new URL(arrived.find((u) => u.includes(`state=${declineState}`))!);
     assert.deepEqual([declined.searchParams.get("error"), declined.searchParams.get("iss"), declined.searchParams.get("code")], ["access_denied", issuer, null]);
     await page.goto(authorizeUrl("third").replace(encodeURIComponent(callback), encodeURIComponent("https://evil.example/callback")));
@@ -213,7 +200,7 @@ async function main(): Promise<void> {
 
     assert.deepEqual(errors, [], "no uncaught page errors");
   } catch (err) {
-    if (page) await page.screenshot({ path: path.join(os.tmpdir(), "purss-oauth-failure.png") }).catch(() => undefined);
+    await failureShot(page, "oauth");
     throw err;
   } finally {
     await browser.close();
@@ -222,20 +209,4 @@ async function main(): Promise<void> {
   }
 }
 
-async function waitUntil(fn: () => boolean, ms = 10_000): Promise<void> {
-  const until = Date.now() + ms;
-  while (!fn()) {
-    if (Date.now() > until) throw new Error("Timed out");
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}
-
-try {
-  await main();
-  console.log("\nAssistant OAuth journey passed.");
-} catch (err) {
-  console.error("\nAssistant OAuth journey FAILED:", err instanceof Error ? err.stack ?? err.message : err);
-  process.exitCode = 1;
-} finally {
-  rmSync(work, { recursive: true, force: true });
-}
+await journey("Assistant OAuth journey", main, () => removeWork(work));

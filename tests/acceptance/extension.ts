@@ -10,13 +10,10 @@
 // driven by Playwright and are covered by unit tests (apps/extension/src/lib/background.test.ts).
 // Run: node tests/acceptance/extension.ts (after npm run build and npm run build:extension)
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer, type AddressInfo } from "node:net";
-import os from "node:os";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { app } from "@purss/translations/app";
 import { extension } from "@purss/translations/extension";
@@ -29,32 +26,14 @@ import { createApp } from "../../apps/api/src/main.ts";
 import { createBasket } from "../../apps/api/src/services/collections.ts";
 import { TEST_PASSWORD, testPassword } from "../../apps/api/src/testing.ts";
 import { OFFICIAL_PURSS_ORIGIN } from "../../packages/domain/src/distribution.ts";
+import { Api, escapeRe, failureShot, installation, journey, removeWork, repo, step, waitFor, workDir } from "./support.ts";
 
 declare const chrome: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- evaluated inside extension pages
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-extension-"));
-const dataDir = path.join(work, "data");
-async function freePort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
-  const port = (srv.address() as AddressInfo).port;
-  await new Promise((resolve) => srv.close(resolve));
-  return port;
-}
-const PORT = await freePort();
-const origin = `http://localhost:${PORT}`;
-const env: NodeJS.ProcessEnv = {
-  ...process.env,
-  PURSS_DATA_DIR: dataDir,
-  PURSS_PORT: String(PORT),
-  PURSS_INTERNAL_PORT: String(await freePort()),
-  PURSS_PUBLIC_ORIGIN: origin,
-  PURSS_WEB_DIST: path.join(repo, "apps/web/dist"),
-  PURSS_DISK_RESERVE_BYTES: "0",
-};
+const work = workDir("extension");
+const { origin, env } = await installation(work);
+const api = new Api();
 const EMAIL = "reader@example.test";
-const step = (s: string) => console.log(`✓ ${s}`);
 // The words people read come from the catalogues, so rewording one cannot break this journey. What stays written out here is
 // code and data: ids, the toolbar's check mark, the basket names and page titles the journey makes up.
 const connectCopy = app.connect.connectPage;
@@ -62,7 +41,6 @@ const keepCopy = app.dialogs.keepPage;
 const popupCopy = extension.popup;
 /** The name the extension suggests for this browser (the options page and the approval page start from it). */
 const DEVICE = extension.connect.deviceName("Chrome", "Linux");
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The words of a catalogue entry, to be found anywhere in what the popup shows. */
 const words = (s: string) => new RegExp(escapeRe(s));
 /** A pattern for a catalogue function's words, with its values (called with U+E000) left open. */
@@ -70,29 +48,6 @@ const OPEN = "\uE000";
 const pattern = (s: string, open = ".+?") => new RegExp(escapeRe(s).replaceAll(OPEN, open));
 /** How the popup joins what happened into one line (the extension's own wording is in the catalogue, the full stops are its). */
 const line = (...parts: string[]) => parts.join(". ").replace(/\.\./g, ".");
-
-let api: ChildProcess | null = null;
-let stopping = false;
-let apiLog = "";
-function startApi(): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  api.stdout!.on("data", (d) => { apiLog += d; });
-  api.stderr!.on("data", (d) => { apiLog += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${apiLog.slice(-2000)}`); });
-}
-async function stopApi(): Promise<void> {
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
-async function waitFor(what: string, fn: () => Promise<boolean>, ms = 10_000): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
 
 /** A claimed installation with two baskets. */
 function prepare(): void {
@@ -146,13 +101,10 @@ async function signIn(page: Page): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  for (const f of ["apps/web/dist/index.html", "apps/extension/dist/chromium/manifest.json"]) {
-    if (!existsSync(path.join(repo, f))) throw new Error(`Missing ${f}: run npm run build and npm run build:extension first`);
-  }
   prepare();
   const publisher = await startPublisher();
-  startApi();
-  await waitFor("the API", async () => (await fetch(`${origin}/api/session`)).ok, 30_000);
+  api.start(env);
+  await api.ready(origin);
   step("API started on its own port and data; a publisher site serves a post with a feed");
 
   const extDir = extensionCopy(publisher.base);
@@ -297,8 +249,8 @@ async function main(): Promise<void> {
 
     assert.deepEqual(errors, [], "no uncaught page errors");
   } catch (err) {
-    if (page) await page.screenshot({ path: path.join(os.tmpdir(), "purss-extension-failure.png") }).catch(() => undefined);
-    console.error(apiLog.slice(-2000));
+    await failureShot(page, "extension");
+    console.error(api.log.slice(-2000));
     throw err;
   } finally {
     await ctx.close();
@@ -306,14 +258,7 @@ async function main(): Promise<void> {
   }
 }
 
-try {
-  await main();
-  console.log("\nBrowser extension journey passed.");
-} catch (err) {
-  console.error("\nBrowser extension journey FAILED:", err instanceof Error ? err.message : err);
-  process.exitCode = 1;
-} finally {
-  stopping = true;
-  await stopApi();
-  rmSync(work, { recursive: true, force: true });
-}
+await journey("Browser extension journey", main, async () => {
+  await api.stop();
+  removeWork(work);
+});

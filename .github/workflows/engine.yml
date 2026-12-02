@@ -1,0 +1,64 @@
+# The contract tests of the FreshRSS boundary (tests/engine) against the pinned engine container. Not part of the test-and-deploy
+# workflow: they need podman and take a few minutes, so they run when something that touches the engine changes on main, once a week
+# (the engine is pinned by digest, but the image, podman and the runner are not), and on demand.
+name: Engine contract tests
+
+on:
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch: {}
+  push:
+    branches:
+      - main
+      - proof/engine-ci # proof trigger: remove
+    paths:
+      - "packages/freshrss/**"
+      - "apps/worker/**"
+      - "apps/egress/**"
+      - "infra/engine/**"
+      - "tests/engine/**"
+      - ".github/workflows/engine.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: npm
+      # The engine runs rootless: in a user namespace of the runner's own user (--userns keep-id), on pasta networking, which is what
+      # reaches the test proxy on the host's loopback as host.containers.internal. Held to 256 MB for the big-feed test, which a rootless
+      # container only is when the user's systemd delegates the memory controller.
+      - name: Rootless podman with pasta
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman passt uidmap
+          user="$(id -un)"
+          grep -q "^${user}:" /etc/subuid || echo "${user}:100000:65536" | sudo tee -a /etc/subuid
+          grep -q "^${user}:" /etc/subgid || echo "${user}:100000:65536" | sudo tee -a /etc/subgid
+          sudo mkdir -p /etc/systemd/system/user@.service.d
+          printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+          sudo systemctl daemon-reload
+          sudo loginctl enable-linger "${user}"
+          sudo systemctl restart "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          podman system migrate
+          podman info --format 'podman {{.Version.Version}}, {{.Host.CgroupManager}}, cgroups v{{.Host.CgroupsVersion}}, networking {{.Host.RootlessNetworkCmd}}'
+      - run: npm ci
+      # The image the engine tests start, by the digest the product pins, so that a registry failure is not a test failure.
+      - name: Pull the pinned engine image
+        run: podman pull "$(node --input-type=module -e "import { ENGINE_IMAGE } from '@purss/freshrss'; console.log(ENGINE_IMAGE)")"
+      - run: npm run test:engine

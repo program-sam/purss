@@ -8,13 +8,8 @@
 // takes the current one. Run:
 // node tests/acceptance/connect.ts (after npm run build)
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type CDPSession, type Page } from "@playwright/test";
 import { app } from "@purss/translations/app";
 import { server } from "@purss/translations/server";
@@ -27,29 +22,11 @@ import { createBasket } from "../../apps/api/src/services/collections.ts";
 import { keepItem } from "../../apps/api/src/services/state.ts";
 import { applySyncBatch } from "../../apps/api/src/services/sync.ts";
 import { TEST_PASSWORD, batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+import { Api, failureShot, installation, journey, removeWork, step, waitFor, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-connect-"));
-const dataDir = path.join(work, "data");
-/** A port nothing is listening on now (other worktrees run their journeys in parallel). */
-async function freePort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
-  const port = (srv.address() as AddressInfo).port;
-  await new Promise((resolve) => srv.close(resolve));
-  return port;
-}
-const PORT = await freePort();
-const origin = `http://localhost:${PORT}`;
-const env: NodeJS.ProcessEnv = {
-  ...process.env,
-  PURSS_DATA_DIR: dataDir,
-  PURSS_PORT: String(PORT),
-  PURSS_INTERNAL_PORT: String(await freePort()),
-  PURSS_PUBLIC_ORIGIN: origin,
-  PURSS_WEB_DIST: path.join(repo, "apps/web/dist"),
-  PURSS_DISK_RESERVE_BYTES: "0",
-};
+const work = workDir("connect");
+const { origin, dataDir, env } = await installation(work);
+const api = new Api();
 const EMAIL = "reader@example.test";
 // The words people read come from the catalogues, so rewording one cannot break this journey.
 const connectCopy = app.connect.connectPage;
@@ -58,34 +35,10 @@ const addressCopy = app.auth.accountEmailSection;
 const securityCopy = app.dialogs.settings.security;
 const stepUpCopy = app.sharedFeatures.stepUp;
 const passwordCopy = app.auth.passwordForm;
-const step = (s: string) => console.log(`✓ ${s}`);
 // RFC 7636 appendix B.
 const VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const KEPT_URL = "https://tidal.example/notes/flats";
-
-let api: ChildProcess | null = null;
-let stopping = false;
-let apiLog = "";
-function startApi(): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  api.stdout!.on("data", (d) => { apiLog += d; });
-  api.stderr!.on("data", (d) => { apiLog += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${apiLog.slice(-2000)}`); });
-}
-async function stopApi(): Promise<void> {
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
-async function waitFor(what: string, fn: () => Promise<boolean>, ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
 
 /** A claimed installation with one source, its article kept in a basket. */
 function prepare(): void {
@@ -121,10 +74,9 @@ async function watchNavigations(cdp: CDPSession): Promise<string[]> {
 }
 
 async function main(): Promise<void> {
-  if (!existsSync(path.join(repo, "apps/web/dist/index.html"))) throw new Error("Build the web app first: npm run build");
   prepare();
-  startApi();
-  await waitFor("the API", async () => (await fetch(`${origin}/api/session`)).ok, 30_000);
+  api.start(env);
+  await api.ready(origin);
   step("API started on its own port and data with a kept article");
 
   const browser = await chromium.launch();
@@ -236,22 +188,15 @@ async function main(): Promise<void> {
 
     assert.deepEqual(errors, [], "no uncaught page errors");
   } catch (err) {
-    if (page) await page.screenshot({ path: path.join(os.tmpdir(), "purss-connect-failure.png") }).catch(() => undefined);
-    console.error(apiLog.slice(-2000));
+    await failureShot(page, "connect");
+    console.error(api.log.slice(-2000));
     throw err;
   } finally {
     await browser.close();
   }
 }
 
-try {
-  await main();
-  console.log("\nConnected apps journey passed.");
-} catch (err) {
-  console.error("\nConnected apps journey FAILED:", err instanceof Error ? err.message : err);
-  process.exitCode = 1;
-} finally {
-  stopping = true;
-  await stopApi();
-  rmSync(work, { recursive: true, force: true });
-}
+await journey("Connected apps journey", main, async () => {
+  await api.stop();
+  removeWork(work);
+});

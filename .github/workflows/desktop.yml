@@ -134,6 +134,9 @@ jobs:
       - name: A release without push
         if: env.PUBLISH == 'true' && env.GOOGLE_SERVICES_JSON == ''
         run: echo "::warning::GOOGLE_SERVICES_JSON isn't set, so this APK can't receive push notifications."
+      - name: Unit tests
+        working-directory: apps/mobile/android
+        run: ./gradlew testFullDebugUnitTest --no-daemon
       - name: Build
         working-directory: apps/mobile/android
         run: ./gradlew assembleFullRelease --no-daemon

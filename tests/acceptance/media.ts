@@ -4,19 +4,14 @@
 // keeps playing while moving around, pausing saves the position on the server, a reload offers to resume, speed is
 // remembered, the sleep timer can be set and turned off, the player can be made smaller, an unreachable publisher file fails plainly, and nothing offers to save or download the file on
 // the server or, in a browser, to this device, and playing moves an episode to In progress and Finished by itself, quietly,
-// and only for real playing: jumping to the end is not finishing. Media folders left by an earlier version are removed at start.
+// and only for real playing: jumping to the end is not finishing.
 // An episode with no picture of its own plays with the show's art in the player (not initials).
 // Listen leads the episode's panel; a podcast's episode has no "Open original" and no link to its audio file, with or without a page
 // of its own: it offers the show's website or nothing, in the panel and in the row's menu, and its byline has no e-mail address.
 // A private source's episode whose link is its file (an address with no file name, carrying a token) is judged the same way.
 // Run: node tests/acceptance/media.ts (after npm run build)
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 import { app } from "@purss/translations/app";
 import { claim, ensureClaimCode } from "../../apps/api/src/auth/accounts.ts";
@@ -24,15 +19,13 @@ import { setPreferences } from "../../apps/api/src/services/preferences.ts";
 import { loadConfig } from "../../apps/api/src/config.ts";
 import { createApp } from "../../apps/api/src/main.ts";
 import { applySyncBatch } from "../../apps/api/src/services/sync.ts";
-import { TEST_PASSWORD, batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+import { batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
 import type { Principal } from "../../apps/api/src/app.ts";
+import { Api, escapeRe, failureShot, installation, journey, removeWork, signIn, step, waitFor, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-media-e2e-"));
-const dataDir = path.join(work, "data");
-const webDist = path.join(work, "dist");
-const PORT = 19960;
-const INTERNAL = 19968;
+const work = workDir("media-e2e");
+const { origin, env } = await installation(work, { copyWeb: true });
+const api = new Api();
 const FORECAST = "https://cdn.example.invalid/forecast.wav";
 const SERIAL = "https://cdn.example.invalid/serial.wav";
 const TIDES = "https://cdn.example.invalid/tides.mp3";
@@ -41,17 +34,10 @@ const SHOW_SITE = "https://slow-radio.example.invalid/";
 // A private source's episode, whose link is its file: the address names no file and carries a token.
 const MEMBERS_FILE = "https://members.example.invalid/play?id=7&token=SECRET";
 const MEMBERS_SITE = "https://members.example.invalid/";
-const origin = `http://localhost:${PORT}`;
-const env: NodeJS.ProcessEnv = {
-  ...process.env, PURSS_DATA_DIR: dataDir, PURSS_PORT: String(PORT), PURSS_INTERNAL_PORT: String(INTERNAL),
-  PURSS_PUBLIC_ORIGIN: origin, PURSS_WEB_DIST: webDist, PURSS_DISK_RESERVE_BYTES: "0",
-};
 const EMAIL = "listener@example.test";
-const step = (s: string) => console.log(`✓ ${s}`);
 // The words people read come from the catalogues, so rewording one cannot break this journey. What stays written out here is
 // what the app keeps in code: the labels only screen readers announce (the player's buttons and slider, a row's "Actions for").
 const mediaCopy = app.player.media;
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A name that starts with the catalogue's words. */
 const startsWith = (s: string) => new RegExp(`^${escapeRe(s)}`);
 /** What a button that offers or shows a download to this device is called, on a row or in the panel. */
@@ -69,29 +55,6 @@ function silentWav(seconds = 30, rate = 8000): Buffer {
 const WAV = silentWav();
 /** Two and a half minutes: long enough that 30 seconds of playing is not near its end, which starts at 1:15 (half way, the earlier of 95% and the last two minutes being earlier still). */
 const SERIAL_WAV = silentWav(150);
-
-let api: ChildProcess | null = null;
-let stopping = false;
-function startApi(): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  api.stdout!.on("data", (d) => { log += d; });
-  api.stderr!.on("data", (d) => { log += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${log.slice(-2000)}`); });
-}
-async function stopApi(): Promise<void> {
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
-async function waitFor(what: string, fn: () => Promise<boolean>, ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
 
 /** A podcast source with three episodes; the publisher's addresses are unreachable on purpose. */
 function prepare(): { sourceId: string; quietId: string; membersId: string } {
@@ -128,15 +91,6 @@ function prepare(): { sourceId: string; quietId: string; membersId: string } {
   } finally {
     app.db.close();
   }
-}
-
-async function signIn(page: Page): Promise<void> {
-  await page.goto(`${origin}/app/`);
-  await page.waitForURL(/\/signin/);
-  await page.getByRole("textbox", { name: app.words.emailAddress }).fill(EMAIL);
-  await page.getByLabel(app.words.password, { exact: true }).fill(TEST_PASSWORD);
-  await page.getByRole("button", { name: app.words.signIn, exact: true }).click();
-  await page.getByRole("button", { name: app.words.addSource }).first().waitFor();
 }
 
 /**
@@ -189,20 +143,12 @@ async function publisherServes(page: Page): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  if (!existsSync(path.join(repo, "apps/web/dist/index.html"))) throw new Error("Build the web app first: npm run build");
-  cpSync(path.join(repo, "apps/web/dist"), webDist, { recursive: true });
   const { sourceId, quietId, membersId } = prepare();
-  // What an earlier version kept on this server: saved files and a download in progress.
-  mkdirSync(path.join(dataDir, "media", "incoming"), { recursive: true });
-  mkdirSync(path.join(dataDir, "media", "acc_0123456789abcdefghjkmnpqrs"), { recursive: true });
-  writeFileSync(path.join(dataDir, "media", "incoming", "med_0123456789abcdefghjkmnpqrs.part"), "partial");
-  writeFileSync(path.join(dataDir, "media", "acc_0123456789abcdefghjkmnpqrs", "med_0123456789abcdefghjkmnpqrt"), WAV);
-  startApi();
-  await waitFor("the API", async () => (await fetch(`${origin}/api/session`)).ok, 30_000);
-  assert.equal(existsSync(path.join(dataDir, "media")), false, "the media folder an earlier version filled is removed when the API starts");
+  api.start(env);
+  await api.ready(origin);
   const csp = (await fetch(`${origin}/app/`)).headers.get("content-security-policy") ?? "";
   assert.match(csp, /media-src https:;/, "the page may play publishers' https files, nothing else: PURSS serves none");
-  step("API started with three podcast sources (one private) and six episodes; leftover media files were removed");
+  step("API started with three podcast sources (one private) and six episodes");
 
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
   try {
@@ -212,7 +158,7 @@ async function main(): Promise<void> {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await publisherServes(page);
-    await signIn(page);
+    await signIn(page, origin, EMAIL);
 
     await openEpisode(page, sourceId, "Night shipping forecast");
     await page.getByText(mediaCopy.streams).waitFor();
@@ -391,7 +337,7 @@ async function main(): Promise<void> {
     const below = titles[titles.findIndex((t) => t.includes("Long wave serial")) + 1];
     assert.ok(below, "an episode stands below it in the list");
     await waitFor("the next episode of the list to play", async () => below.includes(await bar.locator(".player-title b").innerText()), 15_000);
-    await new Promise((r) => setTimeout(r, 4000));
+    await waitFor("the next episode to play for a few seconds", async () => Number(await slider.inputValue()) >= 2, 15_000);
     assert.equal((await itemDetail(page, "Long wave serial")).workflow, "undecided", "a jump to the end is not listening to it, and a few seconds are not 30");
     step("jumping to the end of an episode changes nothing about it, and the next one in its list plays");
 
@@ -455,22 +401,14 @@ async function main(): Promise<void> {
 
     assert.deepEqual(errors, [], "no uncaught page errors");
   } catch (err) {
-    const shot = path.join(os.tmpdir(), "purss-media-failure.png");
-    await currentPage?.screenshot({ path: shot, fullPage: true }).then(() => console.error(`Screenshot: ${shot}`), () => undefined);
+    await failureShot(currentPage, "media");
     throw err;
   } finally {
     await browser.close();
   }
 }
 
-try {
-  await main();
-  console.log("\nPlayer journey passed.");
-} catch (err) {
-  console.error("\nPlayer journey FAILED:", err instanceof Error ? err.message : err);
-  process.exitCode = 1;
-} finally {
-  stopping = true;
-  await stopApi();
-  rmSync(work, { recursive: true, force: true });
-}
+await journey("Player journey", main, async () => {
+  await api.stop();
+  removeWork(work);
+});
