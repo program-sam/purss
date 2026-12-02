@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { stepActive, cardAction, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
+import { moveCursor, stepActive, cardAction, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -56,8 +56,9 @@ test("suggestions fit what is typed, start-matches first, and never offer back w
   assert.deepEqual(suggestionsFor(people, "ann").map((p) => p.address), ["ann@work.example", "joann@example.org"]);
   assert.deepEqual(suggestionsFor(people, "ANN@WORK").map((p) => p.address), ["ann@work.example"], "case does not matter");
   assert.deepEqual(suggestionsFor(people, "ann@work.example"), [], "the whole address typed needs no suggestion");
-  assert.deepEqual(suggestionsFor(people, "").map((p) => p.address), people.map((p) => p.address), "nothing typed lists the newest");
-  assert.equal(suggestionsFor(people, "", 2).length, 2);
+  assert.deepEqual(suggestionsFor(people, ""), [], "nothing typed offers nothing: no list on focus");
+  assert.deepEqual(suggestionsFor(people, "   "), []);
+  assert.equal(suggestionsFor(people, "e", 2).length, 2);
   assert.deepEqual(suggestionsFor(people, "zzz"), []);
 });
 
@@ -71,9 +72,25 @@ test("the arrow keys move the highlight through the suggestions and wrap", () =>
   assert.equal(stepActive(0, 0, 1), -1, "nothing to move through");
 });
 
-test("the note says how many characters are left only near its end", () => {
+test("the arrow keys move a cursor over the rows and their remove buttons", () => {
+  assert.deepEqual(moveCursor(null, 3, "ArrowDown"), { row: 0, cell: 0 });
+  assert.deepEqual(moveCursor(null, 3, "ArrowUp"), { row: 2, cell: 0 });
+  assert.deepEqual(moveCursor({ row: 0, cell: 0 }, 3, "ArrowRight"), { row: 0, cell: 1 }, "Right reaches the remove button");
+  assert.deepEqual(moveCursor({ row: 0, cell: 1 }, 3, "ArrowRight"), { row: 0, cell: 1 }, "and stops there");
+  assert.deepEqual(moveCursor({ row: 1, cell: 1 }, 3, "ArrowLeft"), { row: 1, cell: 0 });
+  assert.deepEqual(moveCursor({ row: 1, cell: 0 }, 3, "ArrowLeft"), { row: 1, cell: 0 });
+  assert.deepEqual(moveCursor({ row: 1, cell: 1 }, 3, "ArrowDown"), { row: 2, cell: 0 }, "another row starts at its address");
+  assert.deepEqual(moveCursor({ row: 2, cell: 0 }, 3, "ArrowDown"), { row: 0, cell: 0 }, "and wraps");
+  assert.equal(moveCursor(null, 3, "ArrowRight"), null, "with nothing highlighted the caret moves as usual");
+  assert.equal(moveCursor(null, 0, "ArrowDown"), null);
+  assert.equal(moveCursor({ row: 4, cell: 1 }, 2, "ArrowRight"), null, "a row that is gone leaves nothing highlighted");
+});
+
+test("the note says how many characters are left only in its last twenty", () => {
   assert.equal(charactersLeft(10, 280), null);
-  assert.equal(charactersLeft(240, 280), 40);
+  assert.equal(charactersLeft(240, 280), null);
+  assert.equal(charactersLeft(259, 280), null);
+  assert.equal(charactersLeft(260, 280), 20);
   assert.equal(charactersLeft(279, 280), 1);
   assert.equal(charactersLeft(280, 280), 0);
   assert.equal(charactersLeft(300, 280), 0);

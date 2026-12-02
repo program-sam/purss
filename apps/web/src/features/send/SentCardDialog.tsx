@@ -25,10 +25,7 @@ type Step = "main" | "keep" | "block" | "report";
 /** Who sent it: their name and the address it came from, both written by them or taken from their account, so both are isolated for their own direction. */
 function From({ sender }: { sender: ReceivedCardDTO["sender"] }) {
   return (
-    <p className="rc-from">
-      <span className="lbl">{t.from}</span>
-      <span><b dir="auto"><bdi>{sender.name}</bdi></b> <bdi dir="ltr" className="addr">{sender.address}</bdi></span>
-    </p>
+    <p className="rc-from"><b dir="auto"><bdi>{sender.name}</bdi></b> <bdi dir="ltr" className="addr">{sender.address}</bdi></p>
   );
 }
 
@@ -155,7 +152,7 @@ export function SentCardDialog({ id }: { id: string }) {
       {card ? (
         <div className="rc">
           <From sender={card.sender} />
-          {card.note ? <blockquote className="rc-note"><span className="lbl">{t.theirNote}</span><span className="rc-note-t" dir="auto">{card.note}</span></blockquote> : null}
+          {card.note ? <blockquote className="rc-note"><span className="rc-note-t" dir="auto">{card.note}</span></blockquote> : null}
           <SendCard card={card.card} headingLevel={3} onSource={hasSourceToFollow ? follow : undefined} />
           {step === "main" ? (
             <>

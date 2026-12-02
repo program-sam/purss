@@ -4,7 +4,8 @@
  * runs before the app (entry.ts imports only it, takes the token, removes the fragment from the address, and only then loads the app),
  * and it goes on guarding the address after that: a second link opened in the same tab changes only the fragment, and the router would
  * read it on `popstate`, so the same scrubbing listens in the capture phase, ahead of every listener the app adds later. The token is kept
- * in memory only, never in storage, a query, `next` or an error.
+ * in memory, and in the state of the history entry (never the address) so the same tab can reload or go back to the page and show the card
+ * again; never in storage, a query, `next` or an error.
  */
 
 /** What the server issues: 32 random bytes in base64url. */
@@ -16,16 +17,26 @@ export function tokenFromHash(hash: string): string | null {
   return TOKEN.test(t) ? t : null;
 }
 
+/** The name the token goes under in a history entry's state. */
+const STATE_KEY = "purssSentToken";
+
+/** The token a history entry's state carries, or null when it carries none (or something that isn't one). */
+export function tokenInHistory(state: unknown): string | null {
+  if (typeof state !== "object" || state === null) return null;
+  const kept = (state as Record<string, unknown>)[STATE_KEY];
+  return typeof kept === "string" && TOKEN.test(kept) ? kept : null;
+}
+
 export type SentLocation = { pathname: string; search: string; hash: string };
 
 /**
  * Read the token out of the fragment of /sent and remove the whole fragment from the address, whatever it held. Returns the token (null
  * when there was none or this isn't that page).
  */
-export function captureFragment(at: SentLocation, replace: (url: string) => void, isSentPath: (pathname: string) => boolean): string | null {
+export function captureFragment(at: SentLocation, replace: (url: string, token: string | null) => void, isSentPath: (pathname: string) => boolean): string | null {
   if (!isSentPath(at.pathname) || !at.hash) return null;
   const token = tokenFromHash(at.hash);
-  replace(`${at.pathname}${at.search}`);
+  replace(`${at.pathname}${at.search}`, token);
   return token;
 }
 
@@ -51,12 +62,19 @@ export type CaptureWindow = {
 
 /**
  * Take the token out of the address now, keep taking it whenever only the fragment changes (before any listener the app adds can read it),
- * and then start the app, never before. `sentPath` is the page's address, such as /app/sent.
+ * and then start the app, never before. The token goes into the state of this history entry, so that a reload of the tab, or going back to
+ * the entry, finds it there when the address has none. `sentPath` is the page's address, such as /app/sent.
  */
 export function installCapture(win: CaptureWindow, o: { sentPath: string; holder: ReturnType<typeof createTokenHolder>; start: () => void }): void {
   const take = () => {
-    const found = captureFragment(win.location, (url) => win.history.replaceState(win.history.state, "", url), (path) => path === o.sentPath);
-    if (found) o.holder.take(found);
+    const found = captureFragment(win.location, (url, token) => {
+      const state = win.history.state;
+      win.history.replaceState(token ? { ...(typeof state === "object" && state !== null ? state : {}), [STATE_KEY]: token } : state, "", url);
+    }, (path) => path === o.sentPath);
+    if (found) { o.holder.take(found); return; }
+    if (win.location.pathname !== o.sentPath) return;
+    const kept = tokenInHistory(win.history.state);
+    if (kept && o.holder.get() !== kept) o.holder.take(kept);
   };
   take();
   // In the capture phase, so they run before the router's own popstate listener, which is added later and reads the address.
@@ -67,7 +85,8 @@ export function installCapture(win: CaptureWindow, o: { sentPath: string; holder
 
 /** The one place the token is held, for the page that shows the card. */
 export const sentTokens = createTokenHolder();
-export const heldSentToken = sentTokens.get;
+/** The token for the page: the one held in memory, or else the one the history entry carries (a page that starts again keeps its card). */
+export const heldSentToken = (): string | null => sentTokens.get() ?? tokenInHistory(typeof window === "undefined" ? null : window.history.state);
 export const subscribeSentToken = sentTokens.subscribe;
 /** Forget it (after the page has used it, or when the person leaves), unless a newer link has replaced it. */
 export const dropSentToken = sentTokens.drop;

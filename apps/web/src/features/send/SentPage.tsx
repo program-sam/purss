@@ -15,14 +15,15 @@ import "./send.css";
 
 const t = app.send.page;
 
-type Phase = { name: "inert" } | { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | { name: "expired" } | { name: "unreachable" };
+type Phase = { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | { name: "expired" } | { name: "unreachable" };
 
 /**
- * /app/sent: what the link in an email opens. It is outside the signed-in part of PURSS and shows nothing, and asks for nothing, until
- * Show is pressed (a mail program or a scanner that opens the link sees nothing). The token was taken out of the address and kept in memory
- * only (sent-capture.ts); it goes in the body of one request and is never stored. Keeping or following needs an account. Signed in, the
+ * /app/sent: what the link in an email opens. It is outside the signed-in part of PURSS and shows the card at once. The token was taken out
+ * of the address and kept in memory and in the state of the history entry (sent-capture.ts), so a reload of the tab shows the card again;
+ * it goes in the body of one request, with no referrer, and is stored nowhere else. Keeping or following needs an account. Signed in, the
  * button opens the ordinary Keep or Add source dialog on Home from the card in memory; signed out, it says to sign in and then open the
- * link in the email again. Nothing of the card is ever put in an address, so none can be lost to its length or to signing in.
+ * link in the email again. Nothing of the card is ever put in an address, so none can be lost to its length or to signing in. With no
+ * token at all, it says to open the link in the email again.
  */
 export function SentPage() {
   // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown.
@@ -36,23 +37,21 @@ function SentFor({ token }: { token: string | null }) {
   const signedIn = session?.state === "signed_in";
   const overlays = useOverlays();
   const nav = useNav();
-  const [phase, setPhase] = useState<Phase>({ name: "inert" });
+  const [phase, setPhase] = useState<Phase>({ name: "loading" });
+  const [attempt, setAttempt] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const settled = phase.name === "shown" || phase.name === "expired";
   useEffect(() => { if (settled) heading.current?.focus(); }, [settled]);
   useEffect(() => () => dropSentToken(token), [token]);
-
-  async function show() {
-    if (!token || phase.name === "loading") return;
-    setPhase({ name: "loading" });
-    try {
-      const preview = await previewSend(token);
-      dropSentToken(token);
-      setPhase({ name: "shown", preview });
-    } catch (err) {
-      setPhase(err instanceof ApiError && (err.status === 0 || err.status >= 500) ? { name: "unreachable" } : { name: "expired" });
-    }
-  }
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    previewSend(token).then(
+      (preview) => { if (live) setPhase({ name: "shown", preview }); },
+      (err) => { if (live) setPhase(err instanceof ApiError && (err.status === 0 || err.status >= 500) ? { name: "unreachable" } : { name: "expired" }); },
+    );
+    return () => { live = false; };
+  }, [token, attempt]);
 
   const shown = phase.name === "shown" ? phase.preview : null;
   const url = shown ? copyableLink(shown.card.url) : null;
@@ -72,28 +71,19 @@ function SentFor({ token }: { token: string | null }) {
         <section className="sp-panel" aria-labelledby="sp-h">
           <h1 id="sp-h" ref={heading} tabIndex={-1}>{t.title}</h1>
           <div aria-live="polite" style={{ display: "grid", gap: 16 }}>
-            {phase.name === "inert" || phase.name === "loading" ? (
-              token ? (
-                <>
-                  <p className="lead">{t.inert}</p>
-                  <div><Button variant="primary" disabled={phase.name === "loading"} onClick={() => void show()}>{phase.name === "loading" ? t.showing : t.show}</Button></div>
-                </>
-              ) : <p className="lead">{t.noLink}</p>
-            ) : null}
+            {!token ? <p className="lead">{t.noLink}</p> : null}
+            {token && phase.name === "loading" ? <p className="state" role="status"><span className="spin" aria-hidden="true" /><span className="sr">{app.words.loading}</span></p> : null}
             {phase.name === "expired" ? <p className="lead">{t.expired}</p> : null}
             {phase.name === "unreachable" ? (
               <>
                 <p className="lead">{t.cantReach}</p>
-                <div><Button onClick={() => void show()}>{t.tryAgain}</Button></div>
+                <div><Button onClick={() => { setPhase({ name: "loading" }); setAttempt((n) => n + 1); }}>{t.tryAgain}</Button></div>
               </>
             ) : null}
             {shown ? (
               <>
-                <p className="rc-from">
-                  <span className="lbl">{t.sentBy}</span>
-                  <span><b dir="auto"><bdi>{shown.sender.name}</bdi></b> <bdi dir="ltr" className="addr">{shown.sender.address}</bdi></span>
-                </p>
-                {shown.note ? <blockquote className="rc-note"><span className="lbl">{t.theirNote}</span><span className="rc-note-t" dir="auto">{shown.note}</span></blockquote> : null}
+                <p className="rc-from"><b dir="auto"><bdi>{shown.sender.name}</bdi></b> <bdi dir="ltr" className="addr">{shown.sender.address}</bdi></p>
+                {shown.note ? <blockquote className="rc-note"><span className="rc-note-t" dir="auto">{shown.note}</span></blockquote> : null}
                 <SendCard card={shown.card} headingLevel={2} onSource={offered?.source === "dialog" ? () => open("source") : undefined} />
                 <div className="sp-acts">
                   {url ? <a className="btn" href={url} target="_blank" rel="noopener noreferrer">{t.openOriginal}<Icon name="ext" size="sm" /></a> : null}
@@ -103,7 +93,6 @@ function SentFor({ token }: { token: string | null }) {
                   {offered?.source === "sign-in" ? <a className="btn sp-more" href={inApp("/signin")}>{t.signInToFollowSource}</a> : null}
                 </div>
                 {!signedIn && (offered?.main || offered?.source) ? <p className="fine">{t.signedOutHint}</p> : null}
-                <p className="fine">{t.forwarded}</p>
               </>
             ) : null}
           </div>

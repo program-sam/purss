@@ -10,7 +10,6 @@ import { useOverlays } from "../../state/overlays.tsx";
 import { useToasts } from "../../state/toasts.tsx";
 import { AddressBox } from "./AddressBox.tsx";
 import { SendCard } from "./SendCard.tsx";
-import { Why } from "./ShareDialog.tsx";
 import { sendPeopleQuery, sendStatusQuery, sendabilityQuery, skeys, useSendAccount } from "./send-api.ts";
 import { charactersLeft, copyableLink, looksLikeAddress, requestIdFor, sendFingerprint, sendOffer } from "./send-model.ts";
 import type { SendTarget } from "./send-model.ts";
@@ -69,28 +68,26 @@ export function SendDialog({ target }: { target: SendTarget }) {
     try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } finally { void qc.invalidateQueries({ queryKey: skeys.people(account) }); }
   }
 
+  const reason = offer.state === "why" ? app.send.share.why[offer.why] : offer.state === "failed" ? messageOf(status.error ?? thing.error) : null;
   const footer = (
     <>
-      <Button disabled={!copyUrl} onClick={() => void copy()}><Icon name="copy" size="sm" />{t.copyLink}</Button>
-      <Button variant="primary" disabled={!ready} aria-busy={busy || undefined} onClick={() => void submit()}>{busy ? app.words.sending : t.send}</Button>
+      <Button disabled={!copyUrl} onClick={() => void copy()}>{t.copyLink}</Button>
+      <Button variant="primary" disabled={!ready && !reason} aria-disabled={!ready && reason ? true : undefined} title={reason ?? undefined} aria-description={reason ?? undefined}
+        aria-busy={busy || undefined} onClick={() => { if (ready) void submit(); }}>{t.send}</Button>
     </>
   );
   return (
     <Dialog title={t.title} size="md" onClose={ov.close} footer={footer} initialFocus={`[id="${id}-to"]`}>
       <div className="sd">
-        {thing.data?.card && offer.state !== "why" ? <SendCard card={thing.data.card} iconUrl={target.iconUrl} />
-          : offer.state === "loading" ? <p className="state" role="status"><span className="spin" aria-hidden="true" />{app.words.loading}</p>
-            : offer.state === "failed" ? <p className="state note" role="alert"><Icon name="info" /><span>{messageOf(status.error ?? thing.error)}</span><Button onClick={() => { void status.refetch(); void thing.refetch(); }}>{app.words.tryAgain}</Button></p>
-              : offer.state === "why" ? <p className="state note"><Why why={offer.why} confirm={() => ov.open({ kind: "settings", tab: "security" })} /></p> : null}
-        <Field label={t.to} htmlFor={`${id}-to`} hint={t.toHint}>
+        {thing.data?.card && offer.state !== "why" ? <SendCard card={thing.data.card} iconUrl={target.iconUrl} /> : null}
+        <Field label={t.to} htmlFor={`${id}-to`}>
           <AddressBox id={`${id}-to`} value={address} onChange={setAddress} people={people.data?.people ?? []} onForget={forget} disabled={busy} />
         </Field>
-        <Field label={app.words.noteOptional} htmlFor={`${id}-note`} hint={t.noteHint}>
-          <textarea id={`${id}-note`} className="in sd-note" rows={3} maxLength={SEND_NOTE_MAX} value={note} disabled={busy} autoComplete="off" onChange={(e) => setNote(e.target.value)} aria-describedby={left !== null ? `${id}-left` : undefined} />
-          {left !== null ? <p className="sd-left" id={`${id}-left`} role="status">{t.charactersLeft(left)}</p> : null}
+        <Field label={t.note} htmlFor={`${id}-note`}>
+          <textarea id={`${id}-note`} className="in sd-note" rows={3} maxLength={SEND_NOTE_MAX} placeholder={t.notePlaceholder} value={note} disabled={busy} autoComplete="off" onChange={(e) => setNote(e.target.value)} aria-describedby={left !== null ? `${id}-left` : undefined} />
+          {left !== null ? <p className="sd-left" id={`${id}-left`} role="status">{left}</p> : null}
         </Field>
-        {status.data?.replyTo ? <p className="sd-forward"><Icon name="info" size="sm" /><span>{t.disclosure.before}<bdi>{status.data.replyTo}</bdi>{t.disclosure.after}</span></p> : null}
-        {!online ? <p className="state note" role="status"><Icon name="info" /><span>{t.offline}</span></p> : null}
+        <p className="sd-seen">{t.seen}</p>
         {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       </div>
     </Dialog>

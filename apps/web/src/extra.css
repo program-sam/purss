@@ -118,7 +118,7 @@
    The wrapper must not scroll: Firefox shrinks a scrolling grid row to nothing. */
 .dlg-tabs{display:flex;min-width:0}
 .dlg-tabs .seg{flex-wrap:nowrap;max-width:100%;overflow-x:auto}
-.dlg-b .btn[disabled]{opacity:.5}
+.dlg-b .btn[disabled],.dlg-b .btn[aria-disabled="true"]{opacity:.5}
 .cb{flex:none}
 a.btn{text-decoration:none}
 a.btn.lg{height:36px}

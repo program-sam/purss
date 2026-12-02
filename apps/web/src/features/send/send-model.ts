@@ -73,10 +73,10 @@ export function looksLikeAddress(raw: string): boolean {
   return a.length <= 254 && ADDRESS.test(a) && !a.includes("..");
 }
 
-/** Remembered addresses that fit what is typed, those that start with it first; the one typed in full isn't offered back. */
+/** Remembered addresses that fit what is typed, those that start with it first; the one typed in full isn't offered back, and nothing typed offers nothing. */
 export function suggestionsFor(people: readonly SendPersonDTO[], typed: string, limit = 6): SendPersonDTO[] {
   const q = typed.trim().toLowerCase();
-  if (!q) return people.slice(0, limit);
+  if (!q) return [];
   const fits = people.filter((p) => p.address.includes(q) && p.address !== q);
   return [...fits.filter((p) => p.address.startsWith(q)), ...fits.filter((p) => !p.address.startsWith(q))].slice(0, limit);
 }
@@ -88,8 +88,25 @@ export function stepActive(active: number, count: number, step: 1 | -1): number 
   return (active + step + count) % count;
 }
 
-/** How many characters of a note are left, only once that is worth saying. */
-export function charactersLeft(used: number, max: number, from = 40): number | null {
+/** Where the highlight is in the suggestions: a row, and in it the address (0) or its remove button (1). */
+export type GridCursor = { row: number; cell: 0 | 1 } | null;
+
+/**
+ * Where an arrow key takes the highlight. Up and Down move between rows (and wrap), landing on the address; Right reaches the row's remove
+ * button and Left goes back. With nothing highlighted only Up and Down start it, so Left and Right still move the caret in the field.
+ */
+export function moveCursor(cursor: GridCursor, count: number, key: "ArrowDown" | "ArrowUp" | "ArrowRight" | "ArrowLeft"): GridCursor {
+  if (count <= 0) return null;
+  if (key === "ArrowDown" || key === "ArrowUp") {
+    const row = stepActive(cursor ? cursor.row : -1, count, key === "ArrowDown" ? 1 : -1);
+    return { row, cell: 0 };
+  }
+  if (!cursor || cursor.row >= count) return null;
+  return { row: cursor.row, cell: key === "ArrowRight" ? 1 : 0 };
+}
+
+/** How many characters of a note are left, only in its last `from`. */
+export function charactersLeft(used: number, max: number, from = 20): number | null {
   const left = max - used;
   return left <= from ? Math.max(0, left) : null;
 }

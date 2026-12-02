@@ -78,10 +78,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
       {q.isPending ? <p className="fine" style={{ padding: 12 }}>{app.words.loading}</p> : null}
       {q.isError ? <p className="fine" style={{ padding: 12 }}>{messageOf(q.error)} <Button onClick={() => void q.refetch()}>{app.words.tryAgain}</Button></p> : null}
       {q.data && !list.length ? <p className="fine" style={{ padding: "10px 12px 14px" }}>{t.nothingYet}{noDigest ? t.nothingDigestOff : t.nothingDigestOn}</p> : null}
-      {pinned.length ? <>
-        <p className="notif-sec" id="notif-wait">{t.sentWaiting}</p>
-        <ul className="notif-list pinned" aria-labelledby="notif-wait">{pinned.map((n) => <Entry key={n.id} n={n} tz={ws.prefs.timezone} onOpen={open} />)}</ul>
-      </> : null}
+      {pinned.length ? <ul className="notif-list pinned" aria-label={t.sentWaiting}>{pinned.map((n) => <Entry key={n.id} n={n} tz={ws.prefs.timezone} onOpen={open} />)}</ul> : null}
       <ul className="notif-list">
         {rest.map((n) => <Entry key={n.id} n={n} tz={ws.prefs.timezone} onOpen={open} />)}
       </ul>

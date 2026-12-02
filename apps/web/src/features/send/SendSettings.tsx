@@ -15,48 +15,44 @@ import "./send.css";
 const t = app.send.settings;
 
 function People({ people, onForget, onForgetAll }: { people: SendPersonDTO[]; onForget: (p: SendPersonDTO) => void; onForgetAll: () => void }) {
+  if (!people.length) return null;
   return (
     <div className="field">
       <div className="lbl" id="ss-people">{t.addresses}</div>
-      {people.length ? (
-        <>
-          <ul className="ss-list" aria-labelledby="ss-people">
-            {people.map((p) => (
-              <li key={p.id} className="ss-row">
-                <span className="fx-grow"><span className="addr" dir="ltr">{p.address}</span></span>
-                <Button aria-label={t.forgetOne(p.address)} onClick={() => onForget(p)}>{t.forget}</Button>
-              </li>
-            ))}
-          </ul>
-          <div><Button onClick={onForgetAll}>{t.forgetAll}</Button></div>
-        </>
-      ) : <p className="fine">{t.noAddresses}</p>}
+      <ul className="ar-list scroll" aria-labelledby="ss-people">
+        {people.map((p) => (
+          <li key={p.id} className="ar-row">
+            <span className="ar-addr" dir="ltr">{p.address}</span>
+            <button type="button" className="ar-x" aria-label={app.send.combo.removeOne(p.address)} onClick={() => onForget(p)}>{app.send.combo.remove}</button>
+          </li>
+        ))}
+      </ul>
+      <Button className="ar-all" onClick={onForgetAll}>{t.forgetAll}</Button>
     </div>
   );
 }
 
 function Blocked({ blocks, onUnblock }: { blocks: SendBlockDTO[]; onUnblock: (b: SendBlockDTO) => void }) {
+  if (!blocks.length) return null;
   return (
     <div className="field">
       <div className="lbl" id="ss-blocked">{t.blocked}</div>
-      {blocks.length ? (
-        <ul className="ss-list" aria-labelledby="ss-blocked">
-          {blocks.map((b) => (
-            <li key={b.id} className="ss-row">
-              <span className="fx-grow"><b dir="auto"><bdi>{b.senderName}</bdi></b><span className="addr fine" dir="ltr">{b.senderAddress}</span></span>
-              <Button aria-label={t.unblockOne(b.senderName)} onClick={() => onUnblock(b)}>{t.unblock}</Button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="fine">{t.noBlocked}</p>}
+      <ul className="ar-list scroll" aria-labelledby="ss-blocked">
+        {blocks.map((b) => (
+          <li key={b.id} className="ar-row">
+            <span className="ar-addr"><b dir="auto"><bdi>{b.senderName}</bdi></b> <bdi className="addr" dir="ltr">{b.senderAddress}</bdi></span>
+            <button type="button" className="ar-x word" aria-label={t.unblockOne(b.senderName)} onClick={() => onUnblock(b)}>{t.unblock}</button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 /**
  * Settings → Notifications and New → Send: whether cards for what people send you appear, whether the addresses you send to are remembered (and
- * which, each with Forget), and the senders you blocked (each with Unblock). Where this PURSS has no Send (off, or no email set up) the switches
- * are left out, but the addresses already remembered and the senders already blocked stay, with Forget, Forget all and Unblock, until there are none.
+ * which, each with a remove button, and Forget all), and the senders you blocked (each with Unblock). Where this PURSS has no Send (off, or no
+ * email set up) the switches are left out, but the addresses already remembered and the senders already blocked stay, until there are none.
  */
 export function SendSettings() {
   const ws = usePurss();
@@ -75,7 +71,7 @@ export function SendSettings() {
   if (!parts.toggles && !parts.addresses && !parts.blocked) return null;
 
   async function forget(p: SendPersonDTO) {
-    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); say(app.send.combo.forgot(p.address)); }
+    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); say(app.send.combo.removed(p.address)); }
     catch (err) { toast(messageOf(err), { tone: "error" }); }
     void qc.invalidateQueries({ queryKey: skeys.people(account) });
   }
@@ -96,8 +92,8 @@ export function SendSettings() {
     <fieldset className="field"><legend className="lbl" style={{ marginBottom: 6 }}>{t.title}</legend>
       {parts.toggles ? (
         <>
-          <Check checked={n.include.sent} onChange={(v) => void save({ notifications: { ...n, include: { ...n.include, sent: v } } })} hint={t.receiveHint}>{t.receive}</Check>
-          <Check checked={ws.prefs.rememberAddresses} onChange={(v) => void remember(v)} hint={t.rememberHint}>{t.remember}</Check>
+          <Check checked={n.include.sent} onChange={(v) => void save({ notifications: { ...n, include: { ...n.include, sent: v } } })}>{t.receive}</Check>
+          <Check checked={ws.prefs.rememberAddresses} onChange={(v) => void remember(v)}>{t.remember}</Check>
         </>
       ) : null}
       {parts.addresses && online ? (
