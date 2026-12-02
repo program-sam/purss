@@ -3,12 +3,12 @@ import { REPORT_REASONS } from "./features.ts";
 import type { ReportReason } from "./features.ts";
 
 /*
- * Send: one person sends one thing (an item, a source or a published page) to one email address. These are the shapes
+ * Send: one person sends one thing (an item or a source) to one email address. These are the shapes
  * the send routes (apps/api/src/routes/sends.ts) answer and take, so the interface and the server agree. Nothing in them
  * says whether an address belongs to an account.
  */
 
-export const SEND_KINDS = ["item", "source", "publication"] as const;
+export const SEND_KINDS = ["item", "source"] as const;
 export type SendKind = (typeof SEND_KINDS)[number];
 
 /** The longest note a sender may add. It can't hold a web address. */
@@ -48,7 +48,7 @@ export type SendCardContent = {
   kind: SendKind;
   title: string;
   summary: string | null;
-  /** The kind of item: article, video, paper, post, podcast or link; null for a source or a published page. */
+  /** The kind of item: article, video, paper, post, podcast or link; null for a source. */
   itemKind: string | null;
   /** Open original: the thing's own address; null when it has no public one. */
   url: string | null;
@@ -59,15 +59,14 @@ export type SendCardContent = {
   /** What Follow looks up (a feed address, or a page that has one); null where following isn't offered. The recipient's own link lookup decides what it finds. */
   followAddress: string | null;
   publishedAt: string | null;
-  /** A published page's curator. */
-  curator: string | null;
-  /** What a published page is of: a basket or a collection (null for an item or a source, and for a card made before this was kept). */
-  targetKind: "basket" | "collection" | null;
 };
 
-/** The same shape as a zod schema, for a card read back from an archive: the file is untrusted, so the server cleans every string again. */
+/**
+ * The same shape as a zod schema, for a card read back from an archive: the file is untrusted, so the server cleans every string again.
+ * `kind` is any short text, so a card of a kind this server doesn't know is left out of an import and counted, and doesn't stop the file.
+ */
 export const sendCardContentSchema = z.object({
-  kind: z.enum(SEND_KINDS),
+  kind: z.string().max(40),
   title: z.string().max(1000),
   summary: z.string().max(2000).nullable(),
   itemKind: z.string().max(40).nullable(),
@@ -76,15 +75,15 @@ export const sendCardContentSchema = z.object({
   source: z.object({ title: z.string().max(1000), hue: z.number().int().min(0).max(360), initials: z.string().max(8) }).nullable(),
   followAddress: z.string().max(2048).nullable(),
   publishedAt: z.string().max(40).nullable(),
-  curator: z.string().max(300).nullable(),
-  targetKind: z.enum(["basket", "collection"]).nullable().default(null),
 });
+
+export type ArchivedCardContent = z.infer<typeof sendCardContentSchema>;
 
 /** GET /api/sends/targets/:kind/:id: whether the thing can be sent, and exactly what would be sent. */
 export type SendabilityDTO = {
   sendable: boolean;
-  /** Why not: a private source or one of its items, no public address, a page that isn't published, or something gone. */
-  blocked: "private" | "no_public_link" | "not_published" | "gone" | null;
+  /** Why not: a private source or one of its items, no public address, or something gone. */
+  blocked: "private" | "no_public_link" | "gone" | null;
   card: SendCardContent | null;
 };
 
@@ -111,7 +110,7 @@ export type ReceivedCardDTO = {
 };
 
 export const sendCardKeepSchema = z.object({ basketId: z.string().min(1).max(120), readableText: z.boolean().optional() }).strict();
-/** The reasons for reporting something sent: those for a published page, without copyright (the person who sent a link doesn't copy anyone's work). Reports made before this list was shortened keep the reason they were stored with. */
+/** The reasons for reporting something sent: the site's report reasons without copyright (the person who sent a link doesn't copy anyone's work). Reports made before this list was shortened keep the reason they were stored with. */
 export const SEND_REPORT_REASONS = ["illegal", "spam", "harassment", "privacy", "other"] as const satisfies readonly ReportReason[];
 export const sendReportSchema = z.object({ reason: z.enum(SEND_REPORT_REASONS), details: z.string().trim().max(1000).default("") }).strict();
 export type SendReportInput = z.infer<typeof sendReportSchema>;

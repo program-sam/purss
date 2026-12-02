@@ -274,14 +274,12 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
   const note = m.note ? breakLinks(m.note) : null;
   const source = m.card.source ? breakLinks(m.card.source.title) : null;
   const host = m.card.host ? breakLinks(m.card.host) : null;
-  const curator = m.card.curator ? breakLinks(m.card.curator) : null;
-  const kindLabel = m.card.kind === "source" ? t.sourceKind : m.card.kind === "publication" ? t.publicationKind : (m.card.itemKind && t.itemKinds[m.card.itemKind]) || t.itemKinds.link!;
-  const subline = [kindLabel, curator ? t.byCurator(curator) : null].filter(Boolean).join(" · ");
+  const kindLabel = m.card.kind === "source" ? t.sourceKind : (m.card.itemKind && t.itemKinds[m.card.itemKind]) || t.itemKinds.link!;
 
   const text = [
     `${t.from}: ${t.fromLine(name, m.sender.address)}`,
     ...(note ? [`${t.noteLabel}:\n“${note}”`] : []),
-    [title, ...(source ? [`${t.sourceLabel} ${source}`] : []), subline, ...(summary ? [summary] : []), ...(host ? [t.opens(host)] : [])].join("\n"),
+    [title, ...(source ? [`${t.sourceLabel} ${source}`] : []), kindLabel, ...(summary ? [summary] : []), ...(host ? [t.opens(host)] : [])].join("\n"),
     `${t.openInApp(NAME)}:\n${link}`,
     ...(original ? [`${t.openOriginal}:\n${original}`] : []),
     ...(follow ? [`${t.follow}${source ? ` ${source}` : ""}:\n${follow}`] : []),
@@ -311,7 +309,7 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
 <p style="margin:0 0 ${note ? "16" : "24"}px;font-size:16px;line-height:1.5;color:${INK}"><b>${escape(name)}</b> <span style="color:${MUTED}">${escape(m.sender.address)}</span></p>
 ${note ? `<p style="margin:0 0 4px;font-size:13px;line-height:1.4;color:${MUTED}">${escape(t.noteLabel)}</p><p style="margin:0 0 24px;padding:2px 0 2px 12px;border-left:3px solid ${BRAND};font-size:16px;line-height:1.55;color:${INK}">${escape(note)}</p>` : ""}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #d5e1ef;border-radius:12px"><tr><td style="padding:16px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="60" valign="top">${tile}</td><td valign="middle" style="font-size:14px;line-height:1.4;color:${MUTED}">${sourceLine}<br>${escape(subline)}</td></tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="60" valign="top">${tile}</td><td valign="middle" style="font-size:14px;line-height:1.4;color:${MUTED}">${sourceLine}<br>${escape(kindLabel)}</td></tr></table>
 <h1 style="margin:14px 0 8px;font-size:20px;line-height:1.3;font-weight:700;color:${INK}">${escape(title)}</h1>
 ${summary ? `<p style="margin:0 0 8px;font-size:15px;line-height:1.55;color:${INK}">${escape(summary)}</p>` : ""}
 ${host ? `<p style="margin:0;font-size:13px;line-height:1.5;color:${MUTED}">${escape(t.opens(host))}</p>` : ""}

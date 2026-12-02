@@ -51,7 +51,7 @@ export function sendStatus(app: App, p: Principal): SendStatusDTO {
 }
 
 const blockedMessage: Record<Extract<Sendable, { ok: false }>["blocked"], string> = {
-  private: server.send.errors.private, no_public_link: server.send.errors.noPublicLink, not_published: server.send.errors.notPublished, gone: server.send.errors.gone,
+  private: server.send.errors.private, no_public_link: server.send.errors.noPublicLink, gone: server.send.errors.gone,
 };
 
 /** Whether the person's own thing can be sent, and exactly what would go. */

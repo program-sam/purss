@@ -6,7 +6,6 @@ import { gone, nowIso } from "../http.ts";
 import { sha256 } from "../secrets.ts";
 import { usableAccountSql } from "./deletion.ts";
 import { readScopedToken } from "./send-keys.ts";
-import { sendability } from "./send-targets.ts";
 import { server } from "@purss/translations/server";
 
 /*
@@ -16,14 +15,12 @@ import { server } from "@purss/translations/server";
  * changes anything: the buttons do, and so does the mail program's one-click POST.
  */
 
-/** What the link `/app/sent#<token>` shows. One answer for a link that never was, one that has expired, and one whose sender or page has gone. */
+/** What the link `/app/sent#<token>` shows. One answer for a link that never was, one that has expired, and one whose sender has gone. */
 export function previewSend(app: App, token: string): SendPreviewDTO {
-  const s = app.db.get<{ sender_account_id: string; kind: "item" | "source" | "publication"; target_id: string; snapshot: string; sender_name: string; sender_address: string; note: string | null; expires_at: string }>(
-    `SELECT sender_account_id, kind, target_id, snapshot, sender_name, sender_address, note, expires_at FROM sends
+  const s = app.db.get<{ snapshot: string; sender_name: string; sender_address: string; note: string | null; expires_at: string }>(
+    `SELECT snapshot, sender_name, sender_address, note, expires_at FROM sends
      WHERE token_hash = ? AND state = 'done' AND expires_at > ? AND ${usableAccountSql("sends.sender_account_id")}`, sha256(token), nowIso());
   if (!s) throw gone(server.send.errors.previewGone);
-  // A published page is shown only while it is live (not paused, taken down or stopped).
-  if (s.kind === "publication" && !sendability(app, s.sender_account_id, s.kind, s.target_id).ok) throw gone(server.send.errors.previewGone);
   return { card: JSON.parse(s.snapshot) as SendCardContent, sender: { name: s.sender_name, address: s.sender_address }, note: s.note, expiresAt: s.expires_at };
 }
 

@@ -299,7 +299,7 @@ test("C15: the export reads Send's sections inside its snapshot, export and impo
   const ben = person(b.app, { name: "Ben", email: "ben@example.org" });
   const insertPerson = (n: number) => b.app.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES (?, ?, ?, ?)", `spl_${String(n).padStart(26, "0")}`, ben.accountId, `friend${n}@example.org`, new Date(Date.now() - n * 1000).toISOString());
   const insertCard = (n: number) => b.app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES (?, ?, ?, 'item', ?, 'Ada', 'ada@example.org', ?, ?)",
-    `crd_${String(n).padStart(26, "0")}`, ben.accountId, `snd_${String(n).padStart(26, "0")}`, JSON.stringify({ kind: "item", title: `Card ${n}`, summary: null, itemKind: "article", url: `https://example.org/p/${n}`, host: "example.org", source: null, followAddress: null, publishedAt: null, curator: null }), new Date(Date.now() - n * 1000).toISOString(), new Date(Date.now() + 86400_000).toISOString());
+    `crd_${String(n).padStart(26, "0")}`, ben.accountId, `snd_${String(n).padStart(26, "0")}`, JSON.stringify({ kind: "item", title: `Card ${n}`, summary: null, itemKind: "article", url: `https://example.org/p/${n}`, host: "example.org", source: null, followAddress: null, publishedAt: null }), new Date(Date.now() - n * 1000).toISOString(), new Date(Date.now() + 86400_000).toISOString());
   for (let n = 0; n < 5; n++) { insertPerson(n); insertCard(n); }
   // A big item so the export has flushed a chunk (and the test's writer runs) before it reaches Send's sections.
   makeSource(b.app, ben, "Big", "feed/big");
@@ -315,7 +315,7 @@ test("C15: the export reads Send's sections inside its snapshot, export and impo
   const zed = person(full.app, { name: "Zed", email: "zed@example.org" });
   for (let n = 0; n < SEND_PEOPLE_MAX + 20; n++) full.app.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES (?, ?, ?, ?)", `spl_${String(n).padStart(26, "0")}`, zed.accountId, `p${n}@example.org`, new Date(Date.now() - n * 1000).toISOString());
   for (let n = 0; n < 300; n++) full.app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES (?, ?, ?, 'item', ?, 'Ada', 'ada@example.org', ?, ?)",
-    `crd_${String(n).padStart(26, "0")}`, zed.accountId, `snd_${String(n).padStart(26, "0")}`, JSON.stringify({ kind: "item", title: `Card ${n}`, summary: null, itemKind: null, url: `https://example.org/p/${n}`, host: "example.org", source: null, followAddress: null, publishedAt: null, curator: null }), new Date(Date.now() - n * 1000).toISOString(), new Date(Date.now() + 86400_000).toISOString());
+    `crd_${String(n).padStart(26, "0")}`, zed.accountId, `snd_${String(n).padStart(26, "0")}`, JSON.stringify({ kind: "item", title: `Card ${n}`, summary: null, itemKind: null, url: `https://example.org/p/${n}`, host: "example.org", source: null, followAddress: null, publishedAt: null }), new Date(Date.now() - n * 1000).toISOString(), new Date(Date.now() + 86400_000).toISOString());
   const big = await exportOf(full, zed);
   assert.deepEqual([big.sendPeople.length, big.sendCards.length], [SEND_PEOPLE_MAX, 300], "the export holds what the list holds, to the bound");
   assert.ok(SEND_CARDS_MAX >= 300);
@@ -328,7 +328,7 @@ test("C15: the export reads Send's sections inside its snapshot, export and impo
 
   // Nothing is dropped without being counted: what is not an address or a card, or has expired, or doesn't fit.
   const card = (title: string, over: Record<string, unknown> = {}) => ({
-    card: { kind: "item", title, summary: null, itemKind: null, url: "https://example.org/x", host: "example.org", source: null, followAddress: null, publishedAt: null, curator: null },
+    card: { kind: "item", title, summary: null, itemKind: null, url: "https://example.org/x", host: "example.org", source: null, followAddress: null, publishedAt: null },
     sender: { name: "Ada", address: "ada@example.org" }, note: null, receivedAt: nowIso(), expiresAt: new Date(Date.now() + 86400_000).toISOString(), handledAt: null, ...over,
   });
   const odd = rebuild({ ...await exportOf(into, yan), sendPeople: [{ address: "fine@example.org", lastSentAt: nowIso() }, { address: "not an address", lastSentAt: nowIso() }],

@@ -156,7 +156,7 @@ test("a hostile archive's cards are cleaned and their addresses checked again; r
   const zed = person(b.app, { name: "Zed", email: "zed@example.org" });
   const empty = await exported(b.app, zed);
   const card = (over: Record<string, unknown>, secondsAgo = 0) => ({
-    card: { kind: "item", title: "Title \u202Egnp.exe", summary: "x".repeat(900), itemKind: "article", url: "https://example.org/post#frag", host: "evil.example", source: { title: "Src", hue: 10, initials: "SR" }, followAddress: "bridge:telegram/x", publishedAt: "not a date", curator: null, ...over },
+    card: { kind: "item", title: "Title \u202Egnp.exe", summary: "x".repeat(900), itemKind: "article", url: "https://example.org/post#frag", host: "evil.example", source: { title: "Src", hue: 10, initials: "SR" }, followAddress: "bridge:telegram/x", publishedAt: "not a date", ...over },
     sender: { name: "Mallory\u202E", address: "m@example.org" }, note: "n", receivedAt: new Date(Date.now() - secondsAgo * 1000).toISOString(), expiresAt: new Date(Date.now() + 86400_000).toISOString(), handledAt: null,
   });
   const doc = rebuild({
@@ -165,10 +165,14 @@ test("a hostile archive's cards are cleaned and their addresses checked again; r
     sendCards: [
       card({}, 10), card({ url: "http://localhost:8940/x?key=abc" }, 5), card({ title: "\u202E" }), { ...card({}), sender: { name: "N", address: "not an address" } },
       { ...card({ title: "Old" }), expiresAt: "2001-01-01T00:00:00.000Z" },
+      // A card of a kind this server doesn't send (a file from before published pages stopped being sent, or from another server) is left out and counted; it doesn't stop the file.
+      card({ kind: "publication", curator: "Ada", targetKind: "basket", url: "https://example.org/p/shelf" }), card({ kind: "something-new" }),
     ],
   });
   const result = applyImport(b.app, zed, stageImport(b.app, zed, doc).token);
   assert.deepEqual([result.created.sendPeople, result.created.sendCards], [1, 2]);
+  assert.equal(result.leftOut.sendCards, 5, "the cards of kinds that aren't sent are counted with the others that were left out");
+  assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM received_cards WHERE kind NOT IN ('item', 'source')")!.n, 0);
   const rows = b.app.db.all<{ snapshot: string; sender_name: string; send_id: string | null }>("SELECT snapshot, sender_name, send_id FROM received_cards ORDER BY created_at, id");
   const [a, c] = rows.map((r) => JSON.parse(r.snapshot));
   assert.deepEqual([a.title, a.url, a.host, a.followAddress, a.publishedAt, a.summary.length <= 280], ["Title gnp.exe", "https://example.org/post", "example.org", null, null, true]);

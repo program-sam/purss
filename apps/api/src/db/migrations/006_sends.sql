@@ -1,4 +1,4 @@
--- Send: one person sends one thing (an item, a source or a published page) to one email address.
+-- Send: one person sends one thing (an item or a source) to one email address.
 -- What the limits count is send_attempts, kept 90 days. A send holds the frozen public snapshot, the sender's name and confirmed
 -- address and a hash of the link's token; the recipient's address is sealed in it until the send has been handed on, and a
 -- member's copy is a received card of their own. Nothing here records, where the sender can read it, whether an address belongs
@@ -21,8 +21,8 @@ CREATE INDEX send_attempts_created ON send_attempts(created_at);
 CREATE TABLE sends (
   id TEXT PRIMARY KEY REFERENCES send_attempts(id),
   sender_account_id TEXT NOT NULL REFERENCES accounts(id),
-  kind TEXT NOT NULL CHECK (kind IN ('item', 'source', 'publication')),
-  target_id TEXT NOT NULL,                  -- the item, source or publication of the sender's, checked again before anything is handed on
+  kind TEXT NOT NULL CHECK (kind IN ('item', 'source')),
+  target_id TEXT NOT NULL,                  -- the item or source of the sender's, checked again before anything is handed on
   snapshot TEXT NOT NULL,                   -- JSON: the public text and addresses, taken from an allowlist when it was sent
   sender_name TEXT NOT NULL,
   sender_address TEXT NOT NULL,
@@ -73,7 +73,7 @@ CREATE TABLE received_cards (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id),
   send_id TEXT,                             -- null for a card that came from an export
-  kind TEXT CHECK (kind IN ('item', 'source', 'publication')),
+  kind TEXT CHECK (kind IN ('item', 'source')),
   snapshot TEXT,
   sender_name TEXT,
   sender_address TEXT,

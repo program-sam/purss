@@ -33,7 +33,7 @@ function walk(html: string): { tags: Map<string, number>; attrs: { tag: string; 
 
 const card = (over: Partial<SendCardContent> = {}): SendCardContent => ({
   kind: "item", title: "Tidal flats", summary: "How sediment moves.", itemKind: "article", url: "https://example.org/post/1", host: "example.org",
-  source: { title: "Sediment Letters", hue: 210, initials: "SL" }, followAddress: "https://example.org/feed.xml", publishedAt: null, curator: null, targetKind: null, ...over,
+  source: { title: "Sediment Letters", hue: 210, initials: "SL" }, followAddress: "https://example.org/feed.xml", publishedAt: null, ...over,
 });
 const base = { origin: "https://purss.example.org", token: "T".repeat(43), optOutToken: "OPTOUT.token", reportToken: "REPORT.token", sender: { name: "Ada", address: "ada@example.org" }, note: null, iconPngBase64: null, oneClick: false, messageId: "<send-snd_x@purss.example.org>" };
 
@@ -41,7 +41,7 @@ test("third-party text is cleaned, escaped and broken so it can't be a link, in 
   const evil = `<script>alert(1)</script> ${TEXTY} gnp.exe https://evil.example/login www.evil.example evil.example mailto:x@evil.example javascript:alert(1)`;
   const clean = (text: string, max = 300) => cleanText(text, max);
   const m = sentCardMail("ben@example.org", {
-    ...base, card: card({ title: clean(evil, 200), summary: clean(evil, 280), source: { title: clean(evil, 120), hue: 10, initials: "EV" }, host: "evil.example", curator: null }),
+    ...base, card: card({ title: clean(evil, 200), summary: clean(evil, 280), source: { title: clean(evil, 120), hue: 10, initials: "EV" }, host: "evil.example" }),
     sender: { name: clean(evil, 80), address: "ada@example.org" }, note: clean(evil, 280),
   });
   assert.equal(m.subject, t.subject);

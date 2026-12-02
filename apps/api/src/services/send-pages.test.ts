@@ -5,8 +5,6 @@ import { REPORT_REASON_LABELS } from "@purss/domain";
 import { bootSend, library, person } from "../send-testing.ts";
 import type { SendBoot } from "../send-testing.ts";
 import { rowsMentioning } from "../deletion-testing.ts";
-import { publicationRow } from "../features-testing.ts";
-import { createBasket } from "./collections.ts";
 import { nowIso } from "../http.ts";
 import { inHtml } from "../translations-testing.ts";
 
@@ -163,15 +161,6 @@ test("the preview: anyone with the token reads it, signed in or not; it changes 
   assert.equal((await b.api(null, "POST", "/api/sends/preview", { token: s.preview })).text, never.text, "a sender who has asked to leave stops their links");
   b.app.db.run("DELETE FROM account_deletions");
   assert.equal((await b.api(null, "POST", "/api/sends/preview", { token: "short" })).status, 400);
-  // The preview of a published page rechecks that the page is live.
-  const page = person(b.app, { name: "Pam" });
-  const pub = publicationRow(b.app, page, "basket", createBasket(b.app, page, { name: "Shelf", captureMode: "metadata" }).id);
-  await b.send(page, { kind: "publication", targetId: pub, address: "ben@example.org" });
-  await b.flush();
-  const pageToken = links(b.box.sent.at(-1)!.text).preview;
-  assert.equal((await b.api(null, "POST", "/api/sends/preview", { token: pageToken })).status, 200);
-  b.app.db.run("UPDATE publications SET status = 'paused' WHERE id = ?", pub);
-  assert.equal((await b.api(null, "POST", "/api/sends/preview", { token: pageToken })).status, 404, "a page taken down or paused can't be previewed from an old email");
 });
 
 test("the token appears in no log, no stored row and no error, and the address of someone with no account is kept nowhere readable", async (t) => {

@@ -5,33 +5,29 @@ import type { NotificationDTO, SendCardContent, SendKind, SendPersonDTO, SendSta
  * the suggestions under the address box, what a card offers its receiver, and how the page a link in an email opens reads its token.
  */
 
-/** What Send is opened for: an item, a source, or a published page (`id` is the publication's). `copyUrl` is the address Copy link copies. */
+/** What Send is opened for: an item or a source. `copyUrl` is the address Copy link copies. */
 export type SendTarget = { kind: SendKind; id: string; name: string; copyUrl: string | null; iconUrl: string | null };
 
-/** What Share… is opened for: an item or a source, or a basket or collection (whose published page is what Send sends). */
+/** What Share is opened for: an item or a source (Send and Copy original link), or a basket or collection (Publish and Copy published link). */
 export type ShareTarget =
   | { kind: "item" | "source"; id: string; name: string; copyUrl: string | null; iconUrl: string | null }
   | { kind: "basket" | "collection"; id: string; name: string };
 
 // ---------- Share: what to offer, and why not
 
-export type WhyKey = "off" | "noMail" | "hold" | "unconfirmed" | "paused" | "private" | "noPublicLink" | "notPublished" | "gone" | "offline";
+export type WhyKey = "off" | "noMail" | "hold" | "unconfirmed" | "paused" | "private" | "noPublicLink" | "gone" | "offline";
 
 const UNAVAILABLE: Record<NonNullable<SendStatusDTO["unavailable"]>, WhyKey> = { off: "off", no_mail: "noMail", hold: "hold", unconfirmed: "unconfirmed", paused: "paused" };
-const BLOCKED: Record<NonNullable<SendabilityDTO["blocked"]>, WhyKey> = { private: "private", no_public_link: "noPublicLink", not_published: "notPublished", gone: "gone" };
+const BLOCKED: Record<NonNullable<SendabilityDTO["blocked"]>, WhyKey> = { private: "private", no_public_link: "noPublicLink", gone: "gone" };
 
 export type SendOffer = { state: "loading" } | { state: "failed" } | { state: "ready" } | { state: "why"; why: WhyKey };
 
-/**
- * Whether Send can be offered. `sendability` is null when there is nothing to ask about (a basket or collection that isn't published),
- * undefined while it is on its way. Offline comes first: nothing is queued to send later.
- */
-export function sendOffer(i: { online: boolean; status: SendStatusDTO | undefined; sendability: SendabilityDTO | null | undefined; failed: boolean }): SendOffer {
+/** Whether Send can be offered. `sendability` is undefined while it is on its way. Offline comes first: nothing is queued to send later. */
+export function sendOffer(i: { online: boolean; status: SendStatusDTO | undefined; sendability: SendabilityDTO | undefined; failed: boolean }): SendOffer {
   if (!i.online) return { state: "why", why: "offline" };
   if (i.failed) return { state: "failed" };
   if (!i.status) return { state: "loading" };
   if (i.status.unavailable) return { state: "why", why: UNAVAILABLE[i.status.unavailable] };
-  if (i.sendability === null) return { state: "why", why: "notPublished" };
   if (!i.sendability) return { state: "loading" };
   if (!i.sendability.sendable) return { state: "why", why: i.sendability.blocked ? BLOCKED[i.sendability.blocked] : "gone" };
   return { state: "ready" };
@@ -113,7 +109,7 @@ export function charactersLeft(used: number, max: number, from = 20): number | n
 
 // ---------- what a card offers
 
-/** What the main button of a card does: keep it (an item or a published page), follow it (a source), or nothing (nothing to act on). */
+/** What the main button of a card does: keep it (an item), follow it (a source), or nothing (nothing to act on). */
 export function cardAction(card: Pick<SendCardContent, "kind" | "url" | "followAddress">): "keep" | "follow" | null {
   if (card.kind === "source") return card.followAddress ? "follow" : null;
   return card.url ? "keep" : null;

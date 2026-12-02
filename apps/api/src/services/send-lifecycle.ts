@@ -1,5 +1,5 @@
 import { SEND_CARDS_MAX, SEND_NOTE_MAX, SEND_PEOPLE_MAX, initialsFor, newId } from "@purss/domain";
-import type { SendCardContent } from "@purss/domain";
+import type { ArchivedCardContent, SendCardContent } from "@purss/domain";
 import type { App } from "../app.ts";
 import { addSeconds, nowIso } from "../http.ts";
 import { setSendHold } from "./send-keys.ts";
@@ -49,10 +49,11 @@ export function exportSendCards(all: SnapshotReader, accountId: string): { card:
     .map((r) => ({ card: JSON.parse(r.snapshot) as SendCardContent, sender: { name: r.sender_name, address: r.sender_address }, note: r.note, receivedAt: r.created_at, expiresAt: r.expires_at, handledAt: r.handled_at }));
 }
 
-type ArchiveCard = { card: SendCardContent; sender: { name: string; address: string }; note: string | null; receivedAt: string; expiresAt: string; handledAt: string | null };
+type ArchiveCard = { card: ArchivedCardContent; sender: { name: string; address: string }; note: string | null; receivedAt: string; expiresAt: string; handledAt: string | null };
 
-/** The card as an archive gave it, cleaned again, with every address checked again: a file is untrusted. Null when there is nothing safe to show. */
-function cleanedCard(c: SendCardContent): SendCardContent | null {
+/** The card as an archive gave it, cleaned again, with every address checked again: a file is untrusted. Null when there is nothing safe to show, or its kind isn't one this server sends. */
+function cleanedCard(c: ArchivedCardContent): SendCardContent | null {
+  if (c.kind !== "item" && c.kind !== "source") return null;
   const title = cleanText(c.title, 200);
   if (!title) return null;
   const url = sendableLink(c.url);
@@ -60,7 +61,6 @@ function cleanedCard(c: SendCardContent): SendCardContent | null {
   return {
     kind: c.kind, title, summary: cleanText(c.summary, 280) || null, itemKind: c.itemKind && /^[a-z]{3,10}$/.test(c.itemKind) ? c.itemKind : null,
     url, host: url ? new URL(url).host : null, source, followAddress: sendableLink(c.followAddress), publishedAt: c.publishedAt && !Number.isNaN(Date.parse(c.publishedAt)) ? c.publishedAt : null,
-    curator: cleanText(c.curator, 60) || null, targetKind: c.targetKind === "basket" || c.targetKind === "collection" ? c.targetKind : null,
   };
 }
 
@@ -68,7 +68,7 @@ const asTime = (v: string | null): string | null => (v && !Number.isNaN(Date.par
 
 /**
  * Read an archive's Send sections into an account. Makes no email, notification or link to any send. Returns what was made, and what the file held
- * that was not brought in (not an address or a card, expired, or past what a person holds): nothing is left out without being counted.
+ * that was not brought in (not an address or a card, a card of a kind that isn't sent, expired, or past what a person holds): nothing is left out without being counted.
  */
 export function importSendData(app: App, accountId: string, doc: { sendPeople: { address: string; lastSentAt: string }[]; sendCards: ArchiveCard[] }): { people: number; cards: number; leftOut: { sendPeople: number; sendCards: number } } {
   const out = { people: 0, cards: 0, leftOut: { sendPeople: 0, sendCards: 0 } };

@@ -86,7 +86,7 @@ function claimNext(app: App, now: number): Claimed | "skipped" | null {
       return "skipped";
     };
     if (!message) return drop("unreadable");
-    const s = app.db.get<{ sender_account_id: string; sender_address: string; kind: "item" | "source" | "publication"; target_id: string; recipient_key: string; expires_at: string }>(
+    const s = app.db.get<{ sender_account_id: string; sender_address: string; kind: "item" | "source"; target_id: string; recipient_key: string; expires_at: string }>(
       "SELECT sender_account_id, sender_address, kind, target_id, recipient_key, expires_at FROM sends WHERE id = ?", row.send_id);
     if (!s) return drop("sender_gone");
     if (!app.config.send.enabled || !app.config.mail || sendHold(app)) return drop("send_off");

@@ -5,7 +5,7 @@ export const send = {
   alert: { anonymous: "Someone sent you something" },
 
   // The words that name the thing sent, in each kind of card
-  kinds: { source: "Source", publication: "Published page" },
+  kinds: { source: "Source" },
 
   // Share: one chooser for Send (private), Publish (public) and Copy link. Each row is its title and one button; why a row can't be used is its button's tooltip.
   share: {
@@ -28,7 +28,6 @@ export const send = {
       paused: "Sending is paused for your account.",
       private: "It comes from a private source, so it can't be sent.",
       noPublicLink: "It has no public address to send.",
-      notPublished: "Publish it first. Only a published page can be sent.",
       gone: "It isn't here any more.",
       offline: "You're offline. Sending needs a connection.",
     },
@@ -37,7 +36,6 @@ export const send = {
   // The card: a small tile, the title, where it is from and a short summary
   card: {
     from: (source: string) => `From ${source}`,
-    by: (curator: string) => `By ${curator}`,
     openSource: "Look up this source to follow it",
   },
 

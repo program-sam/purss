@@ -4,7 +4,6 @@ import type { SendCardContent, SendKind } from "@purss/domain";
 import type { App } from "../app.ts";
 import { cleanText } from "./send-text.ts";
 import { shownTitle } from "./content.ts";
-import { canPublish, projection } from "./publications.ts";
 import { publicLink } from "./public-pages.ts";
 import { server } from "@purss/translations/server";
 
@@ -65,7 +64,7 @@ export function sendableLink(raw: string | null | undefined): string | null {
   return url.href;
 }
 
-export type Sendable = { ok: true; card: SendCardContent; sourceId: string | null } | { ok: false; blocked: "private" | "no_public_link" | "not_published" | "gone" };
+export type Sendable = { ok: true; card: SendCardContent; sourceId: string | null } | { ok: false; blocked: "private" | "no_public_link" | "gone" };
 const no = (blocked: Extract<Sendable, { ok: false }>["blocked"]): Sendable => ({ ok: false, blocked });
 
 /**
@@ -90,7 +89,7 @@ const sourceOf = (title: string, hue: number): NonNullable<SendCardContent["sour
   return { title: t, hue, initials: initialsFor(t) };
 };
 
-/** Whether the person's own item, source or published page can be sent now, and the card it would make. */
+/** Whether the person's own item or source can be sent now, and the card it would make. */
 export function sendability(app: App, accountId: string, kind: SendKind, id: string): Sendable {
   if (kind === "item") {
     const r = app.db.get<{ kind: string; title: string; url: string | null; excerpt: string | null; published_at: string | null; source_id: string | null; source_title: string | null; source_kind: string | null; is_private: number | null; hue: number | null; feed_url: string | null; site_url: string | null }>(
@@ -106,39 +105,21 @@ export function sendability(app: App, accountId: string, kind: SendKind, id: str
       card: {
         kind, title: cleanText(shownTitle(r.title), 200) || server.api.shared.untitled, summary: cleanText(r.excerpt, 280) || null, itemKind: r.kind,
         url, host: new URL(url).host, source: bySource ? sourceOf(r.source_title!, r.hue ?? 210) : null,
-        followAddress: bySource ? followAddressOf(r.feed_url, r.site_url) : null, publishedAt: r.published_at, curator: null, targetKind: null,
+        followAddress: bySource ? followAddressOf(r.feed_url, r.site_url) : null, publishedAt: r.published_at,
       },
     };
   }
-  if (kind === "source") {
-    const r = app.db.get<{ kind: string; title: string; feed_url: string | null; site_url: string | null; hue: number; is_private: number }>(
-      "SELECT kind, title, feed_url, site_url, hue, is_private FROM sources WHERE id = ? AND account_id = ?", id, accountId);
-    if (!r) return no("gone");
-    if (r.is_private === 1) return no("private");
-    if (r.kind === "manual") return no("no_public_link");
-    const url = originalOf(r.feed_url, r.site_url);
-    const follow = followAddressOf(r.feed_url, r.site_url);
-    if (!url && !follow) return no("no_public_link");
-    const source = sourceOf(r.title, r.hue);
-    return {
-      ok: true, sourceId: id,
-      card: { kind, title: source.title, summary: null, itemKind: null, url, host: url ? new URL(url).host : null, source, followAddress: follow, publishedAt: null, curator: null, targetKind: null },
-    };
-  }
-  const r = app.db.get<{ id: string; account_id: string; target_kind: "basket" | "collection"; target_id: string; slug: string; curator_name: string; description: string | null; status: string; taken_down_at: string | null }>(
-    "SELECT id, account_id, target_kind, target_id, slug, curator_name, description, status, taken_down_at FROM publications WHERE id = ? AND account_id = ?", id, accountId);
+  const r = app.db.get<{ kind: string; title: string; feed_url: string | null; site_url: string | null; hue: number; is_private: number }>(
+    "SELECT kind, title, feed_url, site_url, hue, is_private FROM sources WHERE id = ? AND account_id = ?", id, accountId);
   if (!r) return no("gone");
-  // The page is live now (what visitors can open), not merely set up: published, not taken down, its target still publishable, its plan still including publishing.
-  if (r.status !== "published" || r.taken_down_at || !canPublish(app, accountId) || projection(app, { ...r, id: r.id }, 1) === null) return no("not_published");
-  const name = app.db.get<{ name: string }>(`SELECT name FROM ${r.target_kind === "basket" ? "baskets" : "collections"} WHERE id = ? AND account_id = ?`, r.target_id, accountId)?.name;
-  if (!name) return no("gone");
-  const url = sendableLink(`${app.config.publicOrigin}/p/${r.slug}`);
-  if (!url) return no("no_public_link");
+  if (r.is_private === 1) return no("private");
+  if (r.kind === "manual") return no("no_public_link");
+  const url = originalOf(r.feed_url, r.site_url);
+  const follow = followAddressOf(r.feed_url, r.site_url);
+  if (!url && !follow) return no("no_public_link");
+  const source = sourceOf(r.title, r.hue);
   return {
-    ok: true, sourceId: null,
-    card: {
-      kind, title: cleanText(name, 200), summary: cleanText(r.description, 280) || null, itemKind: null, url, host: new URL(url).host, source: null,
-      followAddress: sendableLink(`${app.config.publicOrigin}/p/${r.slug}/feed.atom`), publishedAt: null, curator: cleanText(r.curator_name, 60) || null, targetKind: r.target_kind,
-    },
+    ok: true, sourceId: id,
+    card: { kind, title: source.title, summary: null, itemKind: null, url, host: url ? new URL(url).host : null, source, followAddress: follow, publishedAt: null },
   };
 }

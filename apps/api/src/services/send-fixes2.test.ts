@@ -141,7 +141,7 @@ test("C15: past the bound no card is made and the email still goes; the bound is
   const ada = person(b.app, { name: "Ada" });
   const ben = person(b.app, { name: "Ben", email: "ben@example.org" });
   const insert = (n: number) => b.app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES (?, ?, ?, 'item', ?, 'Ada', 'ada@example.org', ?, ?)",
-    `crd_${String(n).padStart(26, "0")}`, ben.accountId, `snd_${String(n).padStart(26, "0")}`, JSON.stringify({ kind: "item", title: `Card ${n}`, summary: null, itemKind: null, url: `https://example.org/p/${n}`, host: "example.org", source: null, followAddress: null, publishedAt: null, curator: null }), new Date(Date.now() - n * 1000).toISOString(), new Date(Date.now() + 86400_000).toISOString());
+    `crd_${String(n).padStart(26, "0")}`, ben.accountId, `snd_${String(n).padStart(26, "0")}`, JSON.stringify({ kind: "item", title: `Card ${n}`, summary: null, itemKind: null, url: `https://example.org/p/${n}`, host: "example.org", source: null, followAddress: null, publishedAt: null }), new Date(Date.now() - n * 1000).toISOString(), new Date(Date.now() + 86400_000).toISOString());
   for (let n = 0; n < SEND_CARDS_MAX - 1; n++) insert(n);
   await b.send(ada, { targetId: library(b.app, ada).itemIds[0]!, address: "ben@example.org" });
   await b.flush();

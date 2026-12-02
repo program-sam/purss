@@ -14,7 +14,6 @@ export const send = {
     gone: "That isn't here any more.",
     private: "This comes from a private source, so it can't be sent. Private sources stay in your PURSS.",
     noPublicLink: "This has no public address to send.",
-    notPublished: "Only a page that is published can be sent. Publish it first.",
     cardGone: "That card isn't here any more.",
     previewGone: "This link doesn't work any more. It may have expired, or the person who sent it may have taken it back.",
     noSender: "The person who sent this has left, so they can't be blocked or reported.",
@@ -37,8 +36,6 @@ export const send = {
     sourceLabel: "From",
     itemKinds: { article: "Article", video: "Video", paper: "Paper", post: "Post", podcast: "Podcast", link: "Link" } as Record<string, string>,
     sourceKind: "Source",
-    publicationKind: "Published page",
-    byCurator: (name: string) => `by ${name}`,
     follow: "Follow",
     opens: (host: string) => `Opens ${host}`,
     openInApp: (name: string) => `Open in ${name}`,
@@ -52,8 +49,8 @@ export const send = {
    * notification without previews (and a browser alert without them) says only `anonymous`, with no body.
    */
   notification: {
-    /** The words that name what was sent: an item by its kind, a source, a published basket or collection. */
-    types: { article: "article", video: "video", paper: "paper", post: "post", podcast: "podcast episode", link: "link", source: "source", basket: "basket", collection: "collection" } as Record<string, string>,
+    /** The words that name what was sent: an item by its kind, or a source. */
+    types: { article: "article", video: "video", paper: "paper", post: "post", podcast: "podcast episode", link: "link", source: "source" } as Record<string, string>,
     title: (sender: string, type: string) => `${sender} sent you ${/^[aeiou]/i.test(type) ? "an" : "a"} ${type}`,
     anonymous: "Someone sent you something",
   },

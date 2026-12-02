@@ -30,57 +30,48 @@ function Row({ id, title, label, reason, wait, onPress }: { id: string; title: s
 }
 
 /**
- * Share: one small chooser for what can be done with a thing. Send is private (one person, by email); Publish is public (a basket or a
- * collection becomes a page anyone can read); Copy link is the address. Only the options that apply show.
+ * Share: one small chooser for what can be done with a thing. An item or a source can be sent (private: one person, by email) or its original
+ * link copied. A basket or a collection can be published (public: a page anyone can read) and, once published, its page's link copied; it is
+ * never sent. Only the options that apply show.
  */
 export function ShareDialog({ target }: { target: ShareTarget }) {
   const ov = useOverlays();
   const { toast } = useToasts();
   const id = useId();
   const online = !showsSavedCopy(useOfflineStatus());
-  const isPage = target.kind === "basket" || target.kind === "collection";
-
-  // A basket or collection is sent as its published page, so its page comes first.
-  const pub = useQuery({ ...publicationForQuery(isPage ? target.kind as "basket" | "collection" : "basket", target.id), enabled: isPage && online });
-  const publication = pub.data?.publication ?? null;
-  const askKind = isPage ? "publication" : target.kind as "item" | "source";
-  const askId = isPage ? publication?.id ?? "" : target.id;
-  const asked = online && (!isPage || !!publication);
-  const account = useSendAccount();
-  const status = useQuery({ ...sendStatusQuery(account), enabled: online && !!account });
-  const send = useQuery({ ...sendabilityQuery(account, askKind, askId), enabled: asked && !!account });
-
-  const offer: SendOffer = sendOffer({
-    online, status: status.data, failed: status.isError || send.isError || pub.isError,
-    sendability: isPage && pub.isPending && online ? undefined : isPage && !publication ? null : send.data,
-  });
-  const live = !!publication && publication.status === "published" && !publication.problem && !publication.takenDown;
   const own = target.kind === "item" || target.kind === "source" ? target : null;
-  const copyUrl = own ? copyableLink(own.copyUrl) : live ? copyableLink(publication?.publicUrl) : null;
 
-  const sendTarget: SendTarget | null = isPage
-    ? publication ? { kind: "publication", id: publication.id, name: publication.title, copyUrl, iconUrl: null } : null
-    : own ? { kind: own.kind, id: own.id, name: own.name, copyUrl, iconUrl: own.iconUrl } : null;
+  const pub = useQuery({ ...publicationForQuery(target.kind === "collection" ? "collection" : "basket", target.id), enabled: !own && online });
+  const publication = pub.data?.publication ?? null;
+  const account = useSendAccount();
+  const status = useQuery({ ...sendStatusQuery(account), enabled: !!own && online && !!account });
+  const send = useQuery({ ...sendabilityQuery(account, own?.kind ?? "item", target.id), enabled: !!own && online && !!account });
+
+  const offer: SendOffer = sendOffer({ online, status: status.data, failed: status.isError || send.isError, sendability: send.data });
+  const live = !!publication && publication.status === "published" && !publication.problem && !publication.takenDown;
+  const copyUrl = own ? copyableLink(own.copyUrl) : live ? copyableLink(publication?.publicUrl) : null;
+  const sendTarget: SendTarget | null = own ? { kind: own.kind, id: own.id, name: own.name, copyUrl, iconUrl: own.iconUrl } : null;
 
   async function copy() {
     if (!copyUrl) return;
     try { await navigator.clipboard.writeText(copyUrl); toast(t.copied); } catch { toast(t.couldntCopy, { tone: "error" }); }
   }
 
-  const sendReason = offer.state === "why" ? t.why[offer.why] : offer.state === "failed" ? messageOf(status.error ?? send.error ?? pub.error) : null;
-  const manageable = isPage && !!publication && publication.status === "published";
-  const publishReason = !isPage ? null : !online ? t.why.offline : pub.data && !publication ? pub.data.blocked : null;
+  const sendReason = offer.state === "why" ? t.why[offer.why] : offer.state === "failed" ? messageOf(status.error ?? send.error) : null;
+  const manageable = !!publication && publication.status === "published";
+  const publishReason = !online ? t.why.offline : pub.data && !publication ? pub.data.blocked : null;
 
   return (
     <Dialog title={t.title} size="md" onClose={ov.close} initialFocus="dialog">
       <ul className="sh-list" aria-label={t.title}>
-        <Row id={`${id}-send`} title={t.sendTitle} label={t.sendButton} reason={sendReason} wait={offer.state === "loading" || !sendTarget}
-          onPress={() => sendTarget && ov.open({ kind: "send", target: sendTarget })} />
-        {isPage ? (
+        {own ? (
+          <Row id={`${id}-send`} title={t.sendTitle} label={t.sendButton} reason={sendReason} wait={offer.state === "loading"}
+            onPress={() => sendTarget && ov.open({ kind: "send", target: sendTarget })} />
+        ) : (
           <Row id={`${id}-pub`} title={t.publishTitle} label={manageable ? t.manageButton : t.publishButton} reason={publishReason} wait={pub.isPending}
             onPress={() => ov.open({ kind: "publish", target: target.kind as "basket" | "collection", targetId: target.id, name: target.name })} />
-        ) : null}
-        {copyUrl ? <Row id={`${id}-copy`} title={isPage ? t.copyTitle.published : t.copyTitle.original} label={t.copyButton} onPress={() => void copy()} /> : null}
+        )}
+        {copyUrl ? <Row id={`${id}-copy`} title={own ? t.copyTitle.original : t.copyTitle.published} label={t.copyButton} onPress={() => void copy()} /> : null}
       </ul>
     </Dialog>
   );

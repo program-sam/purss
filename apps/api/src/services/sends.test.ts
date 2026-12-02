@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { server } from "@purss/translations/server";
 import { createBasket } from "./collections.ts";
-import { publicationRow } from "../features-testing.ts";
 import { bootSend, library, person } from "../send-testing.ts";
 import type { SendBoot } from "../send-testing.ts";
 import { openDatabase } from "../db/database.ts";
@@ -94,29 +93,14 @@ test("what can be sent: the card is projected from public fields, and private, k
   assert.ok(!JSON.stringify(viaSite).includes("bridge:"));
   assert.equal((await target("item", bridged.itemIds[0]!)).card.followAddress, "https://t.me/durov");
 
-  // A published page is sendable only while it is live.
-  const basket = createBasket(b.app, ada, { name: "Tidal reading", captureMode: "metadata" });
-  const draft = publicationRow(b.app, ada, "basket", basket.id, "draft", "Ada");
-  assert.equal((await target("publication", draft)).blocked, "not_published");
-  b.app.db.run("UPDATE publications SET status = 'published' WHERE id = ?", draft);
-  const page = await target("publication", draft);
-  assert.equal(page.sendable, true);
-  assert.deepEqual([page.card.title, page.card.curator, page.card.url.startsWith("https://purss.example.org/p/"), page.card.followAddress.endsWith("/feed.atom")], ["Tidal reading", "Ada", true, true]);
-  b.app.db.run("UPDATE publications SET taken_down_at = ?, takedown_reason = 'x' WHERE id = ?", nowIso(), draft);
-  assert.equal((await target("publication", draft)).blocked, "not_published");
+  // A published page isn't something that can be sent: the kind is refused, to look at or to send.
+  assert.equal((await b.api(ada.session, "GET", `/api/sends/targets/publication/${lib.sourceId}`)).status, 400);
+  assert.equal((await b.send(ada, { kind: "publication" as "item", targetId: lib.sourceId, address: "ben@example.org" })).status, 400);
 
   // Someone else's thing is not there.
   const eve = person(b.app, { name: "Eve" });
   assert.equal((await b.api(eve.session, "GET", `/api/sends/targets/item/${lib.itemIds[0]}`)).json.blocked, "gone");
   assert.equal((await b.send(eve, { targetId: lib.itemIds[0]!, address: "ben@example.org" })).status, 404);
-});
-
-test("a local installation address makes a published page unsendable", async (t) => {
-  const b = await bootSend({ PURSS_PUBLIC_ORIGIN: "http://192.168.1.20:8940" });
-  t.after(b.close);
-  const ada = person(b.app);
-  const id = publicationRow(b.app, ada, "basket", createBasket(b.app, ada, { name: "Reading", captureMode: "metadata" }).id);
-  assert.equal((await b.api(ada.session, "GET", `/api/sends/targets/publication/${id}`)).json.blocked, "no_public_link");
 });
 
 test("accepting: the answer is constant; the same request again is the same send; another under the same id is refused", async (t) => {

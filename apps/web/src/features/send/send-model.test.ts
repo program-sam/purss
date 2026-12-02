@@ -13,11 +13,10 @@ test("Send is offered only when everything allows it, and otherwise says the fir
   assert.deepEqual(sendOffer({ ...base, failed: true }), { state: "failed" });
   assert.deepEqual(sendOffer({ ...base, status: undefined }), { state: "loading" });
   assert.deepEqual(sendOffer({ ...base, sendability: undefined }), { state: "loading" });
-  assert.deepEqual(sendOffer({ ...base, sendability: null }), { state: "why", why: "notPublished" }, "a basket that isn't published has nothing to send yet");
   for (const [unavailable, why] of [["off", "off"], ["no_mail", "noMail"], ["hold", "hold"], ["unconfirmed", "unconfirmed"], ["paused", "paused"]] as const) {
     assert.deepEqual(sendOffer({ ...base, status: { ...ok, available: false, unavailable } }), { state: "why", why }, unavailable);
   }
-  for (const [blocked, why] of [["private", "private"], ["no_public_link", "noPublicLink"], ["not_published", "notPublished"], ["gone", "gone"]] as const) {
+  for (const [blocked, why] of [["private", "private"], ["no_public_link", "noPublicLink"], ["gone", "gone"]] as const) {
     assert.deepEqual(sendOffer({ ...base, sendability: { sendable: false, blocked, card: null } }), { state: "why", why }, blocked);
   }
   assert.deepEqual(sendOffer({ ...base, status: { ...ok, available: false, unavailable: "unconfirmed" }, sendability: { sendable: false, blocked: "private", card: null } }), { state: "why", why: "unconfirmed" }, "the person's own part comes before the thing's");
@@ -96,11 +95,10 @@ test("the note says how many characters are left only in its last twenty", () =>
   assert.equal(charactersLeft(300, 280), 0);
 });
 
-const card = (over: Partial<SendCardContent>): SendCardContent => ({ kind: "item", title: "A title", summary: null, itemKind: "article", url: "https://example.org/a", host: "example.org", source: null, followAddress: null, publishedAt: null, curator: null, targetKind: null, ...over });
+const card = (over: Partial<SendCardContent>): SendCardContent => ({ kind: "item", title: "A title", summary: null, itemKind: "article", url: "https://example.org/a", host: "example.org", source: null, followAddress: null, publishedAt: null, ...over });
 
-test("a card offers Keep for an item or a page and Follow for a source, and only what it has an address for", () => {
+test("a card offers Keep for an item and Follow for a source, and only what it has an address for", () => {
   assert.equal(cardAction(card({})), "keep");
-  assert.equal(cardAction(card({ kind: "publication" })), "keep");
   assert.equal(cardAction(card({ kind: "source", url: "https://example.org", followAddress: "https://example.org/feed.xml" })), "follow");
   assert.equal(cardAction(card({ kind: "source", url: "https://example.org", followAddress: null })), null, "a source with no feed has nothing to follow");
   assert.equal(cardAction(card({ url: null })), null);
