@@ -431,20 +431,8 @@ export class Outbox {
   settled(): Promise<void> { return this.running ?? Promise.resolve(); }
 
   /** Send everything now, including changes that were waiting out a pause after a fault. */
-  async sendNow(): Promise<void> {
-    const scope = this.scope;
-    // Under the send lock no tab is sending, so the device holds exactly what is still waiting: only those entries lose their wait.
-    // A change another tab has sent is no longer on the device, so it is not brought back. If another tab holds the lock, nothing changes.
-    if (scope) await this.exclusive(async () => {
-      let stored: Entry[];
-      try { stored = await this.loadStore(scope); } catch { return; }
-      if (this.scope !== scope) return;
-      const waiting = stored.filter((e) => e.notBefore > 0 && !this.gone.has(e.id));
-      this.puts++;
-      try { await Promise.all(waiting.map((e) => this.store.put({ ...e, notBefore: 0 }).catch(() => undefined))); } finally { this.puts--; }
-      const ids = new Set(waiting.map((e) => e.id));
-      for (const e of this.mem) if (ids.has(e.id)) e.notBefore = 0;
-    });
+  sendNow(): Promise<void> {
+    for (const e of this.mem) e.notBefore = 0;
     this.resume();
     return this.running ?? Promise.resolve();
   }

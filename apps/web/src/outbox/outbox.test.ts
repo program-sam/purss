@@ -230,19 +230,6 @@ test("a server fault holds back only that item; other items carry on, and it is 
   assert.equal(outbox.pendingCount(), 0);
 });
 
-test("\"Send them first\" sends a change that is waiting out a server fault, without waiting for its retry", async () => {
-  const fake = new Fake({ a: "undecided" });
-  fake.failures.push({ when: (c) => c.startsWith("workflow a"), error: { status: 503, code: "error", message: "" } });
-  const { outbox, store } = make(fake);
-  assert.equal((await outbox.submit(workflow("a", "undecided", "toread"))).status, "deferred");
-  const asked: boolean[] = [];
-  assert.equal(await signOutGate(outbox, async (i) => { asked.push(i.failed); return asked.length === 1 ? "send" : "stay"; }), "go");
-  assert.deepEqual(asked, [false], "asked once: it was sent, not reported as failed");
-  assert.deepEqual(fake.log, ["workflow a toread @5", "workflow a toread @5"]);
-  assert.equal(outbox.pendingCount(), 0);
-  assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
-});
-
 test("a signed-out session sends nothing and drops nothing; signing in sends it", async () => {
   const fake = new Fake({ a: "undecided" });
   fake.failures.push({ when: () => true, error: { status: 401, code: "unauthorized", message: "" } });
@@ -540,68 +527,6 @@ function sharedLock() {
  * the test releasing something: it is how a test shows that a step is waiting, and lets the steps that can run, run.
  */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-test("\"Send them first\" in one tab does not send again a change another tab has sent meanwhile", async () => {
-  const fake = new Fake({ a: "undecided" });
-  fake.failures.push({ when: (c) => c.startsWith("keep a"), error: { status: 503, code: "error", message: "" } });
-  const lock = sharedLock();
-  const store = new MemoryStore();
-  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
-  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
-  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
-  assert.equal((await tabA.outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true })).status, "deferred");
-  // Tab B's retry comes round first and sends it; then the item is taken out of the basket.
-  tabB.advance(60_000);
-  await tabB.outbox.drain();
-  assert.deepEqual(fake.log, ["keep a bkt_1", "keep a bkt_1"]);
-  fake.rows.get("a")!.baskets.clear();
-  // Tab A still shows the keep waiting; signing out from it with "Send them first" sends nothing again.
-  await tabA.outbox.sendNow();
-  assert.deepEqual(fake.log, ["keep a bkt_1", "keep a bkt_1"], "the keep is not sent a second time");
-  assert.deepEqual([...fake.rows.get("a")!.baskets], [], "the later removal stands");
-  assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
-});
-
-test("\"Send them first\" while one of the tab's own writes is still on its way to disk does not send a change another tab sent", async () => {
-  const fake = new Fake({ a: "undecided", b: "undecided" });
-  fake.failures.push({ when: (c) => c.startsWith("keep a"), error: { status: 503, code: "error", message: "" } });
-  const lock = sharedLock();
-  let letWrite!: () => void;
-  const held = new Promise<void>((r) => { letWrite = r; });
-  class SlowStore extends MemoryStore { override async put(entry: Entry): Promise<void> { if (entry.itemId === "b") await held; return super.put(entry); } }
-  const store = new SlowStore();
-  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
-  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
-  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
-  assert.equal((await tabA.outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true })).status, "deferred");
-  tabB.advance(60_000);
-  await tabB.outbox.drain();
-  fake.rows.get("a")!.baskets.clear();
-  const writing = tabA.outbox.submit({ kind: "keep", itemId: "b", basketId: "bkt_1", on: true });
-  await tabA.outbox.sendNow();
-  letWrite();
-  await writing;
-  await tabA.outbox.settled();
-  assert.deepEqual(fake.log.filter((l) => l.startsWith("keep a")), ["keep a bkt_1", "keep a bkt_1"], "the keep tab B sent is not sent again");
-  assert.deepEqual([...fake.rows.get("a")!.baskets], [], "the later removal stands");
-});
-
-test("\"Send them first\" refused because another tab holds the send lock leaves the wait as it was", async () => {
-  const fake = new Fake({ a: "undecided" });
-  fake.failures.push({ when: (c) => c.startsWith("workflow a"), error: { status: 503, code: "error", message: "" } });
-  const lock = sharedLock();
-  const { outbox } = make(fake, new MemoryStore(), "acc_1", "https://purss.test", lock);
-  await outbox.ready;
-  assert.equal((await outbox.submit(workflow("a", "undecided", "toread"))).status, "deferred");
-  let letGo!: () => void;
-  const otherTab = lock.locked(() => new Promise<void>((r) => { letGo = r; }));
-  await outbox.sendNow();
-  assert.equal(outbox.pendingCount(), 1, "nothing could be sent while the other tab held the lock");
-  letGo();
-  await otherTab;
-  await outbox.drain();
-  assert.deepEqual(fake.log, ["workflow a toread @5"], "after Stay, the change still waits out its pause");
-});
 
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });

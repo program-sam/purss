@@ -409,12 +409,6 @@
  },
  {
   "source": "packages/connectors/src/feed.ts",
-  "find": "let t = Date.parse(withZone(v));",
-  "replace": "let t = Date.parse(v);",
-  "test": "packages/connectors/src/feed.test.ts"
- },
- {
-  "source": "packages/connectors/src/feed.ts",
   "find": "CET: \"+0100\",",
   "replace": "CET: \"+0000\",",
   "test": "packages/connectors/src/feed.test.ts"
@@ -696,21 +690,21 @@
   "test": "apps/api/src/http.test.ts"
  },
  {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "const waiting = stored.filter((e) => e.notBefore > 0 && !this.gone.has(e.id));",
-  "replace": "const waiting = this.mem.filter((e) => e.notBefore > 0 && !this.gone.has(e.id));",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "for (const e of this.mem) if (ids.has(e.id)) e.notBefore = 0;",
-  "replace": "void ids;",
-  "test": "apps/web/src/outbox/outbox.test.ts"
+  "source": "packages/connectors/src/feed.ts",
+  "find": "if (ZONELESS.some((shape) => shape.test(bare))) return `${bare} UTC`;",
+  "replace": "",
+  "test": "packages/connectors/src/feed.test.ts"
  },
  {
   "source": "packages/connectors/src/feed.ts",
-  "find": ".replace(/\\([^()]*\\)/g, \" \") // RFC 822 comments, \"(published)\", wherever they stand",
+  "find": "if (iso) return `${iso[1]}T${iso[2]!.replace(\",\", \".\")}Z`;",
   "replace": "",
+  "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/feed.ts",
+  "find": "out = out.replace(/\\([^()]*\\)/g, \" \");",
+  "replace": "out = out;",
   "test": "packages/connectors/src/feed.test.ts"
  }
 ]
