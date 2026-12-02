@@ -777,7 +777,7 @@ test("legacy 'off' mode reads as the frequency off, legacy 'arrivals' as a weekl
     // Changing one include switch keeps the others.
     setPreferences(app, p.accountId, { notifications: { frequency: "daily", include: { problems: false } } });
     const after: Preferences["notifications"] = getPreferences(app, p.accountId).notifications;
-    assert.deepEqual(after.include, { newItems: "all", problems: false, reminders: true, captures: true, sent: true });
+    assert.deepEqual(after.include, { newItems: "all", problems: false, reminders: true, onThisDay: false, captures: true, sent: true });
   } finally { cleanup(); }
 });
 

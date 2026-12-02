@@ -161,8 +161,10 @@ export type NotificationInclude = {
   newItems: "all" | string[];
   /** Sources that stop working. */
   problems: boolean;
-  /** "On this day" reminders. */
+  /** The days set with Remind me. */
   reminders: boolean;
+  /** "On this day": a notification when Home shows notes about what was kept on this date in earlier years. Off until chosen. */
+  onThisDay: boolean;
   /** Readable-text copies that could not be saved. */
   captures: boolean;
   /** Something sent to this person by someone else (Send): a card to act on, and the notification that opens it. Off, none is made. */
@@ -199,7 +201,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   welcomeAsked: false,
   notifications: {
     mode: "inapp", frequency: "weekly", digestTime: "08:00", digestDay: 1,
-    include: { newItems: "all", problems: true, reminders: true, captures: true, sent: true },
+    include: { newItems: "all", problems: true, reminders: true, onThisDay: false, captures: true, sent: true },
     quietStart: null, quietEnd: null, previews: false, emailReminders: false, emailDigest: true,
   },
   timezone: null,

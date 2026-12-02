@@ -889,7 +889,9 @@ On this day notes below.
 
 **On this day.** Home sometimes shows a quiet note about something you kept on this date in an
 earlier year. Hide or snooze each one, or turn them off in *Settings → General → Anniversary
-reminders*. The bell says "On this day" for these.
+reminders*. The bell, and so a phone or a browser alert, says "On this day" for these only if you
+tick **On this day** under *Settings → Notifications and New → What about*, which is off until you do.
+The notes on Home are the same either way.
 
 ## Notifications
 
@@ -904,9 +906,9 @@ The bell lists what you chose to be told about. *Settings → Notifications and 
   each a link to open it. It shows titles even when titles in notifications are off (it goes only
   to you), but never those of private sources.
 - **What about:** new items from every collection shown on Home, or only from the collections you
-  tick; sources that stop working; reminders ("On this day" notes and the days you set with
-  [Remind me](#reminders)); readable copies that couldn't be made. These come whatever the digest setting,
-  also with *Never*.
+  tick; sources that stop working; the days you set with [Remind me](#reminders); **On this day**
+  notes (off until you tick it); readable copies that couldn't be made. These come whatever the
+  digest setting, also with *Never*.
   Collections you hide from Home are left out unless you tick them. **Cards for what people send me** (under *Send*) are listed with
   these: see [Sent to you](#sent-to-you). A source's own setting wins:
   *Mute* never notifies; *Notify me* tells you as items arrive, also with *Never* (at most one

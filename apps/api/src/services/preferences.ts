@@ -17,6 +17,7 @@ const notificationsPatch = z.object({
     newItems: z.union([z.literal("all"), z.array(z.string()).max(200)]),
     problems: z.boolean(),
     reminders: z.boolean(),
+    onThisDay: z.boolean(),
     captures: z.boolean(),
     sent: z.boolean(),
   }).partial(),
