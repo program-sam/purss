@@ -7,7 +7,7 @@ import { showsSavedCopy, useOfflineStatus } from "../../offline/status.ts";
 import { useOverlays } from "../../state/overlays.tsx";
 import { useToasts } from "../../state/toasts.tsx";
 import { publicationForQuery } from "../shared/api.ts";
-import { sendOffer, copyableLink } from "./send-model.ts";
+import { copyRow, sendOffer, copyableLink } from "./send-model.ts";
 import type { SendOffer, SendTarget, ShareTarget } from "./send-model.ts";
 import { sendStatusQuery, sendabilityQuery, useSendAccount } from "./send-api.ts";
 import "./send.css";
@@ -49,7 +49,8 @@ export function ShareDialog({ target }: { target: ShareTarget }) {
 
   const offer: SendOffer = sendOffer({ online, status: status.data, failed: status.isError || send.isError, sendability: send.data });
   const live = !!publication && publication.status === "published" && !publication.problem && !publication.takenDown;
-  const copyUrl = own ? copyableLink(own.copyUrl) : live ? copyableLink(publication?.publicUrl) : null;
+  const copyOffer = copyRow({ own: !!own, ownUrl: own?.copyUrl, pageUrl: publication?.publicUrl, live });
+  const copyUrl = copyOffer?.url ?? null;
   const sendTarget: SendTarget | null = own ? { kind: own.kind, id: own.id, name: own.name, copyUrl, iconUrl: own.iconUrl } : null;
 
   async function copy() {
@@ -71,7 +72,7 @@ export function ShareDialog({ target }: { target: ShareTarget }) {
           <Row id={`${id}-pub`} title={t.publishTitle} label={manageable ? t.manageButton : t.publishButton} reason={publishReason} wait={pub.isPending}
             onPress={() => ov.open({ kind: "publish", target: target.kind as "basket" | "collection", targetId: target.id, name: target.name })} />
         )}
-        {copyUrl ? <Row id={`${id}-copy`} title={own ? t.copyTitle.original : t.copyTitle.published} label={t.copyButton} onPress={() => void copy()} /> : null}
+        {copyOffer ? <Row id={`${id}-copy`} title={t.copyTitle[copyOffer.kind]} label={t.copyButton} reason={copyUrl ? null : t.why.noLink} onPress={() => void copy()} /> : null}
       </ul>
     </Dialog>
   );

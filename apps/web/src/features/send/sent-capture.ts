@@ -5,7 +5,8 @@
  * and it goes on guarding the address after that: a second link opened in the same tab changes only the fragment, and the router would
  * read it on `popstate`, so the same scrubbing listens in the capture phase, ahead of every listener the app adds later. The token is kept
  * in memory, and in the state of the history entry (never the address) so the same tab can reload or go back to the page and show the card
- * again; never in storage, a query, `next` or an error.
+ * again; never in storage, a query, `next` or an error. The entry also says which session saved it (the account's id, or "" for no one
+ * signed in), and the page uses the token only for the session that saved it: another account in this tab, or in another tab, finds none.
  */
 
 /** What the server issues: 32 random bytes in base64url. */
@@ -17,19 +18,44 @@ export function tokenFromHash(hash: string): string | null {
   return TOKEN.test(t) ? t : null;
 }
 
-/** The name the token goes under in a history entry's state. */
+/** The names the token, and the session that saved it, go under in a history entry's state. */
 const STATE_KEY = "purssSentToken";
+const SESSION_KEY = "purssSentSession";
 
-/** The token a history entry's state carries, or null when it carries none (or something that isn't one). */
-export function tokenInHistory(state: unknown): string | null {
+/** A token the page holds, and the session it belongs to: null until the page knows who is signed in and says so. */
+export type HeldToken = { token: string; session: string | null };
+
+export const sameHeld = (a: HeldToken | null, b: HeldToken | null): boolean => (a === null || b === null ? a === b : a.token === b.token && a.session === b.session);
+
+/** The token a history entry's state carries, with the session that saved it; null when it carries none (or something that isn't one). */
+export function heldInHistory(state: unknown): HeldToken | null {
   if (typeof state !== "object" || state === null) return null;
-  const kept = (state as Record<string, unknown>)[STATE_KEY];
-  return typeof kept === "string" && TOKEN.test(kept) ? kept : null;
+  const record = state as Record<string, unknown>;
+  const token = record[STATE_KEY];
+  if (typeof token !== "string" || !TOKEN.test(token)) return null;
+  const session = record[SESSION_KEY];
+  return { token, session: typeof session === "string" ? session : null };
 }
 
-/** A history entry's state with the token in it, whatever else the state holds. */
-export function stateWithToken(state: unknown, token: string): Record<string, unknown> {
-  return { ...(typeof state === "object" && state !== null ? state : {}), [STATE_KEY]: token };
+/** A history entry's state with the token (and the session it belongs to, once known) in it, whatever else the state holds. */
+export function stateWithToken(state: unknown, token: string, session: string | null = null): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...(typeof state === "object" && state !== null ? state : {}), [STATE_KEY]: token };
+  if (session === null) delete next[SESSION_KEY]; else next[SESSION_KEY] = session;
+  return next;
+}
+
+/** A history entry's state without the token or its session, whatever else the state holds. */
+export function stateWithoutToken(state: unknown): unknown {
+  if (typeof state !== "object" || state === null) return state;
+  const { [STATE_KEY]: _token, [SESSION_KEY]: _session, ...rest } = state as Record<string, unknown>;
+  return rest;
+}
+
+/** What the page does with the token it holds, given who is signed in (`session`: the account's id, "" for no one, null while that is being asked). */
+export function judgeToken(held: HeldToken | null, session: string | null): "none" | "wait" | "refuse" | "use" {
+  if (!held) return "none";
+  if (session === null) return "wait";
+  return held.session !== null && held.session !== session ? "refuse" : "use";
 }
 
 export type SentLocation = { pathname: string; search: string; hash: string };
@@ -45,15 +71,20 @@ export function captureFragment(at: SentLocation, replace: (url: string, token: 
   return token;
 }
 
-/** What holds a token and tells the page when there is a new one. */
+/** What holds a token and tells the page when there is a new one, or none. */
 export function createTokenHolder() {
-  let held: string | null = null;
+  let held: HeldToken | null = null;
   const listeners = new Set<() => void>();
+  const tell = () => { for (const fn of listeners) fn(); };
   return {
-    take(token: string): void { held = token; for (const fn of listeners) fn(); },
-    get: (): string | null => held,
+    take(token: string, session: string | null = null): void { held = { token, session }; tell(); },
+    get: (): HeldToken | null => held,
+    /** Say which session the token belongs to, if it is still this token. */
+    bind(token: string, session: string): void { if (held?.token === token && held.session !== session) { held = { token, session }; tell(); } },
     /** Forget it, but only if it is still this one (a newer link's token stays). */
-    drop(token: string | null): void { if (token !== null && held === token) held = null; },
+    drop(token: string | null): void { if (token !== null && held?.token === token) held = null; },
+    /** Forget whatever is held, and tell the page. */
+    clear(): void { if (held) { held = null; tell(); } },
     subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
 }
@@ -77,8 +108,8 @@ export function installCapture(win: CaptureWindow, o: { sentPath: string; holder
     }, (path) => path === o.sentPath);
     if (found) { o.holder.take(found); return; }
     if (win.location.pathname !== o.sentPath) return;
-    const kept = tokenInHistory(win.history.state);
-    if (kept && o.holder.get() !== kept) o.holder.take(kept);
+    const kept = heldInHistory(win.history.state);
+    if (kept && !sameHeld(o.holder.get(), kept)) o.holder.take(kept.token, kept.session);
   };
   take();
   // In the capture phase, so they run before the router's own popstate listener, which is added later and reads the address.
@@ -87,19 +118,38 @@ export function installCapture(win: CaptureWindow, o: { sentPath: string; holder
   o.start();
 }
 
+/** Reads and writes the state of the current history entry, without touching the address. */
+export type EntryState = { read(): unknown; write(state: unknown): void };
+
 /**
- * Put the token back into this history entry's state when something else has replaced the state without it: the router does, when it starts
- * on an entry whose state it doesn't know (it makes one of its own). The address is not touched, and the router is not told.
+ * The page knows who is signed in: say so. The token is held for that session, and the entry's state keeps both, put back when something else
+ * has replaced the state without them (the router does, when it starts on an entry whose state it doesn't know).
  */
-export function keepSentToken(token: string): void {
-  if (typeof window === "undefined" || tokenInHistory(window.history.state) === token) return;
-  History.prototype.replaceState.call(window.history, stateWithToken(window.history.state, token), "");
+export function bindToken(holder: ReturnType<typeof createTokenHolder>, entry: EntryState, token: string, session: string): void {
+  holder.bind(token, session);
+  const kept = heldInHistory(entry.read());
+  if (!kept || kept.token !== token || kept.session !== session) entry.write(stateWithToken(entry.read(), token, session));
 }
+
+/** The account changed: forget the token, in memory and in the current history entry. The page is told. */
+export function forgetToken(holder: ReturnType<typeof createTokenHolder>, entry: EntryState): void {
+  // The entry first: whoever the holder tells reads the entry when it has nothing in memory.
+  if (heldInHistory(entry.read())) entry.write(stateWithoutToken(entry.read()));
+  holder.clear();
+}
+
+/** The current history entry's state, written without telling the router and without changing the address. */
+const here: EntryState | null = typeof window === "undefined" ? null : {
+  read: () => window.history.state,
+  write: (state) => { History.prototype.replaceState.call(window.history, state, ""); },
+};
 
 /** The one place the token is held, for the page that shows the card. */
 export const sentTokens = createTokenHolder();
 /** The token for the page: the one held in memory, or else the one the history entry carries (a page that starts again keeps its card). */
-export const heldSentToken = (): string | null => sentTokens.get() ?? tokenInHistory(typeof window === "undefined" ? null : window.history.state);
+export const heldSentToken = (): HeldToken | null => sentTokens.get() ?? heldInHistory(here?.read());
 export const subscribeSentToken = sentTokens.subscribe;
 /** Forget it (after the page has used it, or when the person leaves), unless a newer link has replaced it. */
 export const dropSentToken = sentTokens.drop;
+export const bindSentToken = (token: string, session: string): void => { if (here) bindToken(sentTokens, here, token, session); };
+export const forgetSentToken = (): void => { if (here) forgetToken(sentTokens, here); else sentTokens.clear(); };

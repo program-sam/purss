@@ -206,7 +206,7 @@ export function AdminSendPanel() {
     <div className="fx-stack">
       <Section title={t.status.title} hint={t.status.hint}>
         {o.hold ? <Hold hold={o.hold} /> : null}
-        {!o.enabled ? <p className="state note"><Icon name="info" /><span>{t.status.offNote}</span></p> : null}
+        {!o.enabled ? <p className="state note"><Icon name="info" /><span>{o.originProblem ? t.status.badOrigin : t.status.offNote}</span></p> : null}
         {o.enabled && !o.mailConfigured ? <p className="state note"><Icon name="info" /><span>{t.status.noMail}</span></p> : null}
         <Facts items={[
           { label: t.status.title, value: o.enabled && !o.hold ? t.status.on : t.status.off },

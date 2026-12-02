@@ -1,17 +1,18 @@
 import { useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SEND_NOTE_MAX } from "@purss/domain";
-import type { SendPersonDTO } from "@purss/domain";
+import type { SendPeopleDTO, SendPersonDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Dialog, Field, Icon } from "@purss/ui";
 import { del, messageOf, post } from "../../api/client.ts";
 import { showsSavedCopy, useOfflineStatus } from "../../offline/status.ts";
 import { useOverlays } from "../../state/overlays.tsx";
+import { sameSession } from "../../state/session-change.ts";
 import { useToasts } from "../../state/toasts.tsx";
 import { AddressBox } from "./AddressBox.tsx";
 import { SendCard } from "./SendCard.tsx";
 import { sendPeopleQuery, sendStatusQuery, sendabilityQuery, skeys, useSendAccount } from "./send-api.ts";
-import { charactersLeft, copyableLink, looksLikeAddress, requestIdFor, sendFingerprint, sendOffer } from "./send-model.ts";
+import { charactersLeft, copyableLink, looksLikeAddress, requestIdFor, sendFingerprint, sendOffer, withoutPerson } from "./send-model.ts";
 import type { SendTarget } from "./send-model.ts";
 import "./send.css";
 
@@ -47,11 +48,14 @@ export function SendDialog({ target }: { target: SendTarget }) {
   async function submit() {
     if (!ready || pressed.current) return;
     pressed.current = true;
+    const here = sameSession();
     setBusy(true); setError("");
     request.current = requestIdFor(request.current, sendFingerprint({ kind: target.kind, targetId: target.id, address, note }));
     try {
       await post("/api/sends", { requestId: request.current.id, kind: target.kind, targetId: target.id, address: address.trim(), note: note.trim() || null });
       void qc.invalidateQueries({ queryKey: skeys.people(account) });
+      // The account may have changed while the request was out: the popup is gone and what is open now is someone else's.
+      if (!here()) return;
       ov.close();
       toast(t.sent);
     } catch (err) { setError(messageOf(err)); setBusy(false); pressed.current = false; }
@@ -65,7 +69,11 @@ export function SendDialog({ target }: { target: SendTarget }) {
    * is asked for again afterwards, and only this account's list of remembered addresses; a failure is the address box's to say.
    */
   async function forget(p: SendPersonDTO) {
-    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } finally { void qc.invalidateQueries({ queryKey: skeys.people(account) }); }
+    try {
+      await del(`/api/sends/people/${encodeURIComponent(p.id)}`);
+      // It is gone now: the rows show that at once, whether or not asking for the list again works.
+      qc.setQueryData(skeys.people(account), (data: SendPeopleDTO | undefined) => withoutPerson(data, p.id));
+    } finally { void qc.invalidateQueries({ queryKey: skeys.people(account) }); }
   }
 
   const reason = offer.state === "why" ? app.send.share.why[offer.why] : offer.state === "failed" ? messageOf(status.error ?? thing.error) : null;

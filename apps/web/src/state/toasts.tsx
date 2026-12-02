@@ -10,6 +10,7 @@ import type { UndoResult } from "../api/types.ts";
 import { isTypingTarget, isUndoKey } from "../lib/keys.ts";
 import { keyboardLikely } from "../lib/keyboard.ts";
 import { cue } from "../lib/sound.ts";
+import { useSessionEpoch } from "./session-change.ts";
 
 /** How long a message that offers Undo (or another action) stays: long enough to find it with the keyboard. */
 const ACTION_TOAST_MS = 20_000;
@@ -79,9 +80,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     arm(next);
   }, [arm]);
 
+  const sayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const say = useCallback((message: string) => {
     setAnnounce("");
-    setTimeout(() => setAnnounce(message), 30);
+    if (sayTimer.current) clearTimeout(sayTimer.current);
+    sayTimer.current = setTimeout(() => { sayTimer.current = null; setAnnounce(message); }, 30);
   }, []);
 
   const toast = useCallback((message: string, opts: ToastOptions = {}) => {
@@ -104,6 +107,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [qc, show, dismiss, say]);
 
   useEffect(() => clear, [clear]);
+
+  // The account changed under this page (another tab signed out or in): what was shown or announced was about the old account (an Undo for its change among it), and goes.
+  // A message that belongs to the app (a sticky one, such as "A new version is ready") stays.
+  const epoch = useSessionEpoch();
+  const seenEpoch = useRef(epoch);
+  useEffect(() => {
+    if (epoch === seenEpoch.current) return;
+    seenEpoch.current = epoch;
+    if (sayTimer.current) { clearTimeout(sayTimer.current); sayTimer.current = null; }
+    setAnnounce("");
+    if (live.current && !live.current.sticky) dismiss();
+  }, [epoch, dismiss]);
 
   // Ctrl/Cmd+Z presses Undo on the message that is showing.
   const showing = useRef<Live | null>(null);

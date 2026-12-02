@@ -4,8 +4,8 @@ import type { SendPersonDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Icon } from "@purss/ui";
 import { messageOf } from "../../api/client.ts";
-import { moveCursor, suggestionsFor } from "./send-model.ts";
-import type { GridCursor } from "./send-model.ts";
+import { highlightedRow, moveHighlight, suggestionsFor } from "./send-model.ts";
+import type { Highlight } from "./send-model.ts";
 import "./send.css";
 
 const t = app.send.combo;
@@ -24,14 +24,16 @@ export function AddressBox({ id, value, onChange, people, onForget, describedBy,
   const uid = useId();
   const listId = `${uid}-list`, helpId = `${uid}-help`;
   const [open, setOpen] = useState(false);
-  const [cursor, setCursor] = useState<GridCursor>(null);
+  const [cursor, setCursor] = useState<Highlight>(null);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const list = suggestionsFor(people, value);
   const showing = open && list.length > 0;
   const addr = (i: number) => `${uid}-a${i}`, x = (i: number) => `${uid}-x${i}`;
-  const here = showing && cursor && cursor.row < list.length ? cursor : null;
+  // The highlight follows the address it is on, not its place in the list: a list asked for again may drop a row above it. If its address is gone, there is none.
+  const at = showing ? highlightedRow(list, cursor) : -1;
+  const here = cursor && at >= 0 ? { row: at, cell: cursor.cell } : null;
 
   // Say how many suggestions there are when the list appears or changes; nothing while it is closed.
   const count = showing ? list.length : 0;
@@ -61,10 +63,10 @@ export function AddressBox({ id, value, onChange, people, onForget, describedBy,
       if (!list.length) return;
       e.preventDefault();
       setOpen(true);
-      setCursor(moveCursor(showing ? here : null, list.length, e.key));
+      setCursor(moveHighlight(list, showing ? cursor : null, e.key));
     } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && here) {
       e.preventDefault();
-      setCursor(moveCursor(here, list.length, e.key));
+      setCursor(moveHighlight(list, cursor, e.key));
     } else if (e.key === "Enter") {
       e.preventDefault();
       const p = here ? list[here.row] : undefined;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { moveCursor, stepActive, cardAction, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
+import { copyRow, highlightedRow, moveHighlight, stepActive, withoutBlock, withoutPerson, cardAction, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -20,6 +20,14 @@ test("Send is offered only when everything allows it, and otherwise says the fir
     assert.deepEqual(sendOffer({ ...base, sendability: { sendable: false, blocked, card: null } }), { state: "why", why }, blocked);
   }
   assert.deepEqual(sendOffer({ ...base, status: { ...ok, available: false, unavailable: "unconfirmed" }, sendability: { sendable: false, blocked: "private", card: null } }), { state: "why", why: "unconfirmed" }, "the person's own part comes before the thing's");
+});
+
+test("an item or a source always has a Copy row, unavailable when there is no address; a basket or collection only once it is published", () => {
+  assert.deepEqual(copyRow({ own: true, ownUrl: "https://example.org/a", pageUrl: undefined, live: false }), { kind: "original", url: "https://example.org/a" });
+  for (const none of [null, undefined, "", "bridge:abc", "javascript:alert(1)"]) assert.deepEqual(copyRow({ own: true, ownUrl: none, pageUrl: undefined, live: false }), { kind: "original", url: null }, `an episode with no page of its own (${String(none)}) keeps the row, with nothing to copy`);
+  assert.deepEqual(copyRow({ own: false, ownUrl: undefined, pageUrl: "https://purss.example/p/x", live: true }), { kind: "published", url: "https://purss.example/p/x" });
+  assert.equal(copyRow({ own: false, ownUrl: undefined, pageUrl: "https://purss.example/p/x", live: false }), null, "a page that isn't live has nothing to copy");
+  assert.equal(copyRow({ own: false, ownUrl: undefined, pageUrl: null, live: true }), null);
 });
 
 test("Copy link offers web addresses only", () => {
@@ -71,18 +79,42 @@ test("the arrow keys move the highlight through the suggestions and wrap", () =>
   assert.equal(stepActive(0, 0, 1), -1, "nothing to move through");
 });
 
-test("the arrow keys move a cursor over the rows and their remove buttons", () => {
-  assert.deepEqual(moveCursor(null, 3, "ArrowDown"), { row: 0, cell: 0 });
-  assert.deepEqual(moveCursor(null, 3, "ArrowUp"), { row: 2, cell: 0 });
-  assert.deepEqual(moveCursor({ row: 0, cell: 0 }, 3, "ArrowRight"), { row: 0, cell: 1 }, "Right reaches the remove button");
-  assert.deepEqual(moveCursor({ row: 0, cell: 1 }, 3, "ArrowRight"), { row: 0, cell: 1 }, "and stops there");
-  assert.deepEqual(moveCursor({ row: 1, cell: 1 }, 3, "ArrowLeft"), { row: 1, cell: 0 });
-  assert.deepEqual(moveCursor({ row: 1, cell: 0 }, 3, "ArrowLeft"), { row: 1, cell: 0 });
-  assert.deepEqual(moveCursor({ row: 1, cell: 1 }, 3, "ArrowDown"), { row: 2, cell: 0 }, "another row starts at its address");
-  assert.deepEqual(moveCursor({ row: 2, cell: 0 }, 3, "ArrowDown"), { row: 0, cell: 0 }, "and wraps");
-  assert.equal(moveCursor(null, 3, "ArrowRight"), null, "with nothing highlighted the caret moves as usual");
-  assert.equal(moveCursor(null, 0, "ArrowDown"), null);
-  assert.equal(moveCursor({ row: 4, cell: 1 }, 2, "ArrowRight"), null, "a row that is gone leaves nothing highlighted");
+test("the arrow keys move a highlight over the addresses and their remove buttons", () => {
+  const rows = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.deepEqual(moveHighlight(rows, null, "ArrowDown"), { id: "a", cell: 0 });
+  assert.deepEqual(moveHighlight(rows, null, "ArrowUp"), { id: "c", cell: 0 });
+  assert.deepEqual(moveHighlight(rows, { id: "a", cell: 0 }, "ArrowRight"), { id: "a", cell: 1 }, "Right reaches the remove button");
+  assert.deepEqual(moveHighlight(rows, { id: "a", cell: 1 }, "ArrowRight"), { id: "a", cell: 1 }, "and stops there");
+  assert.deepEqual(moveHighlight(rows, { id: "b", cell: 1 }, "ArrowLeft"), { id: "b", cell: 0 });
+  assert.deepEqual(moveHighlight(rows, { id: "b", cell: 0 }, "ArrowLeft"), { id: "b", cell: 0 });
+  assert.deepEqual(moveHighlight(rows, { id: "b", cell: 1 }, "ArrowDown"), { id: "c", cell: 0 }, "another row starts at its address");
+  assert.deepEqual(moveHighlight(rows, { id: "c", cell: 0 }, "ArrowDown"), { id: "a", cell: 0 }, "and wraps");
+  assert.equal(moveHighlight(rows, null, "ArrowRight"), null, "with nothing highlighted the caret moves as usual");
+  assert.equal(moveHighlight([], null, "ArrowDown"), null);
+  assert.equal(moveHighlight(rows, { id: "gone", cell: 1 }, "ArrowRight"), null, "an address that is gone leaves nothing highlighted");
+  assert.deepEqual(moveHighlight(rows, { id: "gone", cell: 1 }, "ArrowDown"), { id: "a", cell: 0 }, "and Down starts again from the top");
+});
+
+test("the highlight stays on its address when the list changes under it, and is gone with the address", () => {
+  const before = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const on = { id: "b", cell: 0 as const };
+  assert.equal(highlightedRow(before, on), 1);
+  // A refetch drops the row above: the highlight is still on b, now the first row, and Down goes to c (it would have been the list's end, from index 1, had it followed the place).
+  const after = [{ id: "b" }, { id: "c" }];
+  assert.equal(highlightedRow(after, on), 0, "still b");
+  assert.deepEqual(moveHighlight(after, on, "ArrowDown"), { id: "c", cell: 0 });
+  assert.equal(highlightedRow([{ id: "a" }, { id: "c" }], on), -1, "b itself is gone: nothing is highlighted, so Enter or Shift+Delete can't act on a neighbour");
+  assert.equal(highlightedRow(before, null), -1);
+});
+
+test("what the lists show at once when one is removed, before they are asked for again", () => {
+  const data = { remember: true, people: [{ id: "p1", address: "a@x.test", lastSentAt: "t" }, { id: "p2", address: "b@x.test", lastSentAt: "t" }] };
+  assert.deepEqual(withoutPerson(data, "p1")!.people.map((p) => p.id), ["p2"]);
+  assert.equal(withoutPerson(data, "p1")!.remember, true);
+  assert.deepEqual(withoutPerson(data, null)!.people, []);
+  assert.equal(withoutPerson(undefined, "p1"), undefined, "nothing cached, nothing to change");
+  assert.deepEqual(data.people.length, 2, "the cached answer itself is not changed");
+  assert.deepEqual(withoutBlock([{ id: "b1", senderName: "A", senderAddress: "a@x.test", createdAt: "t" }, { id: "b2", senderName: "B", senderAddress: "b@x.test", createdAt: "t" }], "b1")!.map((b) => b.id), ["b2"]);
 });
 
 test("the note says how many characters are left only in its last twenty", () => {

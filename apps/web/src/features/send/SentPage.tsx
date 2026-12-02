@@ -7,10 +7,11 @@ import { ApiError } from "../../api/client.ts";
 import { inApp } from "../../app-base.ts";
 import { useNav } from "../../nav.ts";
 import { useOverlays } from "../../state/overlays.tsx";
+import { useSessionEpoch } from "../../state/session-change.ts";
 import { SendCard } from "./SendCard.tsx";
 import { previewSend } from "./send-api.ts";
 import { cardOpens, copyableLink, pageActions } from "./send-model.ts";
-import { dropSentToken, heldSentToken, keepSentToken, subscribeSentToken } from "./sent-capture.ts";
+import { bindSentToken, dropSentToken, forgetSentToken, heldSentToken, judgeToken, sameHeld, subscribeSentToken } from "./sent-capture.ts";
 import "./send.css";
 
 const t = app.send.page;
@@ -26,13 +27,23 @@ type Phase = { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | 
  * token at all, it says to open the link in the email again.
  */
 export function SentPage() {
-  // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown.
-  const [token, setToken] = useState(heldSentToken);
-  useEffect(() => subscribeSentToken(() => { const next = heldSentToken(); if (next) setToken(next); }), []);
-  return <SentFor key={token ?? "none"} token={token} />;
+  const epoch = useSessionEpoch();
+  const answer = useSession().data;
+  // Who is signed in ("" for no one), once it is known: the token is used only for the session that saved it.
+  const session = answer ? answer.account?.id ?? "" : null;
+  // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown. An account change takes the token away.
+  const [held, setHeld] = useState(heldSentToken);
+  useEffect(() => subscribeSentToken(() => setHeld((now) => { const next = heldSentToken(); return sameHeld(now, next) ? now : next; })), []);
+  const verdict = judgeToken(held, session);
+  // An entry saved by another session is refused, and what it held is forgotten.
+  useEffect(() => { if (verdict === "refuse") forgetSentToken(); }, [verdict]);
+  const token = verdict === "use" ? held!.token : null;
+  // The router replaced the entry's state when it started, without the token; the entry keeps it, with its session, so a reload of the tab shows the card again.
+  useEffect(() => { if (token && session !== null) bindSentToken(token, session); }, [token, session]);
+  return <SentFor key={`${epoch}:${token ?? "none"}`} token={token} waiting={verdict === "wait"} />;
 }
 
-function SentFor({ token }: { token: string | null }) {
+function SentFor({ token, waiting }: { token: string | null; waiting: boolean }) {
   const session = useSession().data;
   const signedIn = session?.state === "signed_in";
   const overlays = useOverlays();
@@ -43,8 +54,6 @@ function SentFor({ token }: { token: string | null }) {
   const settled = phase.name === "shown" || phase.name === "expired";
   useEffect(() => { if (settled) heading.current?.focus(); }, [settled]);
   useEffect(() => () => dropSentToken(token), [token]);
-  // The router replaced the entry's state when it started, without the token; the entry keeps it so a reload of the tab shows the card again.
-  useEffect(() => { if (token) keepSentToken(token); }, [token]);
   useEffect(() => {
     if (!token) return;
     let live = true;
@@ -73,8 +82,8 @@ function SentFor({ token }: { token: string | null }) {
         <section className="sp-panel" aria-labelledby="sp-h">
           <h1 id="sp-h" ref={heading} tabIndex={-1}>{t.title}</h1>
           <div aria-live="polite" style={{ display: "grid", gap: 16 }}>
-            {!token ? <p className="lead">{t.noLink}</p> : null}
-            {token && phase.name === "loading" ? <p className="state" role="status"><span className="spin" aria-hidden="true" /><span className="sr">{app.words.loading}</span></p> : null}
+            {!token && !waiting ? <p className="lead">{t.noLink}</p> : null}
+            {waiting || (token && phase.name === "loading") ? <p className="state" role="status"><span className="spin" aria-hidden="true" /><span className="sr">{app.words.loading}</span></p> : null}
             {phase.name === "expired" ? <p className="lead">{t.expired}</p> : null}
             {phase.name === "unreachable" ? (
               <>

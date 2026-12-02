@@ -1,15 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { SendBlockDTO, SendPersonDTO } from "@purss/domain";
+import type { SendBlockDTO, SendPeopleDTO, SendPersonDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Check, Icon } from "@purss/ui";
 import { del, messageOf } from "../../api/client.ts";
 import { showsSavedCopy, useOfflineStatus } from "../../offline/status.ts";
 import { useSavePreferences } from "../../state/prefs.ts";
 import { usePurss } from "../../state/purss.tsx";
+import { sameSession } from "../../state/session-change.ts";
 import { useToasts } from "../../state/toasts.tsx";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { sendBlocksQuery, sendPeopleQuery, sendStatusQuery, skeys, useSendAccount } from "./send-api.ts";
-import { settingsParts } from "./send-model.ts";
+import { settingsParts, withoutBlock, withoutPerson } from "./send-model.ts";
 import "./send.css";
 
 const t = app.send.settings;
@@ -70,17 +71,34 @@ export function SendSettings() {
   const parts = settingsParts({ unavailable: status.data?.unavailable, remember: ws.prefs.rememberAddresses && online, people: people.data?.people.length ?? 0, blocks: blocks.data?.length ?? 0 });
   if (!parts.toggles && !parts.addresses && !parts.blocked) return null;
 
+  // What is said when a request answers is said only if this page is still the account's it was asked for: the announcement and the toasts are outside the frame that another tab's sign-in starts afresh.
   async function forget(p: SendPersonDTO) {
-    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); say(app.send.combo.removed(p.address)); }
-    catch (err) { toast(messageOf(err), { tone: "error" }); }
+    const here = sameSession();
+    try {
+      await del(`/api/sends/people/${encodeURIComponent(p.id)}`);
+      // It is gone now: the list shows that at once, whether or not asking for it again works.
+      qc.setQueryData(skeys.people(account), (data: SendPeopleDTO | undefined) => withoutPerson(data, p.id));
+      if (here()) say(app.send.combo.removed(p.address));
+    }
+    catch (err) { if (here()) toast(messageOf(err), { tone: "error" }); }
     void qc.invalidateQueries({ queryKey: skeys.people(account) });
   }
   async function forgetAll() {
-    try { await del("/api/sends/people"); toast(t.forgotAll); } catch (err) { toast(messageOf(err), { tone: "error" }); }
+    const here = sameSession();
+    try {
+      await del("/api/sends/people");
+      qc.setQueryData(skeys.people(account), (data: SendPeopleDTO | undefined) => withoutPerson(data, null));
+      if (here()) toast(t.forgotAll);
+    } catch (err) { if (here()) toast(messageOf(err), { tone: "error" }); }
     void qc.invalidateQueries({ queryKey: skeys.people(account) });
   }
   async function unblock(b: SendBlockDTO) {
-    try { await del(`/api/sends/blocks/${encodeURIComponent(b.id)}`); toast(t.unblocked); } catch (err) { toast(messageOf(err), { tone: "error" }); }
+    const here = sameSession();
+    try {
+      await del(`/api/sends/blocks/${encodeURIComponent(b.id)}`);
+      qc.setQueryData(skeys.blocks(account), (data: SendBlockDTO[] | undefined) => withoutBlock(data, b.id));
+      if (here()) toast(t.unblocked);
+    } catch (err) { if (here()) toast(messageOf(err), { tone: "error" }); }
     void qc.invalidateQueries({ queryKey: skeys.blocks(account) });
   }
   async function remember(on: boolean) {

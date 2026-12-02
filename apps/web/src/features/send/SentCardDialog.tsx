@@ -10,6 +10,7 @@ import { keptMessage } from "../../dialogs/KeepPage.tsx";
 import { useNav } from "../../nav.ts";
 import { useOverlays } from "../../state/overlays.tsx";
 import { usePurss } from "../../state/purss.tsx";
+import { sameSession } from "../../state/session-change.ts";
 import { useToasts } from "../../state/toasts.tsx";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { SendCard } from "./SendCard.tsx";
@@ -40,6 +41,7 @@ function KeepStep({ card, onDone, onBack }: { card: ReceivedCardDTO; onDone: () 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function keep() {
+    const here = sameSession();
     setBusy(true); setError("");
     try {
       let basketId = choice;
@@ -53,6 +55,7 @@ function KeepStep({ card, onDone, onBack }: { card: ReceivedCardDTO; onDone: () 
       refreshPurss(qc);
       void qc.invalidateQueries({ queryKey: skeys.all });
       void qc.invalidateQueries({ queryKey: keys.notifications });
+      if (!here()) return;
       onDone();
       toast(keptMessage(out, basketName), { actions: [{ label: app.words.open, onSelect: () => nav.go({ t: "b", id: basketId }, { item: out.itemId }) }] });
     } catch (err) { setError(messageOf(err)); setBusy(false); }
@@ -130,8 +133,9 @@ export function SentCardDialog({ id }: { id: string }) {
   };
   /** Run a change to the card; when it is done the popup closes with a word about it. */
   async function run(change: () => Promise<unknown>, done: string) {
+    const here = sameSession();
     setBusy(true); setError("");
-    try { await change(); refresh(); ov.close(); toast(done); } catch (err) { setError(messageOf(err)); setBusy(false); }
+    try { await change(); refresh(); if (!here()) return; ov.close(); toast(done); } catch (err) { setError(messageOf(err)); setBusy(false); }
   }
   const handled = () => { void post(`/api/sends/cards/${encodeURIComponent(id)}/handle`).then(refresh, () => undefined); };
 

@@ -1,4 +1,4 @@
-import type { NotificationDTO, SendCardContent, SendKind, SendPersonDTO, SendStatusDTO, SendabilityDTO } from "@purss/domain";
+import type { NotificationDTO, SendBlockDTO, SendCardContent, SendKind, SendPeopleDTO, SendPersonDTO, SendStatusDTO, SendabilityDTO } from "@purss/domain";
 
 /*
  * Send's rules that need no page: which options Share offers and why one isn't available, the request id of one pressing of Send,
@@ -37,6 +37,16 @@ export function sendOffer(i: { online: boolean; status: SendStatusDTO | undefine
 export function copyableLink(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try { const u = new URL(raw); return u.protocol === "http:" || u.protocol === "https:" ? u.href : null; } catch { return null; }
+}
+
+/**
+ * The Copy row of Share. An item or a source always has one: when it has no address to copy (an episode whose feed gives only its audio file,
+ * a source with no site) the row stays and its button is unavailable, with the reason. A basket or collection has one once it is published.
+ */
+export function copyRow(i: { own: boolean; ownUrl: string | null | undefined; pageUrl: string | null | undefined; live: boolean }): { kind: "original" | "published"; url: string | null } | null {
+  if (i.own) return { kind: "original", url: copyableLink(i.ownUrl) };
+  const url = i.live ? copyableLink(i.pageUrl) : null;
+  return url ? { kind: "published", url } : null;
 }
 
 // ---------- the Send dialog
@@ -84,21 +94,32 @@ export function stepActive(active: number, count: number, step: 1 | -1): number 
   return (active + step + count) % count;
 }
 
-/** Where the highlight is in the suggestions: a row, and in it the address (0) or its remove button (1). */
-export type GridCursor = { row: number; cell: 0 | 1 } | null;
+/** Where the highlight is in the suggestions: a remembered address (by its id, so a list that changes under it keeps the highlight on the same address), and in its row the address (0) or its remove button (1). */
+export type Highlight = { id: string; cell: 0 | 1 } | null;
+
+/** The row the highlight is on, or -1 when there is none or its address is no longer listed. */
+export function highlightedRow(rows: readonly { id: string }[], highlight: Highlight): number {
+  return highlight ? rows.findIndex((r) => r.id === highlight.id) : -1;
+}
 
 /**
  * Where an arrow key takes the highlight. Up and Down move between rows (and wrap), landing on the address; Right reaches the row's remove
- * button and Left goes back. With nothing highlighted only Up and Down start it, so Left and Right still move the caret in the field.
+ * button and Left goes back. With nothing highlighted (or its address gone) only Up and Down start it, so Left and Right still move the caret in the field.
  */
-export function moveCursor(cursor: GridCursor, count: number, key: "ArrowDown" | "ArrowUp" | "ArrowRight" | "ArrowLeft"): GridCursor {
-  if (count <= 0) return null;
-  if (key === "ArrowDown" || key === "ArrowUp") {
-    const row = stepActive(cursor ? cursor.row : -1, count, key === "ArrowDown" ? 1 : -1);
-    return { row, cell: 0 };
-  }
-  if (!cursor || cursor.row >= count) return null;
-  return { row: cursor.row, cell: key === "ArrowRight" ? 1 : 0 };
+export function moveHighlight(rows: readonly { id: string }[], highlight: Highlight, key: "ArrowDown" | "ArrowUp" | "ArrowRight" | "ArrowLeft"): Highlight {
+  if (!rows.length) return null;
+  const at = highlightedRow(rows, highlight);
+  if (key === "ArrowDown" || key === "ArrowUp") return { id: rows[stepActive(at, rows.length, key === "ArrowDown" ? 1 : -1)]!.id, cell: 0 };
+  return at < 0 ? null : { id: rows[at]!.id, cell: key === "ArrowRight" ? 1 : 0 };
+}
+
+/** The people left once one is removed (`id`), or all of them (`null`): what the list shows at once, before it is asked for again. */
+export function withoutPerson(data: SendPeopleDTO | undefined, id: string | null): SendPeopleDTO | undefined {
+  return data && { ...data, people: id === null ? [] : data.people.filter((p) => p.id !== id) };
+}
+/** The blocked senders left once one is unblocked. */
+export function withoutBlock(blocks: SendBlockDTO[] | undefined, id: string): SendBlockDTO[] | undefined {
+  return blocks?.filter((b) => b.id !== id);
 }
 
 /** How many characters of a note are left, only in its last `from`. */

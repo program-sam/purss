@@ -139,15 +139,25 @@ async function signIn(page: Page): Promise<void> {
   await page.getByRole("button", { name: app.words.addSource }).first().waitFor();
 }
 
-/** Share on the open row menu: how many Copy buttons its chooser has (the original page's address, when the item has one). */
+/**
+ * Share on the open row menu: how many Copy buttons it offers that can be used (the original page's address, when the item has one). An item
+ * always has the Copy original link row: with no page of its own its Copy button stays, unavailable, and says why as its tooltip.
+ */
 async function sharedLinks(page: Page): Promise<number> {
   await page.getByRole("menuitem", { name: app.send.share.menu, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: app.send.share.title, exact: true });
   await dialog.waitFor();
-  const copies = await dialog.getByRole("button", { name: app.send.share.copyButton, exact: true }).count();
+  await dialog.getByText(app.send.share.copyTitle.original, { exact: true }).waitFor();
+  const copy = dialog.getByRole("button", { name: app.send.share.copyButton, exact: true });
+  assert.equal(await copy.count(), 1, "the Copy original link row is always there");
+  const usable = (await copy.getAttribute("aria-disabled")) === "true" ? 0 : 1;
+  if (!usable) {
+    assert.equal(await copy.getAttribute("title"), app.send.share.why.noLink, "unavailable, and the reason is its tooltip");
+    assert.equal(await copy.getAttribute("aria-description"), app.send.share.why.noLink);
+  }
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  return copies;
+  return usable;
 }
 
 async function openEpisode(page: Page, sourceId: string, title: string): Promise<void> {

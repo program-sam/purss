@@ -29,3 +29,12 @@ export function dropAccountData(qc: QueryClient): void {
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.session[0] });
   sessionEpoch.bump();
 }
+
+/**
+ * For work that finishes later (an awaited request): `const here = sameSession(); await …; if (!here()) return;`. It is false once the account changed
+ * under this page, and then nothing of the old account is announced, shown, or closed over what the new one is doing.
+ */
+export function sameSession(): () => boolean {
+  const at = epoch;
+  return () => epoch === at;
+}

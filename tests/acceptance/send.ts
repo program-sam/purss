@@ -1013,6 +1013,229 @@ async function main(): Promise<void> {
       await cleo.context.close();
     });
 
+    /**
+     * Another tab of the same browser signs in as someone else (the sessions of people already signed in elsewhere in this journey, so no sign-in attempt is
+     * spent), and asks who is signed in, which is what tells the first tab.
+     */
+    const cookiesOf = { ann: await ann.context.cookies(), ben: await ben.context.cookies() };
+    const switchTo = async (ctx: BrowserContext, tabB: Page, who: keyof typeof cookiesOf): Promise<void> => {
+      await ctx.clearCookies();
+      await ctx.addCookies(cookiesOf[who]);
+      await tabB.goto(`${origin}/app/`);
+    };
+    const inContextOf = async (who: keyof typeof cookiesOf): Promise<{ ctx: BrowserContext; tabA: Page; tabB: Page }> => {
+      const ctx = await quietContext();
+      await ctx.addCookies(cookiesOf[who]);
+      const tabA = await ctx.newPage();
+      const tabB = await ctx.newPage();
+      opened.push(tabA, tabB);
+      for (const tab of [tabA, tabB]) {
+        await tab.goto(`${origin}/app/`);
+        await tab.getByRole("button", { name: new RegExp(esc(copy.words.addSource)) }).first().waitFor();
+      }
+      return { ctx, tabA, tabB };
+    };
+    const postSend = (page: Page, address: string): Promise<number> => page.evaluate(async (a) => {
+      const session = await (await fetch("/api/session")).json();
+      const mine = await (await fetch(`/api/items?scope=all&filter=all_with_ignored&sort=newest`)).json() as { items: { id: string; title: string }[] };
+      const item = mine.items.find((i) => i.title === "Tidal flats part 1")!;
+      const id = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      return (await fetch("/api/sends", { method: "POST", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: JSON.stringify({ requestId: id, kind: "item", targetId: item.id, address: a, note: null }) })).status;
+    }, address);
+    const entryHolds = (page: Page) => page.evaluate(() => { const st = history.state as Record<string, unknown> | null; return !!st && ("purssSentToken" in st || "purssSentSession" in st); });
+
+    await scenario("H1: another tab signing in as someone else takes the token and the card from the page a link opened, and a reload or Back does not bring them back", async () => {
+      const problems: string[] = [];
+      const previews: number[] = [];
+      const count = (tab: Page) => tab.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
+      const { ctx, tabA, tabB } = await inContextOf("ben");
+      count(tabA);
+      const benId = (await getJson(tabA, "/api/session")).account.id as string;
+      await tabA.goto(`${origin}/app/sent#${token}`);
+      await tabA.getByText(ENGLISH_NOTE).waitFor();
+      if ((await tabA.evaluate(() => (history.state as Record<string, unknown> | null)?.purssSentSession)) !== benId) problems.push("the entry doesn't name the session that saved it");
+      // Keep goes on to Home, a new entry; the page's entry stays behind it, for Back.
+      await tabA.getByRole("button", { name: t.page.keep, exact: true }).click();
+      await dialogNamed(tabA, copy.words.keepThisPage).waitFor();
+      const asked = previews.length;
+      await switchTo(ctx, tabB, "ann");
+      await dialogNamed(tabA, copy.words.keepThisPage).waitFor({ state: "hidden", timeout: 10_000 });
+      await tabA.goBack();
+      await tabA.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
+      assert.equal(await tabA.getByText(ENGLISH_NOTE).count(), 0, "Back to the entry Ben's session saved shows nothing of his card to Ann");
+      assert.equal(previews.length, asked, "and the preview was not asked for again");
+      assert.equal(await entryHolds(tabA), false, "the entry no longer holds the token");
+      await tabA.reload();
+      await tabA.getByText(t.page.noLink).waitFor();
+      assert.equal(previews.length, asked, "a reload doesn't bring it back");
+      await shoot(tabA, "28-sent-page-other-account");
+
+      // The page open when the other tab switches: its card and token go, in memory and in the entry, and a reload shows nothing.
+      await tabA.goto(`${origin}/app/sent#${token}`);
+      await tabA.getByText(ENGLISH_NOTE).waitFor();
+      const seen = previews.length;
+      await switchTo(ctx, tabB, "ben");
+      await tabA.getByText(ENGLISH_NOTE).waitFor({ state: "detached", timeout: 10_000 });
+      await tabA.getByText(t.page.noLink).waitFor();
+      assert.equal(await entryHolds(tabA), false, "the current entry holds neither the token nor its session");
+      await tabA.reload();
+      await tabA.getByText(t.page.noLink).waitFor();
+      assert.equal(await tabA.getByText(ENGLISH_NOTE).count(), 0);
+      assert.equal(previews.length, seen, "nothing is asked for again");
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
+    await scenario("H2: a delayed Remove in Settings across another tab's sign-in says nothing and shows nothing of the old account, and the account's own toast is gone", async () => {
+      const problems: string[] = [];
+      const { ctx, tabA, tabB } = await inContextOf("ann");
+      // An account-bound toast, with Undo.
+      await tabA.goto(`${origin}/app/s/${seed.sourceId}`);
+      await tabA.getByRole("button", { name: /^Ignore: Tidal flats part 2/ }).click({ force: true });
+      await tabA.locator("#toasts .toast .undo").waitFor();
+      await tabA.getByRole("button", { name: copy.words.settings, exact: true }).first().click();
+      const dlg = dialogNamed(tabA, copy.words.settings);
+      await dlg.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
+      const list = dlg.getByRole("list", { name: t.settings.addresses });
+      await list.getByText(DAVE).waitFor();
+      // What is announced anywhere on the page is recorded from now on.
+      await tabA.evaluate((needle) => {
+        const heard: string[] = [];
+        (window as unknown as { __heard: string[] }).__heard = heard;
+        const read = () => [...document.querySelectorAll("#toasts, .sr[aria-live]")].map((e) => e.textContent ?? "").join(" | ");
+        new MutationObserver(() => { const text = read(); if (text.includes(needle)) heard.push(text); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      }, DAVE);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      // The server answers at once, as the first account; the page is given the answer only when the gate opens.
+      await tabA.route("**/api/sends/people/*", async (route) => {
+        if (route.request().method() !== "DELETE") { await route.continue(); return; }
+        const answer = await route.fetch({ url: route.request().url().replace(origin, local) });
+        await gate;
+        await route.fulfill({ response: answer });
+      });
+      try {
+        await list.getByRole("button", { name: t.combo.removeOne(DAVE) }).click();
+        await switchTo(ctx, tabB, "ben");
+        await dlg.waitFor({ state: "hidden", timeout: 10_000 });
+        if ((await tabA.locator("#toasts .toast").count()) !== 0) problems.push("the old account's toast, with its Undo, is still shown after the change");
+        const answered = tabA.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/api/sends/people/"));
+        release();
+        await answered;
+        await tabA.waitForTimeout(1200);
+        const heard = await tabA.evaluate(() => (window as unknown as { __heard: string[] }).__heard);
+        if (heard.length) problems.push(`the removed address was announced or toasted on the new account's page: ${JSON.stringify(heard[0])}`);
+      } finally { release(); await tabA.unroute("**/api/sends/people/*"); }
+      assert.equal(((await getJson(ann.page, "/api/sends/people")).people as { address: string }[]).some((p) => p.address === DAVE), false, "the removal itself went through");
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
+    await scenario("H2: the same for Remove in the Send dialog: a delayed answer across another tab's sign-in announces and toasts nothing on the new account's page", async () => {
+      const problems: string[] = [];
+      const { ctx, tabA, tabB } = await inContextOf("ann");
+      await shareItem(tabA, seed.sourceId, seed.itemTitle);
+      await openSend(tabA);
+      const dlg = dialogNamed(tabA, t.dialog.title);
+      await dlg.getByRole("combobox").fill("cle");
+      const remove = tabA.getByRole("grid", { name: t.combo.listLabel }).getByRole("button", { name: t.combo.removeOne(CLEO) });
+      await remove.waitFor();
+      await tabA.evaluate((needle) => {
+        const heard: string[] = [];
+        (window as unknown as { __heard: string[] }).__heard = heard;
+        const read = () => [...document.querySelectorAll("#toasts, .sr[aria-live]")].map((e) => e.textContent ?? "").join(" | ");
+        new MutationObserver(() => { const text = read(); if (text.includes(needle)) heard.push(text); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      }, CLEO);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      await tabA.route("**/api/sends/people/*", async (route) => {
+        if (route.request().method() !== "DELETE") { await route.continue(); return; }
+        const answer = await route.fetch({ url: route.request().url().replace(origin, local) });
+        await gate;
+        await route.fulfill({ response: answer });
+      });
+      try {
+        await remove.click();
+        await switchTo(ctx, tabB, "ben");
+        await dlg.waitFor({ state: "hidden", timeout: 10_000 });
+        const answered = tabA.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/api/sends/people/"));
+        release();
+        await answered;
+        await tabA.waitForTimeout(1200);
+        const heard = await tabA.evaluate(() => (window as unknown as { __heard: string[] }).__heard);
+        if (heard.length) problems.push(`announced or toasted on the new account's page: ${JSON.stringify(heard[0])}`);
+        if ((await tabA.locator("#toasts .toast").count()) !== 0) problems.push("a toast is showing");
+      } finally { release(); await tabA.unroute("**/api/sends/people/*"); }
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
+    await scenario("H4: a removed address leaves the rows at once, in the dialog and in Settings, even when asking for the list again fails", async () => {
+      for (const a of ["h4one@example.test", "h4two@example.test"]) assert.equal(await postSend(ann.page, a), 200);
+      const lose = "**/api/sends/people";
+      try {
+        await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+        await openSend(ann.page);
+        const dlg = dialogNamed(ann.page, t.dialog.title);
+        await dlg.getByRole("combobox").fill("h4one");
+        const rows = ann.page.getByRole("grid", { name: t.combo.listLabel });
+        const remove = rows.getByRole("button", { name: t.combo.removeOne("h4one@example.test") });
+        await remove.waitFor();
+        await ann.page.route(lose, (route) => (route.request().method() === "GET" ? route.abort() : route.continue()));
+        await remove.click();
+        await rows.waitFor({ state: "hidden", timeout: 5000 });
+        await ann.page.waitForTimeout(1500);
+        assert.equal(await rows.count(), 0, "it stays gone though the list could not be fetched again");
+        await ann.page.unroute(lose);
+        await ann.page.keyboard.press("Escape");
+
+        await ann.page.goto(`${origin}/app/?dialog=settings`);
+        const settingsH4 = dialogNamed(ann.page, copy.words.settings);
+        await settingsH4.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
+        const listH4 = settingsH4.getByRole("list", { name: t.settings.addresses });
+        await listH4.getByText("h4two@example.test").waitFor();
+        await ann.page.route(lose, (route) => (route.request().method() === "GET" ? route.abort() : route.continue()));
+        await listH4.getByRole("button", { name: t.combo.removeOne("h4two@example.test") }).click();
+        await listH4.getByText("h4two@example.test").waitFor({ state: "hidden", timeout: 5000 });
+        await ann.page.waitForTimeout(1500);
+        assert.equal(await listH4.getByText("h4two@example.test").count(), 0, "and in Settings too");
+      } finally { await ann.page.unroute(lose).catch(() => undefined); }
+    });
+
+    await scenario("H5: the highlighted address stays the same address when the list is fetched again without a row above it", async () => {
+      for (const a of ["h5a@example.test", "h5b@example.test", "h5c@example.test"]) assert.equal(await postSend(ann.page, a), 200);
+      const refetched = "**/api/sends/people";
+      try {
+        await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+        await openSend(ann.page);
+        const dlg = dialogNamed(ann.page, t.dialog.title);
+        const field = dlg.getByRole("combobox");
+        await field.fill("h5");
+        const rows = ann.page.getByRole("grid", { name: t.combo.listLabel });
+        await rows.getByRole("row").nth(2).waitFor();
+        const order = await rows.getByRole("gridcell").evaluateAll((cells) => cells.map((c) => (c as HTMLElement).innerText.trim()).filter((x) => x.includes("@")));
+        assert.equal(order.length, 3);
+        await ann.page.keyboard.press("ArrowDown");
+        await ann.page.keyboard.press("ArrowDown");
+        const active = () => ann.page.evaluate(() => { const el = document.getElementById(document.activeElement?.getAttribute("aria-activedescendant") ?? ""); return el ? el.textContent : null; });
+        assert.equal(await active(), order[1], "the second row is highlighted");
+        // The list is fetched again (as it is when the page is shown again after a while) and the first row is gone from it.
+        await ann.page.route(refetched, async (route) => {
+          if (route.request().method() !== "GET") { await route.continue(); return; }
+          const answer = await route.fetch({ url: route.request().url().replace(origin, local) });
+          const body = await answer.json() as { people: { address: string }[] };
+          await route.fulfill({ response: answer, json: { ...body, people: body.people.filter((p) => p.address !== order[0]) } });
+        });
+        await ann.page.waitForTimeout(5500);
+        await ann.page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+        await waitFor("the first row to go", async () => (await rows.getByRole("row").count()) === 2);
+        assert.equal(await active(), order[1], "the highlight is still on the address it was on, now the first row");
+        await ann.page.keyboard.press("Enter");
+        assert.equal(await field.inputValue(), order[1], "Enter chooses that address, not the one that moved into its place");
+        await ann.page.keyboard.press("Escape");
+      } finally { await ann.page.unroute(refetched).catch(() => undefined); }
+    });
+
     await scenario("F6: the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
       await stopApi();
       {

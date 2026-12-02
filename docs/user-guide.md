@@ -632,7 +632,7 @@ bell included) and starts the signed-in page again.
 **The link in the email** (`/app/sent`) opens without an account and shows the card at once: the sender's name and address, the note as a quote
 and the card, with **Open original**, and **Keep** or **Follow**, which need you to sign in. The link's token is taken out of the address before
 anything else runs and kept in memory and in the page's entry in this tab's history (never in the address, storage, a log or a sign-in's *next*), so
-reloading the tab, or coming back to it with Back, shows the card again; a tab opened on the bare address with no token says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
+reloading the tab, or coming back to it with Back, shows the card again, but only while the same account (or no one) is signed in: sign in or out as someone else, in this tab or another, and the card and the token are gone and the page says to open the link in the email again; a tab opened on the bare address with no token says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
 ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep or Follow, and for following an item's source) and says to sign in and then open the
 link in the email again (nothing of the card goes into any address). The link expires with the send. A link that
 has expired or isn't valid says only that.
@@ -1403,7 +1403,7 @@ and the server's when the app runs other screens than the server offers.
   is saved on this device only. (Your browser's own zoom works as well.)
 - **Sounds:** soft interface sounds for your own actions; arrivals stay silent. Off by default;
   turn them on, set the volume and pick one of four styles. Saved on this device only.
-- **Notifications and New:** how often and about what you are told, whether the digest and [reminders](#reminders) also come by email, quiet hours, how long items stay New, and whether New markers and counts show. See above. Under **Send**: cards for what people send you, whether the addresses you send to are remembered (and which, with **Forget**), and the senders you blocked (**Unblock**); it is left out where this PURSS has no Send.
+- **Notifications and New:** how often and about what you are told, whether the digest and [reminders](#reminders) also come by email, quiet hours, how long items stay New, and whether New markers and counts show. See above. Under **Send**: cards for what people send you and whether the addresses you send to are remembered (the two switches are left out where this PURSS has no Send), the addresses you have sent to (each with **×**, and **Forget all**) and the senders you blocked (each with **Unblock**), which stay manageable for as long as there are any, even where this PURSS has no Send.
 - **Security:** password, passkeys, linked sign-in
   and signed-in devices, and your email address where the installation sends email. On a phone,
   Settings also has a button in the header; on a shared computer the header has **Sign out**.

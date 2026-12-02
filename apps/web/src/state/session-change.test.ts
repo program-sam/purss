@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../api/queries.ts";
-import { dropAccountData, sessionEpoch } from "./session-change.ts";
+import { dropAccountData, sameSession, sessionEpoch } from "./session-change.ts";
 
 test("when the account changes in another tab every cached answer of the old account is removed, the bell and the administration's Send data included, and only the session is kept to ask again", () => {
   const qc = new QueryClient();
@@ -31,4 +31,14 @@ test("the signed-in frame is told once per change, and a frame that has gone is 
   stop();
   sessionEpoch.bump();
   assert.equal(told, 1);
+});
+
+test("work that finishes later can tell that the account changed under it, and each piece of work is judged from when it began", () => {
+  const first = sameSession();
+  assert.equal(first(), true);
+  sessionEpoch.bump();
+  assert.equal(first(), false, "a request that began before the change is not the new account's to announce, toast or close over");
+  const second = sameSession();
+  assert.equal(second(), true, "work that began after it is");
+  assert.equal(first(), false, "and stays false");
 });
