@@ -1356,11 +1356,18 @@ async function main(): Promise<void> {
       await tabA.goto(`${origin}/app/sent#${token}`);
       await tabA.getByText(ENGLISH_NOTE).waitFor();
       let failing = true;
-      await tabA.route("**/api/session", (route) => (route.request().method() === "GET" && failing ? route.abort() : route.continue()));
+      let refused = 0;
+      await tabA.route("**/api/session", (route) => {
+        if (route.request().method() === "GET" && failing) { refused++; return route.abort(); }
+        return route.continue();
+      });
       try {
         await switchTo(ctx, tabB, "ann");
         await tabA.getByText(ENGLISH_NOTE).waitFor({ state: "detached", timeout: 10_000 });
         await tabA.getByText(t.page.noLink).waitFor();
+        // The refresh and the two tries the page makes after it all fail, so the refresh is over and failed before the server comes back.
+        await waitFor("the refresh and its retries to fail", () => refused >= 3, 20_000);
+        await tabA.waitForTimeout(500);
         failing = false;
         // A second link, in this tab, with no reload.
         await tabA.evaluate((next) => { location.hash = `#${next}`; }, token2);

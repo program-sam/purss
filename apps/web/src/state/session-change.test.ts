@@ -45,31 +45,31 @@ test("work that finishes later can tell that the account changed under it, and e
   assert.equal(first(), false, "and stays false");
 });
 
-test("after a change of account the session answer held is not trusted until PURSS has answered afresh; the refresh asks again, and its own failure leaves it unconfirmed until a later live answer", async () => {
+test("after a change of account the session answer held is not trusted until PURSS has answered afresh; the refresh asks again, and its own failure leaves it untrusted until a later live answer", async () => {
   const qc = new QueryClient();
-  const held = { state: "signed_in", account: { id: "acc_ann" } };
+  const held = { state: "signed_in", csrf: "c", account: { id: "acc_ann" }, installation: {} } as unknown as SessionInfo;
   qc.setQueryData(keys.session, held);
   const live = (account: string) => fetchSession(undefined, {
     ask: async (_signal, onHeaders) => { onHeaders(new Headers()); return { state: "signed_in", csrf: "c", account: { id: account }, installation: {} } as unknown as SessionInfo; },
     setCsrf: () => undefined, setOutboxAccount: () => undefined, announce: () => undefined,
   });
-  sessionConfirmed.confirm(sessionEpoch.get());
-  assert.equal(sessionConfirmed.get(), true, "a session fetched in this epoch is current");
 
   dropAccountData(qc);
-  assert.equal(sessionConfirmed.get(), false, "at once, synchronously, before anything is asked");
+  assert.equal(sessionConfirmed.has(held), false, "at once, synchronously, before anything is asked");
   assert.deepEqual(qc.getQueryData(keys.session), held, "though the old answer is still what the page holds");
+  let answered!: SessionInfo;
   let answer!: () => void;
-  const refreshing = refreshSession(qc, () => new Promise<unknown>((resolve) => { answer = () => resolve(live("acc_ben")); }));
+  const refreshing = refreshSession(qc, () => new Promise<unknown>((resolve) => { answer = () => { void live("acc_ben").then((s) => { answered = s; resolve(s); }); }; }));
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.equal(sessionConfirmed.get(), false, "while the server hasn't answered, still no");
+  assert.equal(sessionConfirmed.has(held), false, "while the server hasn't answered, still no");
   answer();
   await refreshing;
-  assert.equal(sessionConfirmed.get(), true, "its live answer confirms the session");
+  assert.equal(sessionConfirmed.has(answered), true, "its live answer is trusted");
+  assert.equal(sessionConfirmed.has(held), false, "and the old one still is not");
 
   dropAccountData(qc);
   await refreshSession(qc, () => Promise.reject(new Error("offline")));
-  assert.equal(sessionConfirmed.get(), false, "a refresh that fails confirms nothing");
-  await live("acc_ben");
-  assert.equal(sessionConfirmed.get(), true, "the next live answer to a request begun in this epoch does, whoever asked (a new link then previews with no reload)");
+  assert.equal(sessionConfirmed.has(answered), false, "a refresh that fails confirms nothing, and the answer before it is now an old one");
+  const next = await live("acc_ben");
+  assert.equal(sessionConfirmed.has(next), true, "the next live answer to a request begun in this epoch is trusted, whoever asked (a new link then previews with no reload)");
 });

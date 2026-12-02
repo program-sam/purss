@@ -15,8 +15,9 @@ export type SessionIo = {
 
 /**
  * Fetch the session. A request that was cancelled (the query was, or the page changed account) changes nothing: not the CSRF token, not the outbox,
- * not what the other tabs are told. An answer from PURSS itself, to a request begun in the epoch that is still current, confirms the session (see
- * `sessionConfirmed`); a copy of the answer saved on this device (what the service worker serves when PURSS is slow or out of reach) never does.
+ * not what the other tabs are told. An answer from PURSS itself, to a request begun in the epoch that is still current, is marked as one to trust (see
+ * `sessionConfirmed`; the query keeps answers as they are, so the mark is on the answer the page ends up holding); a copy of the answer saved on this
+ * device (what the service worker serves when PURSS is slow or out of reach) never is.
  */
 export async function fetchSession(signal: AbortSignal | undefined, io: SessionIo): Promise<SessionInfo> {
   const startedIn = sessionEpoch.get();
@@ -27,6 +28,6 @@ export async function fetchSession(signal: AbortSignal | undefined, io: SessionI
   const account = s.state === "signed_in" ? s.account?.id ?? null : null;
   io.setOutboxAccount(account);
   io.announce(account);
-  if (!saved) sessionConfirmed.confirm(startedIn);
+  if (!saved) sessionConfirmed.confirm(s, startedIn);
   return s;
 }

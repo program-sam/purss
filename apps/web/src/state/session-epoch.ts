@@ -6,8 +6,6 @@ import { useSyncExternalStore } from "react";
  */
 
 let epoch = 0;
-/** The epoch the session this page holds was last confirmed by the server in. A change of account makes it differ until the new answer comes. */
-let confirmedIn = 0;
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of listeners) fn(); };
 
@@ -18,20 +16,20 @@ export const sessionEpoch = {
   subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; },
 };
 
+/** The answers PURSS itself gave, each with the epoch of the request it answered (a WeakMap, so it is bound to that answer and to nothing else). */
+const liveAnswers = new WeakMap<object, number>();
+
 /**
- * Whether the session answer this page holds is known to be current: false from a change of account until PURSS itself (not a copy saved on this
- * device) has answered afresh. The old answer is kept meanwhile (the page shows it rather than nothing), but nothing may be authorised by it: an
- * entry saved by the old account would match it.
+ * Whether a session answer is one to trust. Before any change of account, the page's own is. After one, the answer held is kept for display (the page
+ * shows it rather than nothing) but trusted for nothing until a live answer from PURSS itself, to a request begun in this epoch, has taken its place:
+ * an entry saved by the old account would match the old answer. The mark belongs to the answer, so it can't be seen on the old one while the new one is
+ * still on its way into the cache.
  */
 export const sessionConfirmed = {
-  get: (): boolean => confirmedIn === epoch,
-  /** Say the answer is current, if no other change of account has happened since `at`. */
-  confirm(at: number): void { if (at === epoch && confirmedIn !== at) { confirmedIn = at; tell(); } },
+  /** Say that `answer`, to a request begun in epoch `at`, came from PURSS itself (not a copy saved on this device). It counts only if no change of account has happened since. */
+  confirm(answer: object, at: number): void { if (at === epoch) liveAnswers.set(answer, at); },
+  has(answer: object | null | undefined): boolean { return !!answer && (epoch === 0 || liveAnswers.get(answer) === epoch); },
 };
-
-export function useSessionConfirmed(): boolean {
-  return useSyncExternalStore(sessionEpoch.subscribe, sessionConfirmed.get, sessionConfirmed.get);
-}
 
 export function useSessionEpoch(): number {
   return useSyncExternalStore(sessionEpoch.subscribe, sessionEpoch.get, sessionEpoch.get);

@@ -34,6 +34,8 @@ export const sessionQuery = queryOptions({
     announce: (account) => sessionSync.seen(account),
   }),
   staleTime: 5 * 60_000,
+  // The answer held is the object the request returned: what marks an answer as PURSS's own (state/session-epoch.ts) is on that object, not on an equal older one.
+  structuralSharing: false,
 });
 
 export const bootstrapQuery = queryOptions({

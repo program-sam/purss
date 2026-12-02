@@ -7,7 +7,7 @@ import { sessionEpoch } from "./session-epoch.ts";
  * account it was showing may be rendered again, not while the new answers are on their way and not if they never come.
  */
 
-export { sessionConfirmed, sessionEpoch, useSessionConfirmed, useSessionEpoch } from "./session-epoch.ts";
+export { sessionConfirmed, sessionEpoch, useSessionEpoch } from "./session-epoch.ts";
 
 /**
  * Remove (not merely mark stale) every cached answer except the session, which is asked again, and remount the signed-in frame. Stale data is
