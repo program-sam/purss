@@ -24,7 +24,7 @@ test("the token is read from the fragment and the whole fragment is removed from
   assert.deepEqual(replaced, [], "no change to any other page's address");
 });
 
-test("a token is held in memory, announced, and dropped only while it is still the one held; the account changing clears it and tells the page", () => {
+test("a token is held in memory and announced; the account changing, or the tab going Back, clears it and tells the page once", () => {
   const holder = createTokenHolder();
   let told = 0;
   const stop = holder.subscribe(() => { told++; });
@@ -33,29 +33,23 @@ test("a token is held in memory, announced, and dropped only while it is still t
   assert.equal(holder.get(), "first");
   assert.equal(told, 1, "the page is told");
   holder.take("second");
-  holder.drop("first");
-  assert.equal(holder.get(), "second", "an old page going away doesn't take a newer link's token with it");
-  holder.drop(null);
-  assert.equal(holder.get(), "second");
-  holder.drop("second");
-  assert.equal(holder.get(), null);
-  holder.take("third");
+  assert.equal(holder.get(), "second", "a newer link replaces it");
   const before = told;
   holder.clear();
-  assert.equal(holder.get(), null, "another tab signing in as someone else takes the token away");
+  assert.equal(holder.get(), null);
   assert.equal(told, before + 1, "and the page, which shows its card, is told");
   holder.clear();
   assert.equal(told, before + 1, "clearing what isn't there tells no one");
   stop();
-  holder.take("fourth");
+  holder.take("third");
   assert.equal(told, before + 1, "a page that has gone is not told");
 });
 
 /** A window that fires capture-phase listeners before the others, in the order they were added, like a browser does at its target. */
-function fakeWindow(url: string, state: unknown = null): CaptureWindow & { navigate: (hash: string) => void; seen: string[]; replaced: string[]; listen: (type: string, fn: () => void) => void; goTo: (url: string, state: unknown) => void } {
+function fakeWindow(url: string, state: unknown = null): CaptureWindow & { navigate: (hash: string, order?: readonly ("popstate" | "hashchange")[]) => void; seen: string[]; replaced: string[]; listen: (type: string, fn: () => void) => void; goTo: (url: string, state: unknown) => void } {
   const at = new URL(url, "http://purss.test");
   const listeners: { type: string; fn: () => void; capture: boolean }[] = [];
-  const fire = () => { for (const type of ["popstate", "hashchange"]) for (const capture of [true, false]) for (const l of listeners) if (l.type === type && l.capture === capture) l.fn(); };
+  const fire = (order: readonly string[] = ["popstate", "hashchange"]) => { for (const type of order) for (const capture of [true, false]) for (const l of listeners) if (l.type === type && l.capture === capture) l.fn(); };
   const w = {
     location: { pathname: at.pathname, search: at.search, hash: at.hash },
     history: { state, replaceState(next: unknown, _title: string, address: string) { w.replaced.push(address); w.history.state = next; const u = new URL(address, "http://purss.test"); w.location.pathname = u.pathname; w.location.search = u.search; w.location.hash = u.hash; } },
@@ -63,7 +57,7 @@ function fakeWindow(url: string, state: unknown = null): CaptureWindow & { navig
     listen(type: string, fn: () => void) { listeners.push({ type, fn, capture: false }); },
     seen: [] as string[],
     replaced: [] as string[],
-    navigate(hash: string) { w.location.hash = hash; fire(); },
+    navigate(hash: string, order: readonly ("popstate" | "hashchange")[] = ["popstate", "hashchange"]) { w.location.hash = hash; fire(order); },
     /** The back or forward button: another entry of the history, with its own address and state. */
     goTo(next: string, nextState: unknown) { const u = new URL(next, "http://purss.test"); w.location.pathname = u.pathname; w.location.search = u.search; w.location.hash = u.hash; w.history.state = nextState; fire(); },
   };
@@ -126,4 +120,36 @@ test("a reload, or coming back to the page, finds no token: nothing is restored 
   reloaded.goTo("/app/sent", { key: "k", purssSentToken: TOKEN });
   assert.equal(holder.get(), null, "Back to the page finds none either");
   assert.deepEqual(reloaded.replaced, [], "and the address needed no change");
+});
+
+const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("Back between two links opened in one tab (both are /app/sent), or Forward again, forgets the token and tells the page; a link opened the same turn is not undone by its own second event", async () => {
+  for (const order of [["popstate", "hashchange"], ["hashchange", "popstate"]] as const) {
+    const win = fakeWindow(`/app/sent#${TOKEN}`, { key: "one" });
+    const holder = createTokenHolder();
+    installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
+    let told = 0;
+    holder.subscribe(() => { told++; });
+    win.navigate(`#${OTHER}`, order);
+    assert.equal(holder.get(), OTHER, `${order.join(" then ")}: the second link is the one held, and its own second event didn't undo it`);
+    await nextTurn();
+    const before = told;
+    win.goTo("/app/sent", { key: "one" });
+    assert.equal(holder.get(), null, "Back to the first entry: the second card must not stay");
+    assert.equal(told, before + 1, "and the page is told");
+    win.goTo("/app/sent", { key: "two" });
+    assert.equal(holder.get(), null, "Forward again finds no token either");
+  }
+});
+
+test("going Back or Forward to another page forgets the token too, and a popstate that brings a link keeps it", async () => {
+  const win = fakeWindow(`/app/sent#${TOKEN}`);
+  const holder = createTokenHolder();
+  installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
+  await nextTurn();
+  win.goTo("/app/home", { key: "h" });
+  assert.equal(holder.get(), null);
+  win.goTo(`/app/sent#${OTHER}`, null);
+  assert.equal(holder.get(), OTHER, "a traversal that arrives with a link (a history entry that still has one) is that link");
 });

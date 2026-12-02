@@ -49,7 +49,7 @@ test("hearing a change and asking again who is signed in does not start a conver
   a.seen("ann");
   other.seen("ann");
   other.seen("ben");
-  assert.deepEqual(log, ["a:ben"], "a asks again, finds ben, tells other, which already knows");
+  assert.deepEqual(log, ["other:ben", "a:ben"], "other learned ben from its own answer and resets; a hears it and asks again, finds ben, tells other, which already knows: no more");
 });
 
 test("messages that are not an account are ignored, and a listener that is removed hears nothing", () => {
@@ -71,4 +71,41 @@ test("where the browser has no channel nothing happens and nothing fails", () =>
   const none = createSessionSync(() => null);
   none.seen("ann");
   none.onChange(() => assert.fail("nothing to hear"))();
+});
+
+test("a change learned from this tab's own answer runs the reset once, whether the other tab's announcement comes before or after it, and the first answer resets nothing", () => {
+  for (const order of ["own answer first", "announcement first"] as const) {
+    const b = bus();
+    const a = b.tab(), other = b.tab();
+    const heard: (string | null)[] = [];
+    a.onChange((account) => heard.push(account));
+    a.seen("ann");
+    other.seen("ann");
+    assert.deepEqual(heard, [], "the first answer, and a tab that agrees, reset nothing: a fresh link is not cleared");
+    if (order === "own answer first") {
+      a.seen("ben");
+      assert.deepEqual(heard, ["ben"], "this tab's own session answer shows someone else: the reset runs");
+      other.seen("ben");
+    } else {
+      other.seen("ben");
+      assert.deepEqual(heard, ["ben"], "the announcement runs it");
+      a.seen("ben");
+    }
+    assert.deepEqual(heard, ["ben"], `${order}: once, not twice`);
+    a.seen(null);
+    assert.deepEqual(heard, ["ben", null], `${order}: signing out is a change too, however it is learned`);
+  }
+});
+
+test("a first answer of nobody is a known identity: the account that signs in after it is a change", () => {
+  const b = bus();
+  const a = b.tab();
+  const heard: (string | null)[] = [];
+  a.onChange((account) => heard.push(account));
+  a.seen(null);
+  assert.deepEqual(heard, [], "nothing was known before");
+  a.seen("ann");
+  assert.deepEqual(heard, ["ann"]);
+  a.seen("ann");
+  assert.deepEqual(heard, ["ann"], "the same account again changes nothing");
 });

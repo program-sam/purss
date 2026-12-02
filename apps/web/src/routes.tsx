@@ -17,6 +17,7 @@ import type { ListSearch } from "./nav.ts";
 import { HomePage } from "./pages/Home.tsx";
 import { ListingPage } from "./pages/Listing.tsx";
 import { purssPages } from "./plugins.ts";
+import { forgetSentToken } from "./features/send/sent-capture.ts";
 import { useSessionEpoch } from "./state/session-change.ts";
 import { Shell } from "./shell/Shell.tsx";
 
@@ -143,7 +144,7 @@ const signupRoute = createRoute({
 });
 
 /** What the link in a Send email opens: outside the signed-in part, for anyone who has the link. Its token was taken out of the address at start-up (sent-token.ts). */
-const sentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sent", component: SentPage });
+const sentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sent", component: SentPage, onLeave: forgetSentToken });
 
 // Opened from links in account emails; they work signed in or out.
 const tokenSearch = (s: Record<string, unknown>) => compact({ token: str(s.token) });

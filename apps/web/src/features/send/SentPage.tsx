@@ -10,7 +10,7 @@ import { useOverlays } from "../../state/overlays.tsx";
 import { SendCard } from "./SendCard.tsx";
 import { previewSend } from "./send-api.ts";
 import { cardOpens, copyableLink, pageActions } from "./send-model.ts";
-import { dropSentToken, heldSentToken, subscribeSentToken } from "./sent-capture.ts";
+import { useHeldSentToken } from "./use-held-token.ts";
 import "./send.css";
 
 const t = app.send.page;
@@ -26,10 +26,10 @@ type Phase = { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | 
  * the email again.
  */
 export function SentPage() {
-  // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown. When another tab
-  // signs in or out as someone else the token is forgotten (SessionWatcher), and the page, and the card it loaded, go with it.
-  const [token, setToken] = useState(heldSentToken);
-  useEffect(() => subscribeSentToken(() => setToken(heldSentToken())), []);
+  // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown. The token is forgotten
+  // when another tab signs in or out as someone else (SessionWatcher), when the tab goes Back or Forward (sent-capture.ts) and when the app
+  // navigates away (the route's onLeave): the page, and the card it loaded, go with it.
+  const token = useHeldSentToken();
   return <SentFor key={token ?? "none"} token={token} />;
 }
 
@@ -43,7 +43,6 @@ function SentFor({ token }: { token: string | null }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const settled = phase.name === "shown" || phase.name === "expired";
   useEffect(() => { if (settled) heading.current?.focus(); }, [settled]);
-  useEffect(() => () => dropSentToken(token), [token]);
   useEffect(() => {
     if (!token) return;
     let live = true;

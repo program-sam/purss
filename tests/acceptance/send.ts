@@ -1272,6 +1272,32 @@ async function main(): Promise<void> {
       assert.equal(problems.join("; "), "");
     });
 
+    await scenario("M2: Back between two links opened in one tab (both are /app/sent) shows only the no-link text and asks for no preview, and so does Forward", async () => {
+      const problems: string[] = [];
+      const previews: number[] = [];
+      const ctx = await quietContext();
+      const tab = await ctx.newPage();
+      opened.push(tab);
+      tab.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
+      await tab.goto(`${origin}/app/sent#${token}`);
+      await tab.getByText(ENGLISH_NOTE).waitFor();
+      // A second link, in this tab: a new history entry, also /app/sent.
+      await tab.evaluate((next) => { location.hash = `#${next}`; }, token2);
+      await tab.getByText(ARABIC_NOTE).waitFor();
+      const asked = previews.length;
+      await tab.goBack();
+      await tab.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
+      if ((await tab.getByText(ARABIC_NOTE).count()) !== 0) problems.push("the second card stayed after Back");
+      if ((await tab.getByText(ENGLISH_NOTE).count()) !== 0) problems.push("a card was shown after Back");
+      if (previews.length !== asked) problems.push("Back asked for a preview");
+      await tab.goForward();
+      await tab.getByText(t.page.noLink).waitFor();
+      if ((await tab.getByText(ARABIC_NOTE).count()) !== 0) problems.push("a card was shown after Forward");
+      if (previews.length !== asked) problems.push("Forward asked for a preview");
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
     await scenario("F6: the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
       await stopApi();
       {

@@ -5,7 +5,8 @@
  * and it goes on guarding the address after that: a second link opened in the same tab changes only the fragment, and the router would
  * read it on `popstate`, so the same scrubbing listens in the capture phase, ahead of every listener the app adds later. The token is kept
  * in memory only: never in the address, the history entry's state, storage, a query, `next` or an error. A link therefore works in the tab it
- * was opened in; a reload, or coming back to the page, finds no token.
+ * was opened in, and only for the entry that opened it: a reload, or going Back or Forward (even between two links opened in one tab, which are
+ * both /app/sent), finds no token. Leaving the page by a navigation of the app ends it too (the route's `onLeave`).
  */
 
 /** What the server issues: 32 random bytes in base64url. */
@@ -38,8 +39,6 @@ export function createTokenHolder() {
   return {
     take(token: string): void { held = token; tell(); },
     get: (): string | null => held,
-    /** Forget it, but only if it is still this one (a newer link's token stays). */
-    drop(token: string | null): void { if (token !== null && held === token) held = null; },
     /** Forget whatever is held, and tell the page. */
     clear(): void { if (held !== null) { held = null; tell(); } },
     subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; },
@@ -55,16 +54,24 @@ export type CaptureWindow = {
 
 /**
  * Take the token out of the address now, keep taking it whenever only the fragment changes (before any listener the app adds can read it),
- * and then start the app, never before. The history entry's state is left as it was. `sentPath` is the page's address, such as /app/sent.
+ * and then start the app, never before. The history entry's state is left as it was. A `popstate` that brings no link is the tab going Back or
+ * Forward, to another entry or to the same route again: the token it held belongs to the entry that opened it, so it is forgotten. (A link opened
+ * by changing the fragment fires `popstate` and `hashchange` in one turn; the second finds the fragment already gone and must not undo the first.)
+ * `sentPath` is the page's address, such as /app/sent.
  */
 export function installCapture(win: CaptureWindow, o: { sentPath: string; holder: ReturnType<typeof createTokenHolder>; start: () => void }): void {
-  const take = () => {
+  let fresh = false;
+  const take = (): boolean => {
     const found = captureFragment(win.location, (url) => win.history.replaceState(win.history.state, "", url), (path) => path === o.sentPath);
-    if (found) o.holder.take(found);
+    if (found === null) return false;
+    o.holder.take(found);
+    fresh = true;
+    setTimeout(() => { fresh = false; }, 0);
+    return true;
   };
   take();
   // In the capture phase, so they run before the router's own popstate listener, which is added later and reads the address.
-  win.addEventListener("popstate", take, true);
+  win.addEventListener("popstate", () => { if (!take() && !fresh) o.holder.clear(); }, true);
   win.addEventListener("hashchange", take, true);
   o.start();
 }
@@ -73,7 +80,5 @@ export function installCapture(win: CaptureWindow, o: { sentPath: string; holder
 export const sentTokens = createTokenHolder();
 export const heldSentToken = sentTokens.get;
 export const subscribeSentToken = sentTokens.subscribe;
-/** Forget it (after the page has used it, or when the person leaves), unless a newer link has replaced it. */
-export const dropSentToken = sentTokens.drop;
-/** Forget whatever is held and tell the page: the account changed under it. */
+/** Forget whatever is held and tell the page: the account changed under it, or the tab navigated away from the entry that opened the link. */
 export const forgetSentToken = sentTokens.clear;
