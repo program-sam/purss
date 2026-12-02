@@ -318,12 +318,6 @@
   "test": "apps/web/src/outbox/outbox.test.ts"
  },
  {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": ".filter((e) => !this.gone.has(e.id))",
-  "replace": ".filter(() => true)",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
   "source": "apps/web/src/outbox/store.ts",
   "find": ".index(\"scope\").getAll(scope)",
   "replace": ".index(\"scope\").getAll()",
@@ -709,32 +703,8 @@
  },
  {
   "source": "apps/web/src/outbox/outbox.ts",
-  "find": "if (only && !only.has(entry.id)) {",
-  "replace": "if (false) {",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "if (!only && entry.notBefore > this.now()) {",
-  "replace": "if (entry.notBefore > this.now()) {",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "return this.locked(() => this.asSender(async () => {\n      if (this.scope !== scope) return 0;",
-  "replace": "return ((run: () => Promise<number>) => run())(() => this.asSender(async () => {\n      if (this.scope !== scope) return 0;",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
-  "source": "apps/web/src/outbox/outbox.ts",
   "find": "this.running = run.then(() => undefined, () => undefined);",
   "replace": "void run;",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "if (this.again && outcome !== \"stalled\") void this.drain();",
-  "replace": "if (this.again) void this.drain();",
   "test": "apps/web/src/outbox/outbox.test.ts"
  },
  {
@@ -751,8 +721,44 @@
  },
  {
   "source": "apps/web/src/outbox/outbox.ts",
-  "find": "onDevice = new Set((await this.loadStore(scope)).map((e) => e.id));",
-  "replace": "onDevice = new Set(this.mem.map((e) => e.id));",
+  "find": "if (items.some((id) => blocked.has(id))) { items.forEach((id) => blocked.add(id)); continue; }",
+  "replace": "if (items.some((id) => blocked.has(id))) continue;",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "this.mem = [...kept, ...onDevice.filter((e) => !kept.some((k) => k.id === e.id))].sort((a, b) => a.seq - b.seq);",
+  "replace": "this.mem = kept;",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "(outcome !== \"stalled\" || this.scope !== scope)",
+  "replace": "outcome !== \"stalled\"",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (this.again && (outcome !== \"stalled\" || this.scope !== scope)) void this.drain();",
+  "replace": "if (this.again) void this.drain();",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (entry.notBefore > this.now() && !waitsSkipped.has(entry.id)) {",
+  "replace": "if (entry.notBefore > this.now()) {",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "// another tab's too\n      this.mem = [];\n      for (const e of doomed) { this.defer(e);",
+  "replace": "// another tab's too\n      this.mem = [];\n      for (const e of doomed) { this.callers.delete(e.id);",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "const count = await this.locked(() => this.asSender(async () => {",
+  "replace": "const count = await ((run: () => Promise<number>) => run())(() => this.asSender(async () => {",
   "test": "apps/web/src/outbox/outbox.test.ts"
  }
 ]

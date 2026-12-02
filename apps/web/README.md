@@ -225,9 +225,11 @@ read once: if its workflow already equals the target the change counts as done, 
 is told. No client timestamps and no comparison with the workflow the change started from. When the signed-in account
 changes the previous queue is set aside untouched; only forgetting the device (`clearAll`) removes the entries of accounts that are not signed in. Only the tab holding the `purss-outbox-send` Web Lock sends. Signing out with changes unsent waits for that lock either way, and
 acts only for the account that asked: if another account is signed in by the time the lock is held, nothing is sent or removed.
-*Send them first* (`sendNow`) runs one pass over the changes the device holds once the lock is held, those waiting out a pause
-after a fault included (a change another tab sent or discarded is not sent again), and writes nothing about their waits; *Discard*
-removes the account's queue from the device, changes queued by other tabs included. Both also hold this page's own sending
+*Send them first* (`sendNow`) reads the device once the lock is held and runs one pass over what is there (this page's copy
+where it has one) and this page's own changes still on their way to the device; those on the device skip their wait after a fault,
+a change only this page remembered, which another tab has since sent or discarded, is not sent, and nothing about the waits is
+written. *Discard* removes the account's queue from the device, changes queued by other tabs included, and answers whoever still
+waits for one of them. Both also hold this page's own sending
 (`asSender`), so it starts no pass of its own meanwhile, with or without Web Locks.
 
 The PNG icons are rendered from `public/icon.svg` (the same artwork as the favicon): 192 and 512 for

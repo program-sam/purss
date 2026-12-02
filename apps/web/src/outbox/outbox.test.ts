@@ -740,6 +740,99 @@ test("a \"Send them first\" that cannot reach PURSS does not send again at once 
   assert.equal(outbox.pendingCount(), 1);
 });
 
+test("\"Send them first\" while one of the tab's own writes is on its way to disk also sends a change only another tab knew about", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided", c: "undecided" });
+  fake.down = true;
+  const lock = sharedLock();
+  let letWrite!: () => void;
+  const held = new Promise<void>((r) => { letWrite = r; });
+  class SlowStore extends MemoryStore { override async put(entry: Entry): Promise<void> { if ("itemId" in entry && entry.itemId === "c") await held; return super.put(entry); } }
+  const store = new SlowStore();
+  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
+  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
+  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
+  await tabA.outbox.submit(workflow("a", "undecided", "toread"));
+  await tabB.outbox.submit(workflow("b", "undecided", "toread")); // tab A has not read it
+  await Promise.all([tabA.outbox.settled(), tabB.outbox.settled()]);
+  fake.down = false;
+  const writing = tabA.outbox.submit(workflow("c", "undecided", "toread")); // its write to the device is held
+  await tick();
+  await tabA.outbox.sendNow();
+  assert.ok(fake.log.includes("workflow b toread @5"), "tab B's change went too");
+  assert.ok(fake.log.includes("workflow a toread @5"));
+  letWrite();
+  await writing;
+  await tabA.outbox.settled();
+  assert.deepEqual(await stored(store), []);
+});
+
+test("a change submitted while Discard reads the device gets an answer", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.down = true;
+  let holdReads = false;
+  let letRead!: () => void;
+  class SlowReads extends MemoryStore { override async load(scope: string): Promise<Entry[]> { if (holdReads) await new Promise<void>((r) => { letRead = r; }); return super.load(scope); } }
+  const store = new SlowReads();
+  const { outbox } = make(fake, store);
+  await outbox.ready;
+  await outbox.submit(workflow("a", "undecided", "toread"));
+  await outbox.settled();
+  holdReads = true;
+  const discarding = outbox.discard();
+  await tick();
+  holdReads = false;
+  let answered = false;
+  const late = outbox.submit(workflow("b", "undecided", "toread")).then((o) => { answered = true; return o; });
+  await tick();
+  letRead();
+  await discarding;
+  await outbox.settled();
+  await tick();
+  assert.equal(answered, true, "the caller is not left waiting");
+  await late;
+});
+
+test("a change held back on one item holds back later changes to every other item it touches", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.failures.push({ when: "workflow a", error: fault });
+  const { outbox } = make(fake);
+  await outbox.ready;
+  assert.equal((await outbox.submit(workflow("a", "undecided", "toread"))).status, "deferred"); // a waits out a pause
+  fake.down = true;
+  await outbox.submit({ kind: "clearNew", itemIds: ["a", "b"] }); // waits behind a's change
+  await outbox.submit(workflow("b", "undecided", "finished")); // must not overtake the clear of b's New marker
+  await outbox.settled();
+  fake.down = false; fake.log.length = 0;
+  await outbox.drain();
+  assert.deepEqual(fake.log, [], "nothing goes before a's change");
+});
+
+test("a pass asked for by the account signed in while \"Send them first\" ran for another goes ahead", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.down = true;
+  const store = new MemoryStore();
+  const { outbox } = make(fake, store, "acc_2");
+  await outbox.ready;
+  await outbox.submit(workflow("b", "undecided", "toread")); // acc_2's change, kept while PURSS was out of reach
+  await outbox.settled();
+  outbox.setAccount("acc_1");
+  await outbox.ready;
+  await outbox.submit(workflow("a", "undecided", "toread"));
+  await outbox.settled();
+  fake.down = false;
+  let letGo!: () => void;
+  fake.holds.set("workflow a", new Promise<void>((r) => { letGo = r; }));
+  const sending = outbox.sendNow();
+  await tick();
+  outbox.setAccount("acc_2"); // its sign-in asks for a pass
+  await outbox.ready;
+  void outbox.drain();
+  letGo();
+  await sending;
+  await outbox.settled();
+  assert.equal(fake.log.filter((l) => l === "workflow b toread @5").length, 2, "acc_2's change is sent again without waiting for another reason to");
+});
+
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });
   const lock = sharedLock();

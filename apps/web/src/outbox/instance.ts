@@ -53,9 +53,12 @@ async function locked<T>(fn: () => Promise<T>): Promise<T> {
 
 export const outbox = new Outbox({ store: openStore(), sender, serialize: serial, exclusive, locked });
 
-/** The requests an item's writes make outside the outbox: reading progress, opening, Undo and Mark all as seen (see item-writer.ts). */
+/**
+ * The requests an item's writes make outside the outbox: reading progress, opening, Undo and Mark all as seen (see item-writer.ts).
+ * They have the same time limit as the outbox's own: the outbox's sends of an item wait for them, and signing out waits for those.
+ */
 export const itemRequests: StateRequests = {
-  state: (itemId, body) => api<StateChangeResult>(`/api/items/${enc(itemId)}/state`, { method: "PATCH", body }),
-  undo: async (undoToken) => { await api("/api/undo", { method: "POST", body: { undoToken } }); },
-  clearNew: (scope) => api<ClearFreshResult>("/api/items/clear-new", { method: "POST", body: { scope } }),
+  state: (itemId, body) => api<StateChangeResult>(`/api/items/${enc(itemId)}/state`, { method: "PATCH", body, signal: signal() }),
+  undo: async (undoToken) => { await api("/api/undo", { method: "POST", body: { undoToken }, signal: signal() }); },
+  clearNew: (scope) => api<ClearFreshResult>("/api/items/clear-new", { method: "POST", body: { scope }, signal: signal() }),
 };

@@ -256,18 +256,20 @@ export class Outbox {
     if (!scope) return 0;
     // Under the send lock no tab is sending one of these while it goes, and none sends it after. Everything is for the account
     // that asked: if another account is signed in by the time the lock is held, nothing is removed.
-    return this.locked(() => this.asSender(async () => {
+    const count = await this.locked(() => this.asSender(async () => {
       if (this.scope !== scope) return 0;
       let onDevice: Entry[] = [];
       try { onDevice = await this.loadStore(scope); } catch { /* what this page holds is still removed */ }
       if (this.scope !== scope) return 0;
       const doomed = [...this.mem, ...onDevice.filter((e) => !this.mem.some((m) => m.id === e.id))]; // another tab's too
       this.mem = [];
-      for (const e of doomed) { this.gone.add(e.id); this.callers.delete(e.id); this.told.delete(e.id); }
+      for (const e of doomed) { this.defer(e); this.gone.add(e.id); this.told.delete(e.id); } // whoever still waits for an answer is not left waiting
       this.changed();
       await Promise.all(doomed.map((e) => this.store.remove(e.id).catch(() => undefined)));
       return doomed.length;
     }));
+    if (this.again) void this.drain(); // asked for meanwhile (another account signed in, say)
+    return count;
   }
 
   /** How many changes this device holds, of every account and installation, read from the device: only the signed-in account's are in memory. */
@@ -443,8 +445,8 @@ export class Outbox {
   /**
    * Send everything now, including changes that were waiting out a pause after a fault (signing out: "Send them first").
    * One pass runs under the send lock for the account signed in when it was asked, over the changes the device holds at that
-   * moment, waits or not: with the lock held no other tab is sending or removing them, so a change another tab has sent or
-   * discarded is not sent again. Nothing is written about the waits, so a change that fails again keeps one as usual, and if the
+   * moment, which skip their waits: with the lock held no other tab is sending or removing them, so a change another tab has sent
+   * or discarded is not sent again. Nothing is written about the waits, so a change that fails again keeps one as usual, and if the
    * account changes first nothing is done.
    */
   async sendNow(): Promise<void> {
@@ -453,15 +455,24 @@ export class Outbox {
     let outcome: "done" | "stalled" | null = null;
     await this.locked(() => this.asSender(async () => {
       if (this.scope !== scope) return;
-      let onDevice: Set<string>;
-      try { onDevice = new Set((await this.loadStore(scope)).map((e) => e.id)); } catch { return; }
+      let onDevice: Entry[];
+      try { onDevice = (await this.loadStore(scope)).filter((e) => !this.gone.has(e.id)); } catch { return; }
       if (this.scope !== scope) return;
+      // What is sent: every change on the device (this page's copy where it has one, as it may carry a newer revision), and this page's
+      // own changes still on their way to the device. A change only this page remembers, which another tab has since sent or
+      // discarded, is not among them.
+      const ids = new Set(onDevice.map((e) => e.id));
+      const kept = this.mem.filter((e) => ids.has(e.id) || this.callers.has(e.id));
+      this.mem = [...kept, ...onDevice.filter((e) => !kept.some((k) => k.id === e.id))].sort((a, b) => a.seq - b.seq);
+      for (const e of this.mem) this.seq = Math.max(this.seq, e.seq);
+      this.changed();
       this.stopped = null;
       this.views.forEach((fn) => fn());
-      outcome = await this.pass(onDevice);
+      outcome = await this.pass(new Set(this.mem.map((e) => e.id)));
     }));
-    // Asked for while it ran: another pass now, unless PURSS could not be reached (the retry timer comes back for that).
-    if (this.again && outcome !== "stalled") void this.drain();
+    // Asked for while it ran: another pass now, unless PURSS could not be reached for this account (the retry timer comes back for
+    // that). If another account is signed in by now, its pass goes ahead.
+    if (this.again && (outcome !== "stalled" || this.scope !== scope)) void this.drain();
   }
 
   /**
@@ -487,8 +498,8 @@ export class Outbox {
     this.cancelRetry = this.schedule(() => { this.cancelRetry = null; void this.drain(); }, ms);
   }
 
-  /** One pass over the queue. `only`: send just these changes, waiting out a pause or not (see `sendNow`). */
-  private async pass(only?: ReadonlySet<string>): Promise<"done" | "stalled"> {
+  /** One pass over the queue. `waitsSkipped`: changes sent even if they are waiting out a pause (see `sendNow`). */
+  private async pass(waitsSkipped: ReadonlySet<string> = new Set()): Promise<"done" | "stalled"> {
     const scope = this.scope;
     if (!scope || this.stopped) return "stalled";
     await this.refresh(scope);
@@ -498,9 +509,8 @@ export class Outbox {
       if (this.scope !== scope) return "done"; // the account changed: this queue is set aside
       if (!this.mem.includes(entry)) continue;
       const items = [...itemIdsOf([entry])];
-      if (items.some((id) => blocked.has(id))) continue;
-      if (only && !only.has(entry.id)) { items.forEach((id) => blocked.add(id)); continue; } // and what comes after it on the item waits too
-      if (!only && entry.notBefore > this.now()) { items.forEach((id) => blocked.add(id)); soonest = Math.min(soonest, entry.notBefore); continue; }
+      if (items.some((id) => blocked.has(id))) { items.forEach((id) => blocked.add(id)); continue; } // nothing later on any of its items overtakes it
+      if (entry.notBefore > this.now() && !waitsSkipped.has(entry.id)) { items.forEach((id) => blocked.add(id)); soonest = Math.min(soonest, entry.notBefore); continue; }
       const out = await this.attempt(entry, scope);
       if (out === "connection") { this.retryIn(RECHECK_MS); return "stalled"; }
       if (out === "signed-out" || out === "away") return "stalled";
