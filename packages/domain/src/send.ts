@@ -108,7 +108,9 @@ export type ReceivedCardDTO = {
 };
 
 export const sendCardKeepSchema = z.object({ basketId: z.string().min(1).max(120), readableText: z.boolean().optional() }).strict();
-export const sendReportSchema = z.object({ reason: z.enum(REPORT_REASONS), details: z.string().trim().max(1000).default("") }).strict();
+/** The reasons for reporting something sent: those for a published page, without copyright (the person who sent a link doesn't copy anyone's work). Reports made before this list was shortened keep the reason they were stored with. */
+export const SEND_REPORT_REASONS = ["illegal", "spam", "harassment", "privacy", "other"] as const satisfies readonly ReportReason[];
+export const sendReportSchema = z.object({ reason: z.enum(SEND_REPORT_REASONS), details: z.string().trim().max(1000).default("") }).strict();
 export type SendReportInput = z.infer<typeof sendReportSchema>;
 
 /** GET /api/sends/people: the addresses sent to, newest first. */

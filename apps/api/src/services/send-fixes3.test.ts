@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { REPORT_REASONS, SEND_REPORT_REASONS } from "@purss/domain";
 import { bootSend, library, person } from "../send-testing.ts";
 import type { SendBoot } from "../send-testing.ts";
 
@@ -52,4 +53,34 @@ test("F3: a multipart form is read only when its framing is exact: the closing d
   assert.equal(count(b, "mail_optouts"), 1, "the closing delimiter with nothing after it");
   await form(b, report, `${part("reason", "spam")}${close}\r\n`);
   assert.equal(count(b, "send_reports"), 1, "the closing delimiter and one line break");
+});
+
+test("round 5: copyright is not a reason to report something sent; the card's report and the email's page refuse it, and an old report keeps its stored reason", async (t) => {
+  const b = await bootSend();
+  t.after(b.close);
+  const ada = person(b.app, { name: "Ada" });
+  const ben = person(b.app, { name: "Ben", email: "ben@example.org" });
+  const admin = person(b.app, { admin: true, name: "Root" });
+  const item = library(b.app, ada).itemIds[0]!;
+  await b.send(ada, { targetId: item, address: "ben@example.org" });
+  await b.flush();
+  const text = b.box.sent[0]!.text;
+  const reportPath = /https:\/\/purss\.example\.org(\/send\/report\/[\w.-]+)/.exec(text)![1]!;
+  const cards = (await b.api(ben.session, "GET", "/api/sends/cards")).json as { id: string }[];
+  assert.equal(cards.length, 1);
+  // The card's report: a reason from the shorter list.
+  assert.equal((await b.api(ben.session, "POST", `/api/sends/cards/${cards[0]!.id}/report`, { reason: "copyright", details: "" })).status, 400, "copyright is not a reason for something sent");
+  assert.equal(count(b, "send_reports"), 0);
+  for (const reason of SEND_REPORT_REASONS) assert.ok(REPORT_REASONS.includes(reason), `${reason} is one of the reasons`);
+  assert.deepEqual([...SEND_REPORT_REASONS], ["illegal", "spam", "harassment", "privacy", "other"]);
+  // The email's page lists the same, and a POST naming copyright records nothing.
+  const page = await (await fetch(b.server.base + reportPath)).text();
+  assert.equal(page.includes('value="copyright"'), false, "the page offers no copyright");
+  for (const reason of SEND_REPORT_REASONS) assert.ok(page.includes(`value="${reason}"`), `the page offers ${reason}`);
+  await fetch(b.server.base + reportPath, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "reason=copyright" });
+  assert.equal(count(b, "send_reports"), 0, "copyright from the email records nothing");
+  // A report stored before the list was shortened is still listed, with the reason it was made with.
+  b.app.db.run("INSERT INTO send_reports (id, send_id, sender_account_id, origin, reporter_account_id, kind, snapshot, sender_name, sender_address, note, reason, details, created_at) SELECT 'srp_old', id, sender_account_id, 'email', NULL, kind, snapshot, sender_name, sender_address, note, 'copyright', 'long ago', ? FROM sends LIMIT 1", new Date().toISOString());
+  const listed = (await b.api(admin.session, "GET", "/api/admin/send-reports?status=all")).json as { id: string; reason: string }[];
+  assert.deepEqual(listed.map((r) => [r.id, r.reason]), [["srp_old", "copyright"]], "an old report keeps its stored reason");
 });

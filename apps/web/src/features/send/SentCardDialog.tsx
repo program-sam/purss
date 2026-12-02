@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { REPORT_REASONS, REPORT_REASON_LABELS } from "@purss/domain";
+import { REPORT_REASON_LABELS, SEND_REPORT_REASONS } from "@purss/domain";
 import type { BasketDTO, ManualKeepResult, ReceivedCardDTO, ReportReason } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Dialog, Field, Icon, SelectInput, TextInput } from "@purss/ui";
@@ -95,7 +95,7 @@ function ReportStep({ busy, error, onSubmit, onBack }: { busy: boolean; error: s
       <h3 id="rc-report-h">{t.reportForm.title}</h3>
       <fieldset className="field"><legend className="lbl" style={{ marginBottom: 6 }}>{t.reportForm.reasons}</legend>
         <div className="radiolist rc-reasons">
-          {REPORT_REASONS.map((r) => (
+          {SEND_REPORT_REASONS.map((r) => (
             <label key={r} className="rl"><input type="radio" name="rc-reason" checked={reason === r} onChange={() => setReason(r)} /><span className="radio" aria-hidden="true" />{REPORT_REASON_LABELS[r]}</label>
           ))}
         </div>

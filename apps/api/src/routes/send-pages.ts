@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { REPORT_REASONS, REPORT_REASON_LABELS } from "@purss/domain";
+import { REPORT_REASON_LABELS, SEND_REPORT_REASONS } from "@purss/domain";
 import type { App } from "../app.ts";
 import { HttpError, SIGNED_OUT_PACE, addressSender, clientAddress, rateLimit, readBody } from "../http.ts";
 import { pageShell } from "../services/public-pages.ts";
@@ -79,7 +79,7 @@ export async function handleSendPage(app: App, raw: IncomingMessage, res: Server
       optOut(app, token, scope === "sender" ? "sender" : scope === "all" || form.get("List-Unsubscribe") === "One-Click" ? "all" : null);
     } else {
       const reason = form.get("reason") ?? "";
-      if ((REPORT_REASONS as readonly string[]).includes(reason)) reportFromEmail(app, token, reason, form.get("details") ?? "");
+      if ((SEND_REPORT_REASONS as readonly string[]).includes(reason)) reportFromEmail(app, token, reason, form.get("details") ?? "");
     }
     if (which === "optout") page(res, 200, server.send.pages.optOutDoneTitle, server.send.pages.optOutDoneBody);
     else page(res, 200, server.send.pages.reportDoneTitle, server.send.pages.reportDoneBody);
@@ -90,7 +90,7 @@ export async function handleSendPage(app: App, raw: IncomingMessage, res: Server
     const sender = target?.senderName ? server.send.pages.optOutSender(escapeHtml(target.senderName)) : "";
     page(res, 200, server.send.pages.optOutTitle, server.send.pages.optOutBody(escapeHtml(action), sender));
   } else {
-    const reasons = REPORT_REASONS.map((r) => `<label class="opt"><input type="radio" name="reason" value="${r}" required> ${escapeHtml(REPORT_REASON_LABELS[r])}</label>`).join("\n");
+    const reasons = SEND_REPORT_REASONS.map((r) => `<label class="opt"><input type="radio" name="reason" value="${r}" required> ${escapeHtml(REPORT_REASON_LABELS[r])}</label>`).join("\n");
     page(res, 200, server.send.pages.reportTitle, server.send.pages.reportBody(escapeHtml(action), reasons));
   }
   return true;
