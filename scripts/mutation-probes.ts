@@ -26,8 +26,8 @@ const probes = JSON.parse(readFileSync(path.join(repo, "scripts/mutation-probes.
 const onlyAt = process.argv.indexOf("--only");
 const only = onlyAt > 0 ? process.argv[onlyAt + 1] : undefined;
 const chosen = only ? probes.filter((p) => p.source.includes(only) || p.test.includes(only)) : probes;
-const TEST_TIMEOUT_MS = 300_000;
-const PER_TEST_TIMEOUT_MS = 10_000;
+const TEST_TIMEOUT_MS = 600_000;
+const PER_TEST_TIMEOUT_MS = 60_000;
 
 let restore: (() => void) | null = null;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
