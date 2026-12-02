@@ -24,7 +24,7 @@ test("the token is read from the fragment and the whole fragment is removed from
   assert.deepEqual(replaced, [], "no change to any other page's address");
 });
 
-test("a token is held in memory and announced; the account changing, or the tab going Back, clears it and tells the page once", () => {
+test("a token is held in memory and announced; the tab going Back (or the page being hidden) clears it and tells the page once", () => {
   const holder = createTokenHolder();
   let told = 0;
   const stop = holder.subscribe(() => { told++; });

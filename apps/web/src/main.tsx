@@ -12,7 +12,6 @@ import { ApiError, configureClient } from "./api/client.ts";
 import { keys, sessionQuery } from "./api/queries.ts";
 import { buildRouteTree } from "./routes.tsx";
 import { OverlayProvider } from "./state/overlays.tsx";
-import { SessionWatcher } from "./state/SessionWatcher.tsx";
 import { ToastProvider } from "./state/toasts.tsx";
 import { readVisualHint } from "./state/ui-store.ts";
 import { initSounds } from "./lib/sound.ts";
@@ -85,7 +84,6 @@ if (boot.screen) {
               <OfflineController />
               <AppUpdateNotice />
               <OutboxController />
-              <SessionWatcher router={router} />
               <AnnotationSync keepOtherAccounts={platform.keepsOtherAccountsUnsent} />
               <LateProgressSync keepOtherAccounts={platform.keepsOtherAccountsUnsent} />
               <RouterProvider router={router} />

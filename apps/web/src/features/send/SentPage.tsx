@@ -27,8 +27,8 @@ type Phase = { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | 
  */
 export function SentPage() {
   // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown. The token is forgotten
-  // when another tab signs in or out as someone else (SessionWatcher), when the tab goes Back or Forward (sent-capture.ts) and when the app
-  // navigates away (the route's onLeave): the page, and the card it loaded, go with it.
+  // when the tab goes Back or Forward, when the page is hidden or restored from the browser's cache (sent-capture.ts) and when the app navigates
+  // away (the route's onLeave): the page, and the card it loaded, go with it.
   const token = useHeldSentToken();
   return <SentFor key={token ?? "none"} token={token} />;
 }

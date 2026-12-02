@@ -625,13 +625,11 @@ and the address it came from), their note as a quote, and the card. Nothing is k
 *Settings → Notifications and New → Send → Cards for what people send me* turns the cards off; the email arrives either way. A browser or
 desktop alert for a card, and a tapped notification on a phone, opens the card. With titles in notifications off, an alert or a phone's
 notification says only *Someone sent you something*, with no body (only the card's id travels in a phone's notification); with them on, it reads like the bell's. A card is never saved on the device for offline reading: the saved copy of the bell leaves
-out the notifications about cards, and on a shared computer the bell is not saved at all. If you sign out, or in as someone else, in
-another tab of the same browser, this tab closes every popup and dialog, drops everything it had fetched for the first account (a card's notification in the
-bell included) and starts the signed-in page again.
+out the notifications about cards, and on a shared computer the bell is not saved at all.
 
 **The link in the email** (`/app/sent`) opens without an account and shows the card at once: the sender's name and address, the note as a quote
 and the card, with **Open original**, and **Keep** or **Follow**, which need you to sign in. The link's token is taken out of the address before
-anything else runs and kept in memory only (never in the address, storage, a log or a sign-in's *next*), so the link works in the tab it opened in, for the entry that opened it: after reloading the tab, going Back or Forward (also between two links opened in one tab), or coming back to the page after leaving it (even when the browser brings the page back from its cache), open the link from the email again. Signing in or out as someone else, in this tab or in another tab of the same browser, also removes the card and the token. A tab opened on the bare address, or after a reload, says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
+anything else runs and kept in memory only (never in the address, storage, a log or a sign-in's *next*), so the link works in the tab it opened in, for the entry that opened it: after reloading the tab, going Back or Forward (also between two links opened in one tab), or coming back to the page after leaving it (even when the browser brings the page back from its cache), open the link from the email again. A tab opened on the bare address, or after a reload, says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
 ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep or Follow, and for following an item's source) and says to sign in and then open the
 link in the email again (nothing of the card goes into any address). The link expires with the send. A link that
 has expired or isn't valid says only that.

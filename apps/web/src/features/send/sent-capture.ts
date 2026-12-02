@@ -85,5 +85,5 @@ export function installCapture(win: CaptureWindow, o: { sentPath: string; holder
 export const sentTokens = createTokenHolder();
 export const heldSentToken = sentTokens.get;
 export const subscribeSentToken = sentTokens.subscribe;
-/** Forget whatever is held and tell the page: the account changed under it, or the tab navigated away from the entry that opened the link. */
+/** Forget whatever is held and tell the page: the tab navigated away from the entry that opened the link, or the page was hidden. */
 export const forgetSentToken = sentTokens.clear;

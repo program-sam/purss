@@ -5,7 +5,7 @@ import { useSession } from "../../api/hooks.ts";
 
 /*
  * Query keys and fetchers for Send: the sender's part, the cards a person received, and administration. Every key starts with the account it is
- * for, so what was fetched for one account is never what another account's page finds (and is dropped when the account changes: SessionWatcher).
+ * for, so what was fetched for one account is never what another account's page finds.
  */
 export const skeys = {
   /** Everything Send fetched, for every account: to ask again or to drop. */

@@ -29,7 +29,7 @@ test("under React's Strict Mode replay of effects the page still shows the token
   await act(async () => { sentTokens.take("TOKEN-TWO"); });
   assert.equal(shown(), "TOKEN-TWO", "a second link shows");
   await act(async () => { forgetSentToken(); });
-  assert.equal(shown(), "no link", "an account change, or Back, resets the page after the replay as before it");
+  assert.equal(shown(), "no link", "Back, or leaving the page, resets the page after the replay as before it");
   assert.equal(sentTokens.get(), null);
   await act(async () => { root.unmount(); });
 });

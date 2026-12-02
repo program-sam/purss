@@ -7,7 +7,6 @@ import { Button, Dialog, Field, Icon } from "@purss/ui";
 import { del, messageOf, post } from "../../api/client.ts";
 import { showsSavedCopy, useOfflineStatus } from "../../offline/status.ts";
 import { useOverlays } from "../../state/overlays.tsx";
-import { sameSession } from "../../state/session-change.ts";
 import { useToasts } from "../../state/toasts.tsx";
 import { AddressBox } from "./AddressBox.tsx";
 import { SendCard } from "./SendCard.tsx";
@@ -48,14 +47,11 @@ export function SendDialog({ target }: { target: SendTarget }) {
   async function submit() {
     if (!ready || pressed.current) return;
     pressed.current = true;
-    const here = sameSession();
     setBusy(true); setError("");
     request.current = requestIdFor(request.current, sendFingerprint({ kind: target.kind, targetId: target.id, address, note }));
     try {
       await post("/api/sends", { requestId: request.current.id, kind: target.kind, targetId: target.id, address: address.trim(), note: note.trim() || null });
       void qc.invalidateQueries({ queryKey: skeys.people(account) });
-      // The account may have changed while the request was out: the popup is gone and what is open now is someone else's.
-      if (!here()) return;
       ov.close();
       toast(t.sent);
     } catch (err) { setError(messageOf(err)); setBusy(false); pressed.current = false; }
