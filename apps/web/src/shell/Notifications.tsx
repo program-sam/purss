@@ -10,7 +10,7 @@ import { pinnedFirst } from "../features/send/send-model.ts";
 import { useOverlays } from "../state/overlays.tsx";
 import { useToasts } from "../state/toasts.tsx";
 import { usePurss } from "../state/purss.tsx";
-import { notificationPlace } from "./notification-target.ts";
+import { notificationAction, notificationPlace } from "./notification-target.ts";
 import { PhoneNotificationsOffer } from "./PhoneNotifications.tsx";
 
 const t = app.shell.notifications;
@@ -56,7 +56,8 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
     if (!n.read) void markSeen([n.id]);
     onClose();
     // Something sent to the person opens its card, which asks nothing of anyone until they act on it.
-    if (n.kind === "sent" && n.cardId) { overlays.open({ kind: "sent-card", id: n.cardId }); return; }
+    const action = notificationAction(n, () => false);
+    if (action && "card" in action) { overlays.open({ kind: "sent-card", id: action.card }); return; }
     const src = n.sourceId && ws.sourceById.get(n.sourceId) ? n.sourceId : null;
     if (src && n.listFilter === "capture-failed") nav.go({ t: "s", id: src }, { capture: "failed" });
     else if (n.basketId && ws.basketById.has(n.basketId) && n.listFilter === "capture-failed") nav.go({ t: "b", id: n.basketId }, { capture: "failed" });
