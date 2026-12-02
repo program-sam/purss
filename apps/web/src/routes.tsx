@@ -142,7 +142,7 @@ const signupRoute = createRoute({
   },
 });
 
-/** What the link in a Send email opens: outside the signed-in part, for anyone who has the link. Its token was taken out of the address at start-up (sent-token.ts). */
+/** What the link in a Send email opens: outside the signed-in part, for anyone who has the link. Its token was taken out of the address at start-up (sent-capture.ts). */
 const sentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sent", component: SentPage, onLeave: forgetSentToken });
 
 // Opened from links in account emails; they work signed in or out.
