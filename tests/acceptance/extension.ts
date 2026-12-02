@@ -180,7 +180,7 @@ async function main(): Promise<void> {
     await waitText("the page's status", "#status", words(popupCopy.status.notYet));
     await waitText("the feed offer", "#add-source", words(popupCopy.offers.followFeedTitled("Quiet Harbour")));
     await popupDo("#basket", "select:Read later");
-    assert.equal(await popupText("#keep"), popupCopy.keepButton.keepIn("Read later"));
+    await waitFor("the Keep button to name the basket", async () => (await popupText("#keep")) === popupCopy.keepButton.keepIn("Read later"));
     await popupDo("#keep-text", "check");
     await popupDo("#keep", "click");
     await waitText("the result", "#result", words(line(popupCopy.kept.keptIn("Read later"), popupCopy.kept.textSaved)));
@@ -190,7 +190,8 @@ async function main(): Promise<void> {
     // 4. Opened again on the same page, it says so at once, and so does the toolbar button.
     await openPopup(post);
     await waitText("the kept status", "#status", words(`✓ ${popupCopy.status.keptIn("Read later")}`));
-    assert.equal(await popupText("#keep"), popupCopy.keepButton.keepText, "keeping the text is remembered; the page is already in the basket");
+    // Keeping the text is remembered, and the page is already in the basket: the button settles once the popup has read both.
+    await waitFor("the Keep button to offer keeping the text", async () => (await popupText("#keep")) === popupCopy.keepButton.keepText);
     const tabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${publisher.base}/blog/storm-layers`);
     assert.equal(await sw.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId), "✓");
     await waitText("the replace hint", "#keep-text-hint", pattern(popupCopy.textHint.replaces(OPEN)));
