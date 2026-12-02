@@ -120,6 +120,16 @@ export function cardOpens(card: Pick<SendCardContent, "kind" | "title" | "url" |
   return null;
 }
 
+/**
+ * Which parts of the Send section of Settings show. Where this PURSS has no Send (off, or no email set up) the switches go, but the addresses
+ * already remembered and the senders already blocked stay with their Forget and Unblock for as long as there are any: they are the person's
+ * data, kept whether or not Send runs.
+ */
+export function settingsParts(i: { unavailable: SendStatusDTO["unavailable"] | undefined; remember: boolean; people: number; blocks: number }): { toggles: boolean; addresses: boolean; blocked: boolean } {
+  const here = i.unavailable !== "off" && i.unavailable !== "no_mail";
+  return { toggles: here, addresses: here ? i.remember : i.people > 0, blocked: here || i.blocks > 0 };
+}
+
 /** The bell lists cards that wait for a look first, in the order they came, then everything else in its order. */
 export function pinnedFirst<T extends Pick<NotificationDTO, "pinned">>(list: readonly T[]): { pinned: T[]; rest: T[] } {
   return { pinned: list.filter((n) => n.pinned), rest: list.filter((n) => !n.pinned) };

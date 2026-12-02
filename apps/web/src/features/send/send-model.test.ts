@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { stepActive, cardAction, cardOpens, charactersLeft, copyableLink, looksLikeAddress, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
+import { stepActive, cardAction, cardOpens, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -105,4 +105,16 @@ test("the bell puts the cards that wait first and keeps each group's order", () 
   const { pinned, rest } = pinnedFirst(list);
   assert.deepEqual(pinned.map((n) => n.id), ["b", "d"]);
   assert.deepEqual(rest.map((n) => n.id), ["a", "c"]);
+});
+
+test("Settings keeps the way to forget an address and to unblock a sender when this PURSS has no Send, and leaves out what only Send needs", () => {
+  const off = { unavailable: "off", remember: true } as const;
+  assert.deepEqual(settingsParts({ ...off, people: 2, blocks: 1 }), { toggles: false, addresses: true, blocked: true }, "Send is off: the lists stay, the switches go");
+  assert.deepEqual(settingsParts({ unavailable: "no_mail", remember: false, people: 3, blocks: 0 }), { toggles: false, addresses: true, blocked: false }, "mail isn't set up: addresses already remembered can still be forgotten, even with remembering off");
+  assert.deepEqual(settingsParts({ ...off, people: 0, blocks: 0 }), { toggles: false, addresses: false, blocked: false }, "nothing to manage and no Send: nothing shows");
+  for (const unavailable of [null, "hold", "unconfirmed", "paused"] as const) {
+    assert.deepEqual(settingsParts({ unavailable, remember: true, people: 0, blocks: 0 }), { toggles: true, addresses: true, blocked: true }, `${unavailable}: everything shows`);
+  }
+  assert.deepEqual(settingsParts({ unavailable: null, remember: false, people: 0, blocks: 0 }), { toggles: true, addresses: false, blocked: true }, "remembering off: no list of addresses");
+  assert.deepEqual(settingsParts({ unavailable: undefined, remember: true, people: 1, blocks: 0 }), { toggles: true, addresses: true, blocked: true }, "unknown yet counts as available");
 });

@@ -9,6 +9,7 @@ import { usePurss } from "../../state/purss.tsx";
 import { useToasts } from "../../state/toasts.tsx";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { sendBlocksQuery, sendPeopleQuery, sendStatusQuery, skeys } from "./send-api.ts";
+import { settingsParts } from "./send-model.ts";
 import "./send.css";
 
 const t = app.send.settings;
@@ -54,7 +55,8 @@ function Blocked({ blocks, onUnblock }: { blocks: SendBlockDTO[]; onUnblock: (b:
 
 /**
  * Settings → Notifications and New → Send: whether cards for what people send you appear, whether the addresses you send to are remembered (and
- * which, each with Forget), and the senders you blocked (each with Unblock). Hidden where this PURSS has no Send.
+ * which, each with Forget), and the senders you blocked (each with Unblock). Where this PURSS has no Send (off, or no email set up) the switches
+ * are left out, but the addresses already remembered and the senders already blocked stay, with Forget, Forget all and Unblock, until there are none.
  */
 export function SendSettings() {
   const ws = usePurss();
@@ -68,7 +70,8 @@ export function SendSettings() {
   const n = ws.prefs.notifications;
 
   if (status.isPending && online) return <Loading />;
-  if (!status.data || status.data.unavailable === "off" || status.data.unavailable === "no_mail") return null;
+  const parts = settingsParts({ unavailable: status.data?.unavailable, remember: ws.prefs.rememberAddresses && online, people: people.data?.people.length ?? 0, blocks: blocks.data?.length ?? 0 });
+  if (!parts.toggles && !parts.addresses && !parts.blocked) return null;
 
   async function forget(p: SendPersonDTO) {
     try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); say(app.send.combo.forgot(p.address)); }
@@ -90,13 +93,17 @@ export function SendSettings() {
 
   return (
     <fieldset className="field"><legend className="lbl" style={{ marginBottom: 6 }}>{t.title}</legend>
-      <Check checked={n.include.sent} onChange={(v) => void save({ notifications: { ...n, include: { ...n.include, sent: v } } })} hint={t.receiveHint}>{t.receive}</Check>
-      <Check checked={ws.prefs.rememberAddresses} onChange={(v) => void remember(v)} hint={t.rememberHint}>{t.remember}</Check>
-      {ws.prefs.rememberAddresses && online ? (
+      {parts.toggles ? (
+        <>
+          <Check checked={n.include.sent} onChange={(v) => void save({ notifications: { ...n, include: { ...n.include, sent: v } } })} hint={t.receiveHint}>{t.receive}</Check>
+          <Check checked={ws.prefs.rememberAddresses} onChange={(v) => void remember(v)} hint={t.rememberHint}>{t.remember}</Check>
+        </>
+      ) : null}
+      {parts.addresses && online ? (
         people.isError ? <LoadFailed error={people.error} what={t.loadFailed} onRetry={() => void people.refetch()} />
           : people.data ? <People people={people.data.people} onForget={(p) => void forget(p)} onForgetAll={() => void forgetAll()} /> : <Loading />
       ) : null}
-      {online ? (
+      {parts.blocked && online ? (
         blocks.isError ? <p className="state note" role="alert"><Icon name="info" /><span>{messageOf(blocks.error)}</span></p>
           : blocks.data ? <Blocked blocks={blocks.data} onUnblock={(b) => void unblock(b)} /> : null
       ) : null}
