@@ -923,9 +923,12 @@ The bell lists what you chose to be told about. *Settings → Notifications and 
 still count in the bell. Sources found failing in the same check make one notification, "3 sources
 stopped working", which names the first five and opens Home, where *Needs attention* lists them; one
 source has a notification of its own. **On this day** notes (see [Reminders](#reminders)) are told only when
-you tick them. A notification that readable copies couldn't be made only waits in the bell: it never shows
-a browser or computer alert and never wakes your phone. Notifications are deleted after 90 days (and only the newest 500 are kept),
-and a source's notifications go when you unfollow it. Browser alerts show only while PURSS is open in
+you tick them; ones made before that was a choice stay in the bell, without alerts. A notification that
+readable copies couldn't be made only waits in the bell: it never shows a browser or computer alert and never
+wakes your phone. Notifications are deleted after 90 days (and only the newest 500 are kept),
+and a source's notifications go when you unfollow it: a notification about several sources that stopped
+working then names and counts only the ones you still follow, becomes that source's own notification when
+one is left, and goes when none is. Browser alerts show only while PURSS is open in
 a tab. In the mobile app, *Settings → This device → Notifications on this phone* (where the build has
 it) shows these as system notifications even with the app closed (not those that only wait in the bell): they follow your notification
 settings and quiet hours, and the phone asks your installation for the text before showing it.

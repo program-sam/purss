@@ -324,11 +324,14 @@ never mistaken for a finished one of another version. `GET /api/activity` summar
 arrivals for the sidebar's activity line. `services/notifications.ts` is the one place that decides who is told what
 and when; `digestFor` counts a digest for a window; `runDigest` puts it in the bell and, when allowed, emails it.
 `runProblemCheck` makes one notification for the sources it finds newly failing in a run ("3 sources stopped working",
-naming the first five, no source of its own, opening Home's *Needs attention*) and a notification of their own for a lone
-source, keeping the once-per-failure and 24-hour bookkeeping on each source. "On this day" (`services/reminders.ts`) makes
+naming the first five, no source of its own, opening Home's *Needs attention*, the sources it is about kept in its `data`) and a
+notification of their own for a lone source, keeping the once-per-failure and 24-hour bookkeeping on each source. Unfollowing a
+source (`deleteSourceNotifications`) takes it out of such a notification, which then counts and names the sources still followed,
+becomes the lone source's own notification when one is left, and is deleted when none is. "On this day" (`services/reminders.ts`) makes
 its one daily notification only when the person chose it (`include.onThisDay`, off by default); Home's reminders don't depend on it.
 `notifications.quiet` (migration `007_quiet_notifications.sql`) marks a notification that only waits in the bell: failed
-readable copies are made quiet, and a quiet notification is left out of what a phone is woken for and handed (`services/push.ts`) and of
+readable copies are made quiet (so are the "On this day" notices, dedup key `reminder:<date>`, made before that was opt-in; a Remind me
+notice, `remind:<id>:<date>`, is not), and a quiet notification is left out of what a phone is woken for and handed (`services/push.ts`) and of
 the browser and desktop alerts (`NotificationDTO.quiet`, `shell/BrowserNotifier.ts`).
 
 **The item store.** `services/item-store.ts` is the one module that makes, revises and removes an item, whichever
