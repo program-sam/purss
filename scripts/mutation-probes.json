@@ -666,18 +666,6 @@
   "test": "scripts/test-preflight.test.ts"
  },
  {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "if (!waitsWaived && entry.notBefore > this.now()) {",
-  "replace": "if (entry.notBefore > this.now()) {",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
-  "source": "packages/connectors/src/feed.ts",
-  "find": ".replace(/\\s*\\([^()]*\\)$/, \"\") // an RFC 822 comment, \"(published)\"",
-  "replace": "",
-  "test": "packages/connectors/src/feed.test.ts"
- },
- {
   "source": "apps/web/src/platform/csp.ts",
   "find": "`img-src 'self' https: data: blob: ${source}`",
   "replace": "`img-src 'self' https: data: blob: ${connect}`",
@@ -706,5 +694,23 @@
   "find": "if (from !== null && size > 0) {",
   "replace": "if (false) {",
   "test": "apps/api/src/http.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "const waiting = stored.filter((e) => e.notBefore > 0 && !this.gone.has(e.id));",
+  "replace": "const waiting = this.mem.filter((e) => e.notBefore > 0 && !this.gone.has(e.id));",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "for (const e of this.mem) if (ids.has(e.id)) e.notBefore = 0;",
+  "replace": "void ids;",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/feed.ts",
+  "find": ".replace(/\\([^()]*\\)/g, \" \") // RFC 822 comments, \"(published)\", wherever they stand",
+  "replace": "",
+  "test": "packages/connectors/src/feed.test.ts"
  }
 ]

@@ -5,7 +5,8 @@
  * runs the test file that must notice, and puts the code back. A probe whose test still passes is a test that
  * no longer guards anything; a probe whose text is no longer in its file is out of date and needs rewriting
  * along with the code. Each test file is first run on the unbroken code and must pass there, so a test that fails anyway
- * (a broken checkout, a missing browser) is reported as such and never counts as a catch. Exit 0: every probe was caught;
+ * (a broken checkout, a missing browser) is reported as such and never counts as a catch; so is a mutation that stops the test file
+ * from loading, hangs it, or ends it by a signal. Exit 0: every probe was caught;
  * 1: a probe survived, is out of date, or could not be judged.
  *
  *   node scripts/mutation-probes.ts [--only <text in the source or test path>]
@@ -69,15 +70,18 @@ for (const [index, probe] of chosen.entries()) {
   try {
     writeFileSync(file, original.replace(probe.find, () => probe.replace));
     const run = runTest(probe.test);
-    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    const output = `${run.stdout}\n${run.stderr}`;
+    // A mutation that stops the test file from loading at all (a syntax or import error), a hang or a signal says nothing about the
+    // test's assertions, so it is not counted as a catch.
+    const unloadable = /SyntaxError|ERR_MODULE_NOT_FOUND|ERR_PACKAGE_PATH_NOT_EXPORTED|Cannot find module/.test(output);
     if (run.status === 0) {
       survived.push(probe);
       console.log(`${label}: SURVIVED (the test passed with the guard broken)`);
-    } else if (run.error && !timedOut) {
+    } else if (run.error || run.signal || unloadable) {
       unjudged.push(probe);
-      console.log(`${label}: NOT JUDGED (${run.error.message})`);
+      console.log(`${label}: NOT JUDGED (${run.error ? run.error.message : run.signal ? `ended by ${run.signal}` : "the test file did not load"})`);
     } else {
-      console.log(`${label}: caught${timedOut ? " (the test hung)" : ""}`);
+      console.log(`${label}: caught`);
     }
   } finally {
     restore();

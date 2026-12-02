@@ -180,7 +180,7 @@ function withZone(v: string): string {
   const time = /\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:\s*[ap]\.?m\.?)?/i.exec(v);
   if (!time) return /^\d{4}-\d{2}-\d{2}$/.test(v) || /\d\s+[A-Z]{1,4}$/.test(v) ? v : `${v} UTC`;
   // A zone after the time: Z, a name such as GMT or EST, or an offset. Anything else (a comment, a word) is no zone.
-  if (/^\s*(?:Z|[A-Z]{2,5}|[+-]\d{2}(?::?\d{2})?)(?:\s|$)/.test(v.slice(time.index + time[0].length))) return v;
+  if (/^\s*(?:Z|[A-Z]{2,5}(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}(?::?\d{2})?)(?:\s|$)/.test(v.slice(time.index + time[0].length))) return v;
   return /^\d{4}-\d{2}-\d{2}T/.test(v) ? `${v}Z` : `${v} UTC`;
 }
 
@@ -194,7 +194,9 @@ const ZONE_OFFSETS: Record<string, string> = {
 export function parseFeedDate(value: string | null | undefined): string | null {
   const v = (value ?? "")
     .trim()
-    .replace(/\s*\([^()]*\)$/, "") // an RFC 822 comment, "(published)"
+    .replace(/\([^()]*\)/g, " ") // RFC 822 comments, "(published)", wherever they stand
+    .replace(/\s+/g, " ")
+    .trim()
     .replace(/^(\d{4}-\d{2}-\d{2})t(?=\d)/, "$1T")
     .replace(/(\d)z$/, "$1Z")
     .replace(/\s([A-Za-z]{2,5})$/, (whole, zone: string) => {
