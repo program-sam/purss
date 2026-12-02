@@ -13,7 +13,7 @@ import { usePurss } from "../../state/purss.tsx";
 import { useToasts } from "../../state/toasts.tsx";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { SendCard } from "./SendCard.tsx";
-import { receivedCardQuery, skeys } from "./send-api.ts";
+import { receivedCardQuery, skeys, useSendAccount } from "./send-api.ts";
 import { cardAction, copyableLink } from "./send-model.ts";
 import "./send.css";
 
@@ -54,7 +54,7 @@ function KeepStep({ card, onDone, onBack }: { card: ReceivedCardDTO; onDone: () 
       }
       const out = await post<ManualKeepResult>(`/api/sends/cards/${encodeURIComponent(card.id)}/keep`, { basketId });
       refreshPurss(qc);
-      void qc.invalidateQueries({ queryKey: skeys.cards });
+      void qc.invalidateQueries({ queryKey: skeys.all });
       void qc.invalidateQueries({ queryKey: keys.notifications });
       onDone();
       toast(keptMessage(out, basketName), { actions: [{ label: app.words.open, onSelect: () => nav.go({ t: "b", id: basketId }, { item: out.itemId }) }] });
@@ -119,7 +119,8 @@ export function SentCardDialog({ id }: { id: string }) {
   const ov = useOverlays();
   const qc = useQueryClient();
   const { toast } = useToasts();
-  const q = useQuery(receivedCardQuery(id));
+  const account = useSendAccount();
+  const q = useQuery({ ...receivedCardQuery(account, id), enabled: !!account });
   const [step, setStep] = useState<Step>("main");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -129,7 +130,7 @@ export function SentCardDialog({ id }: { id: string }) {
   useEffect(() => { if (arrived) document.getElementById("rc-first")?.focus(); }, [arrived]);
 
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: skeys.cards });
+    void qc.invalidateQueries({ queryKey: skeys.all });
     void qc.invalidateQueries({ queryKey: keys.notifications });
     void qc.invalidateQueries({ queryKey: keys.bootstrap });
   };

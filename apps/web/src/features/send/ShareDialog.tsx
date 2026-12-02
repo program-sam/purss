@@ -10,7 +10,7 @@ import { useToasts } from "../../state/toasts.tsx";
 import { publicationForQuery } from "../shared/api.ts";
 import { sendOffer, copyableLink } from "./send-model.ts";
 import type { SendOffer, SendTarget, ShareTarget, WhyKey } from "./send-model.ts";
-import { sendStatusQuery, sendabilityQuery } from "./send-api.ts";
+import { sendStatusQuery, sendabilityQuery, useSendAccount } from "./send-api.ts";
 import "./send.css";
 
 const t = app.send.share;
@@ -49,8 +49,9 @@ export function ShareDialog({ target }: { target: ShareTarget }) {
   const askKind = isPage ? "publication" : target.kind as "item" | "source";
   const askId = isPage ? publication?.id ?? "" : target.id;
   const asked = online && (!isPage || !!publication);
-  const status = useQuery({ ...sendStatusQuery, enabled: online });
-  const send = useQuery({ ...sendabilityQuery(askKind, askId), enabled: asked });
+  const account = useSendAccount();
+  const status = useQuery({ ...sendStatusQuery(account), enabled: online && !!account });
+  const send = useQuery({ ...sendabilityQuery(account, askKind, askId), enabled: asked && !!account });
 
   const offer: SendOffer = sendOffer({
     online, status: status.data, failed: status.isError || send.isError || pub.isError,

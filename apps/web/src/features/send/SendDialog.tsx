@@ -11,7 +11,7 @@ import { useToasts } from "../../state/toasts.tsx";
 import { AddressBox } from "./AddressBox.tsx";
 import { SendCard } from "./SendCard.tsx";
 import { Why } from "./ShareDialog.tsx";
-import { sendPeopleQuery, sendStatusQuery, sendabilityQuery, skeys } from "./send-api.ts";
+import { sendPeopleQuery, sendStatusQuery, sendabilityQuery, skeys, useSendAccount } from "./send-api.ts";
 import { charactersLeft, copyableLink, looksLikeAddress, requestIdFor, sendFingerprint, sendOffer } from "./send-model.ts";
 import type { SendTarget } from "./send-model.ts";
 import "./send.css";
@@ -28,9 +28,10 @@ export function SendDialog({ target }: { target: SendTarget }) {
   const { toast } = useToasts();
   const id = useId();
   const online = !showsSavedCopy(useOfflineStatus());
-  const status = useQuery({ ...sendStatusQuery, enabled: online });
-  const thing = useQuery({ ...sendabilityQuery(target.kind, target.id), enabled: online });
-  const people = useQuery({ ...sendPeopleQuery, enabled: online });
+  const account = useSendAccount();
+  const status = useQuery({ ...sendStatusQuery(account), enabled: online && !!account });
+  const thing = useQuery({ ...sendabilityQuery(account, target.kind, target.id), enabled: online && !!account });
+  const people = useQuery({ ...sendPeopleQuery(account), enabled: online && !!account });
   const [address, setAddress] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,7 @@ export function SendDialog({ target }: { target: SendTarget }) {
     request.current = requestIdFor(request.current, sendFingerprint({ kind: target.kind, targetId: target.id, address, note }));
     try {
       await post("/api/sends", { requestId: request.current.id, kind: target.kind, targetId: target.id, address: address.trim(), note: note.trim() || null });
-      void qc.invalidateQueries({ queryKey: skeys.people });
+      void qc.invalidateQueries({ queryKey: skeys.all });
       ov.close();
       toast(t.sent);
     } catch (err) { setError(messageOf(err)); setBusy(false); pressed.current = false; }
@@ -62,7 +63,7 @@ export function SendDialog({ target }: { target: SendTarget }) {
   }
   /** Forget one address; a failure is the address box's to say. */
   async function forget(p: SendPersonDTO) {
-    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } finally { await qc.invalidateQueries({ queryKey: skeys.people }); }
+    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } finally { await qc.invalidateQueries({ queryKey: skeys.all }); }
   }
 
   const footer = (

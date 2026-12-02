@@ -165,7 +165,7 @@ export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialE
   function dealtWith() {
     if (!cardId) return;
     void post(`/api/sends/cards/${encodeURIComponent(cardId)}/handle`).then(() => {
-      void qc.invalidateQueries({ queryKey: skeys.cards });
+      void qc.invalidateQueries({ queryKey: skeys.all });
       void qc.invalidateQueries({ queryKey: keys.notifications });
       void qc.invalidateQueries({ queryKey: keys.bootstrap });
     }, () => undefined);

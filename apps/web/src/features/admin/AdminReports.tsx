@@ -9,7 +9,7 @@ import { timeAgo } from "../../lib/format.ts";
 import { useToasts } from "../../state/toasts.tsx";
 import { adminReportsQuery } from "../shared/api.ts";
 import { SendReportDialog, SendReportRow } from "../send/AdminSend.tsx";
-import { adminSendReportsQuery } from "../send/send-api.ts";
+import { adminSendReportsQuery, useSendAccount } from "../send/send-api.ts";
 import type { ReportFilter } from "../shared/api.ts";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { useStepUp } from "../shared/step-up.tsx";
@@ -99,7 +99,8 @@ export function AdminReportsPanel() {
   const [open, setOpen] = useState<Pub | null>(null);
   const [openSend, setOpenSend] = useState<SendReportDTO | null>(null);
   const q = useQuery(adminReportsQuery(filter));
-  const sends = useQuery(adminSendReportsQuery(filter === "open" ? "open" : "all"));
+  const account = useSendAccount();
+  const sends = useQuery({ ...adminSendReportsQuery(account, filter === "open" ? "open" : "all"), enabled: !!account });
   const sendRows = (sends.data ?? []).filter((r) => filter !== "taken_down" || r.resolution === "paused");
   // One list, newest first, with each report marked by what it is about.
   const rows = [

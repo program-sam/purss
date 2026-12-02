@@ -10,7 +10,7 @@ import { useToasts } from "../../state/toasts.tsx";
 import { Facts, Loading, LoadFailed, Section } from "../shared/bits.tsx";
 import { useStepUp } from "../shared/step-up.tsx";
 import { SendCard } from "./SendCard.tsx";
-import { adminSendQuery, skeys } from "./send-api.ts";
+import { adminSendQuery, skeys, useSendAccount } from "./send-api.ts";
 import "./send.css";
 
 const t = app.send.admin;
@@ -127,7 +127,7 @@ function Hold({ hold }: { hold: NonNullable<AdminSendOverview["hold"]> }) {
     try {
       const out = await stepUp.run(() => post<SendHoldCleared>("/api/admin/sends/hold/clear"));
       if (out) {
-        void qc.invalidateQueries({ queryKey: skeys.adminOverview });
+        void qc.invalidateQueries({ queryKey: skeys.admin });
         const { messages, suppressions } = out.dropped;
         toast(messages || suppressions ? t.hold.clearedDropped(messages, suppressions) : t.hold.cleared);
       }
@@ -157,7 +157,7 @@ function Senders({ senders }: { senders: SendSenderCountsDTO[] }) {
     setError("");
     try {
       const out = await stepUp.run(() => post<{ ok: true }>(`/api/admin/sends/senders/${encodeURIComponent(x.accountId)}/resume`));
-      if (out) { void qc.invalidateQueries({ queryKey: skeys.adminOverview }); toast(s.resumed(x.name ?? x.email ?? s.unknown)); }
+      if (out) { void qc.invalidateQueries({ queryKey: skeys.admin }); toast(s.resumed(x.name ?? x.email ?? s.unknown)); }
     } catch (err) { setError(messageOf(err)); }
   }
   if (!senders.length) return <p className="state">{s.none}</p>;
@@ -198,7 +198,8 @@ function Senders({ senders }: { senders: SendSenderCountsDTO[] }) {
 
 /** Administration → Send: whether Send is on, the hold with its warning, the queue and its health, and each sender's counts with Pause and Resume. Never what was sent. */
 export function AdminSendPanel() {
-  const q = useQuery(adminSendQuery);
+  const account = useSendAccount();
+  const q = useQuery({ ...adminSendQuery(account), enabled: !!account });
   if (q.isPending) return <Loading />;
   if (q.isError) return <LoadFailed error={q.error} what={t.loadFailed} onRetry={() => void q.refetch()} />;
   const o = q.data;

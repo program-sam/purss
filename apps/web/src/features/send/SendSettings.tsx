@@ -8,7 +8,7 @@ import { useSavePreferences } from "../../state/prefs.ts";
 import { usePurss } from "../../state/purss.tsx";
 import { useToasts } from "../../state/toasts.tsx";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
-import { sendBlocksQuery, sendPeopleQuery, sendStatusQuery, skeys } from "./send-api.ts";
+import { sendBlocksQuery, sendPeopleQuery, sendStatusQuery, skeys, useSendAccount } from "./send-api.ts";
 import { settingsParts } from "./send-model.ts";
 import "./send.css";
 
@@ -64,9 +64,10 @@ export function SendSettings() {
   const save = useSavePreferences();
   const { toast, say } = useToasts();
   const online = !showsSavedCopy(useOfflineStatus());
-  const status = useQuery({ ...sendStatusQuery, enabled: online });
-  const people = useQuery({ ...sendPeopleQuery, enabled: online });
-  const blocks = useQuery({ ...sendBlocksQuery, enabled: online });
+  const account = useSendAccount();
+  const status = useQuery({ ...sendStatusQuery(account), enabled: online && !!account });
+  const people = useQuery({ ...sendPeopleQuery(account), enabled: online && !!account });
+  const blocks = useQuery({ ...sendBlocksQuery(account), enabled: online && !!account });
   const n = ws.prefs.notifications;
 
   if (status.isPending && online) return <Loading />;
@@ -76,19 +77,19 @@ export function SendSettings() {
   async function forget(p: SendPersonDTO) {
     try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); say(app.send.combo.forgot(p.address)); }
     catch (err) { toast(messageOf(err), { tone: "error" }); }
-    void qc.invalidateQueries({ queryKey: skeys.people });
+    void qc.invalidateQueries({ queryKey: skeys.all });
   }
   async function forgetAll() {
     try { await del("/api/sends/people"); toast(t.forgotAll); } catch (err) { toast(messageOf(err), { tone: "error" }); }
-    void qc.invalidateQueries({ queryKey: skeys.people });
+    void qc.invalidateQueries({ queryKey: skeys.all });
   }
   async function unblock(b: SendBlockDTO) {
     try { await del(`/api/sends/blocks/${encodeURIComponent(b.id)}`); toast(t.unblocked); } catch (err) { toast(messageOf(err), { tone: "error" }); }
-    void qc.invalidateQueries({ queryKey: skeys.blocks });
+    void qc.invalidateQueries({ queryKey: skeys.all });
   }
   async function remember(on: boolean) {
     await save({ rememberAddresses: on });
-    void qc.invalidateQueries({ queryKey: skeys.people });
+    void qc.invalidateQueries({ queryKey: skeys.all });
   }
 
   return (
