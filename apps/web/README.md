@@ -223,7 +223,11 @@ Several items at once (`batch.ts`) are one queued change each, kept with that it
 writes to the item, and the outbox's own sends, move waiting changes to the new revision); on a conflict the item is
 read once: if its workflow already equals the target the change counts as done, otherwise it is dropped and the person
 is told. No client timestamps and no comparison with the workflow the change started from. When the signed-in account
-changes the previous queue is set aside untouched; only forgetting the device (`clearAll`) removes the entries of accounts that are not signed in. Only the tab holding the `purss-outbox-send` Web Lock sends.
+changes the previous queue is set aside untouched; only forgetting the device (`clearAll`) removes the entries of accounts that are not signed in. Only the tab holding the `purss-outbox-send` Web Lock sends. Signing out with changes unsent waits for that lock either way:
+*Send them first* (`sendNow`) runs one pass for the account that asked, which also sends the changes waiting out a pause after a
+fault, but only those still on the device once the lock is held (a change another tab sent or discarded is not sent again), writes
+nothing about their waits, and does nothing if another account is signed in by then; *Discard* removes the queue under the same
+lock, so no tab is sending one of its changes meanwhile.
 
 The PNG icons are rendered from `public/icon.svg` (the same artwork as the favicon): 192 and 512 for
 any use, a 512 maskable with the artwork inside the safe zone, and a 180 Apple touch icon. To change

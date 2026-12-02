@@ -528,6 +528,129 @@ function sharedLock() {
  */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+const fault = { status: 503, code: "error", message: "" } satisfies Fail;
+const stored = (store: MemoryStore, account = "acc_1") => store.load(scopeOf("https://purss.test", account));
+
+test("\"Send them first\" sends a change that is waiting out a server fault, without waiting for its retry", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.failures.push({ when: "workflow a", error: fault });
+  const { outbox, store } = make(fake);
+  assert.equal((await outbox.submit(workflow("a", "undecided", "toread"))).status, "deferred");
+  const asked: boolean[] = [];
+  assert.equal(await signOutGate(outbox, async (i) => { asked.push(i.failed); return asked.length === 1 ? "send" : "stay"; }), "go");
+  assert.deepEqual(asked, [false], "asked once: it was sent");
+  assert.deepEqual(fake.log, ["workflow a toread @5", "workflow a toread @5"]);
+  assert.deepEqual(await stored(store), []);
+});
+
+test("\"Send them first\" in one tab does not send again a change another tab sent meanwhile", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.failures.push({ when: "keep a", error: fault });
+  const lock = sharedLock();
+  const store = new MemoryStore();
+  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
+  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
+  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
+  assert.equal((await tabA.outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true })).status, "deferred");
+  tabB.advance(60_000);
+  await tabB.outbox.drain(); // tab B's retry comes round first and sends it
+  fake.rows.get("a")!.baskets.clear(); // then the item is taken out of the basket
+  await tabA.outbox.sendNow();
+  assert.deepEqual(fake.log, ["keep a bkt_1", "keep a bkt_1"], "the keep is not sent a second time");
+  assert.deepEqual([...fake.rows.get("a")!.baskets], [], "the later removal stands");
+});
+
+test("\"Send them first\" while one of the tab's own writes is still on its way to disk does not send a change another tab sent", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.failures.push({ when: "keep a", error: fault });
+  const lock = sharedLock();
+  let letWrite!: () => void;
+  const held = new Promise<void>((r) => { letWrite = r; });
+  class SlowStore extends MemoryStore { override async put(entry: Entry): Promise<void> { if ("itemId" in entry && entry.itemId === "b") await held; return super.put(entry); } }
+  const store = new SlowStore();
+  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
+  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
+  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
+  assert.equal((await tabA.outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true })).status, "deferred");
+  tabB.advance(60_000);
+  await tabB.outbox.drain();
+  fake.rows.get("a")!.baskets.clear();
+  const writing = tabA.outbox.submit({ kind: "keep", itemId: "b", basketId: "bkt_1", on: true });
+  await tabA.outbox.sendNow();
+  letWrite();
+  await writing;
+  await tabA.outbox.settled();
+  assert.deepEqual(fake.log.filter((l) => l.startsWith("keep a")), ["keep a bkt_1", "keep a bkt_1"], "the keep tab B sent is not sent again");
+  assert.deepEqual([...fake.rows.get("a")!.baskets], []);
+});
+
+test("after \"Send them first\" fails and the person stays signed in, the changes keep their waits", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.failures.push({ when: "workflow a", error: fault }, { when: "workflow b", error: fault });
+  const { outbox, store } = make(fake);
+  await outbox.submit(workflow("a", "undecided", "toread"));
+  await outbox.submit(workflow("b", "undecided", "toread"));
+  const waits = (await stored(store)).map((e) => e.notBefore);
+  fake.down = true;
+  const asked: boolean[] = [];
+  assert.equal(await signOutGate(outbox, async (i) => { asked.push(i.failed); return asked.length === 1 ? "send" : "stay"; }), "stay");
+  assert.deepEqual(asked, [false, true], "asked again, saying it could not be sent");
+  fake.down = false; fake.log.length = 0;
+  await outbox.drain();
+  assert.deepEqual(fake.log, [], "an ordinary pass still waits out the pauses");
+  assert.deepEqual((await stored(store)).map((e) => e.notBefore), waits, "nothing about their waits was written");
+});
+
+test("discarding at sign-out waits for a send in another tab, and the discarded change is not brought back", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.failures.push({ when: "keep a", error: fault });
+  const lock = sharedLock();
+  const store = new MemoryStore();
+  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
+  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
+  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
+  assert.equal((await tabA.outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true })).status, "deferred");
+  let letGo!: () => void;
+  fake.holds.set("keep a", new Promise<void>((r) => { letGo = r; }));
+  const sending = tabA.outbox.sendNow();
+  await tick();
+  let discarded = false;
+  const discarding = tabB.outbox.discard().then((n) => { discarded = true; return n; });
+  await tick();
+  assert.equal(discarded, false, "Discard waits for the tab that is sending");
+  letGo();
+  await sending;
+  await discarding;
+  assert.deepEqual(fake.log, ["keep a bkt_1", "keep a bkt_1"], "sent once by Send them first, never again");
+  assert.deepEqual(await stored(store), []);
+  await tabA.outbox.drain();
+  await tabB.outbox.drain();
+  assert.equal(fake.log.length, 2);
+});
+
+test("\"Send them first\" asked for one account does nothing once another account is signed in", async () => {
+  const fake = new Fake({ a: "undecided", b: "undecided" });
+  fake.failures.push({ when: "workflow a", error: fault }, { when: "workflow b", error: fault });
+  const lock = sharedLock();
+  const store = new MemoryStore();
+  const { outbox } = make(fake, store, "acc_2", "https://purss.test", lock);
+  await outbox.ready;
+  await outbox.submit(workflow("b", "undecided", "toread")); // acc_2's own change, waiting out a pause
+  outbox.setAccount("acc_1");
+  await outbox.ready;
+  await outbox.submit(workflow("a", "undecided", "toread"));
+  let letGo!: () => void;
+  const otherTab = lock.locked(() => new Promise<void>((r) => { letGo = r; }));
+  const sending = outbox.sendNow(); // for acc_1, waiting for the lock
+  outbox.setAccount("acc_2");
+  await outbox.ready;
+  letGo();
+  await otherTab;
+  await sending;
+  await outbox.drain();
+  assert.deepEqual(fake.log, ["workflow b toread @5", "workflow a toread @5"], "acc_2's change still waits out its pause");
+});
+
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });
   const lock = sharedLock();

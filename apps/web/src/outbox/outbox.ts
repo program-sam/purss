@@ -252,12 +252,16 @@ export class Outbox {
    * this device. Returns how many there were.
    */
   async discard(): Promise<number> {
-    const doomed = this.mem;
-    this.mem = [];
-    for (const e of doomed) { this.gone.add(e.id); this.callers.delete(e.id); this.told.delete(e.id); }
-    this.changed();
-    await Promise.all(doomed.map((e) => this.store.remove(e.id).catch(() => undefined)));
-    return doomed.length;
+    // The send lock is waited for, so no tab is sending one of these while it goes, and none sends it after.
+    return this.locked(async () => {
+      await this.settled();
+      const doomed = this.mem;
+      this.mem = [];
+      for (const e of doomed) { this.gone.add(e.id); this.callers.delete(e.id); this.told.delete(e.id); }
+      this.changed();
+      await Promise.all(doomed.map((e) => this.store.remove(e.id).catch(() => undefined)));
+      return doomed.length;
+    });
   }
 
   /** How many changes this device holds, of every account and installation, read from the device: only the signed-in account's are in memory. */
@@ -430,11 +434,29 @@ export class Outbox {
   /** Resolves when nothing is being sent (without asking for another pass). */
   settled(): Promise<void> { return this.running ?? Promise.resolve(); }
 
-  /** Send everything now, including changes that were waiting out a pause after a fault. */
-  sendNow(): Promise<void> {
-    for (const e of this.mem) e.notBefore = 0;
-    this.resume();
-    return this.running ?? Promise.resolve();
+  /**
+   * Send everything now, including changes that were waiting out a pause after a fault (signing out: "Send them first").
+   * One pass runs under the send lock for the account signed in when it was asked, and skips the wait only of the changes the
+   * device holds at that moment: with the lock held no other tab is sending or removing them, so a change another tab has sent or
+   * discarded is not sent again. Nothing is written for it, so a change that fails again keeps a wait as usual, and if the account
+   * changes first nothing is done.
+   */
+  async sendNow(): Promise<void> {
+    const scope = this.scope;
+    if (!scope) return;
+    await this.locked(async () => {
+      await this.settled();
+      if (this.scope !== scope) return;
+      let onDevice: Set<string>;
+      try { onDevice = new Set((await this.loadStore(scope)).map((e) => e.id)); } catch { return; }
+      if (this.scope !== scope) return;
+      this.stopped = null;
+      this.views.forEach((fn) => fn());
+      const run = (async () => { try { await this.pass(onDevice); } finally { this.running = null; } })();
+      this.running = run;
+      await run;
+    });
+    if (this.again) void this.drain(); // asked for while the pass ran
   }
 
   /** After signing in again, or when the connection is back. */
@@ -449,7 +471,8 @@ export class Outbox {
     this.cancelRetry = this.schedule(() => { this.cancelRetry = null; void this.drain(); }, ms);
   }
 
-  private async pass(): Promise<"done" | "stalled"> {
+  /** One pass over the queue. `waitsSkipped`: changes sent now even if they are waiting out a pause. */
+  private async pass(waitsSkipped: ReadonlySet<string> = new Set()): Promise<"done" | "stalled"> {
     const scope = this.scope;
     if (!scope || this.stopped) return "stalled";
     await this.refresh(scope);
@@ -460,7 +483,7 @@ export class Outbox {
       if (!this.mem.includes(entry)) continue;
       const items = [...itemIdsOf([entry])];
       if (items.some((id) => blocked.has(id))) continue;
-      if (entry.notBefore > this.now()) { items.forEach((id) => blocked.add(id)); soonest = Math.min(soonest, entry.notBefore); continue; }
+      if (entry.notBefore > this.now() && !waitsSkipped.has(entry.id)) { items.forEach((id) => blocked.add(id)); soonest = Math.min(soonest, entry.notBefore); continue; }
       const out = await this.attempt(entry, scope);
       if (out === "connection") { this.retryIn(RECHECK_MS); return "stalled"; }
       if (out === "signed-out" || out === "away") return "stalled";
