@@ -60,7 +60,7 @@ function cleanedCard(c: SendCardContent): SendCardContent | null {
   return {
     kind: c.kind, title, summary: cleanText(c.summary, 280) || null, itemKind: c.itemKind && /^[a-z]{3,10}$/.test(c.itemKind) ? c.itemKind : null,
     url, host: url ? new URL(url).host : null, source, followAddress: sendableLink(c.followAddress), publishedAt: c.publishedAt && !Number.isNaN(Date.parse(c.publishedAt)) ? c.publishedAt : null,
-    curator: cleanText(c.curator, 60) || null,
+    curator: cleanText(c.curator, 60) || null, targetKind: c.targetKind === "basket" || c.targetKind === "collection" ? c.targetKind : null,
   };
 }
 

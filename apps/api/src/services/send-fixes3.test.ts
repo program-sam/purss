@@ -2,6 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { REPORT_REASONS, SEND_REPORT_REASONS } from "@purss/domain";
 import { bootSend, library, person } from "../send-testing.ts";
+import { publicationRow } from "../features-testing.ts";
+import { createDeviceToken } from "../connect/devices.ts";
+import { sha256 } from "../secrets.ts";
+import { createBasket, createCollection } from "./collections.ts";
+import { listNotifications } from "./notifications.ts";
+import { setPreferences } from "./preferences.ts";
+import { takePending } from "./push.ts";
+import { keepItem } from "./state.ts";
 import type { SendBoot } from "../send-testing.ts";
 
 const count = (b: SendBoot, sql: string) => b.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`)!.n;
@@ -83,4 +91,48 @@ test("round 5: copyright is not a reason to report something sent; the card's re
   b.app.db.run("INSERT INTO send_reports (id, send_id, sender_account_id, origin, reporter_account_id, kind, snapshot, sender_name, sender_address, note, reason, details, created_at) SELECT 'srp_old', id, sender_account_id, 'email', NULL, kind, snapshot, sender_name, sender_address, note, 'copyright', 'long ago', ? FROM sends LIMIT 1", new Date().toISOString());
   const listed = (await b.api(admin.session, "GET", "/api/admin/send-reports?status=all")).json as { id: string; reason: string }[];
   assert.deepEqual(listed.map((r) => [r.id, r.reason]), [["srp_old", "copyright"]], "an old report keeps its stored reason");
+});
+
+test("round 5: a notification's title names the sender and what was sent, its body is the full title, and the phone without previews is told only that something was sent", async (t) => {
+  const b = await bootSend();
+  t.after(b.close);
+  const ada = person(b.app, { name: "Ada" });
+  const lib = library(b.app, ada, { title: "Sediment Letters", posts: 6 });
+  const basket = createBasket(b.app, ada, { name: "Reading list", captureMode: "metadata" });
+  keepItem(b.app, ada, lib.itemIds[0]!, basket.id);
+  const collection = createCollection(b.app, ada, { name: "Coast", emoji: null, mode: "sources", view: "list", sourceIds: [lib.sourceId], query: null } as Parameters<typeof createCollection>[2]);
+  const basketPage = publicationRow(b.app, ada, "basket", basket.id, "published", "Ada");
+  const collectionPage = publicationRow(b.app, ada, "collection", collection.id, "published", "Ada");
+  const cases: { what: string; kind: "item" | "source" | "publication"; id: string; set?: () => void; title: string; body: string }[] = [
+    ...(["article", "video", "paper", "post", "podcast", "link"] as const).map((k, i) => ({
+      what: k, kind: "item" as const, id: lib.itemIds[i]!, set: () => b.app.db.run("UPDATE items SET kind = ? WHERE id = ?", k, lib.itemIds[i]!),
+      title: `Ada sent you ${k === "article" ? "an" : "a"} ${k === "podcast" ? "podcast episode" : k}`, body: `Tidal flats part ${i + 1}`,
+    })),
+    { what: "source", kind: "source", id: lib.sourceId, title: "Ada sent you a source", body: "Sediment Letters" },
+    { what: "basket", kind: "publication", id: basketPage, title: "Ada sent you a basket", body: "Reading list" },
+    { what: "collection", kind: "publication", id: collectionPage, title: "Ada sent you a collection", body: "Coast" },
+  ];
+  assert.equal(cases[0]!.title, "Ada sent you an article");
+  for (const [i, c] of cases.entries()) {
+    c.set?.();
+    const to = person(b.app, { name: `Reader ${i}`, email: `reader${i}@example.org` });
+    await b.send(ada, { kind: c.kind, targetId: c.id, address: to.email });
+    await b.flush();
+    const [note] = listNotifications(b.app, to);
+    assert.deepEqual([note?.title, note?.body], [c.title, c.body], c.what);
+  }
+  // The phone, without previews: a fixed title and no body, whatever the type; with previews the same words as the bell.
+  const ben = person(b.app, { name: "Ben", email: "ben@example.org" });
+  const phone = createDeviceToken(b.app, ben.accountId, "mobile", "Phone");
+  b.app.db.run("INSERT INTO push_devices (device_id, account_id, relay, handle, fetch_hash, shown_until, created_at) VALUES (?, ?, 'https://push.example.org', ?, ?, ?, ?)",
+    phone.device.id, ben.accountId, `rh_${"P".repeat(43)}`, sha256("purss_push_round5"), "2000-01-01T00:00:00.000Z", "2000-01-01T00:00:00.000Z");
+  await b.send(ada, { targetId: lib.itemIds[0]!, address: "ben@example.org" });
+  await b.flush();
+  const quiet = takePending(b.app, "purss_push_round5")!.notifications[0]!;
+  assert.deepEqual([quiet.title, quiet.body], ["Someone sent you something", null], "without previews nothing of the sender or the thing");
+  assert.equal(JSON.stringify(quiet).includes("Ada"), false);
+  setPreferences(b.app, ben.accountId, { notifications: { previews: true } });
+  b.app.db.run("UPDATE push_devices SET shown_until = '2000-01-01T00:00:00.000Z'");
+  const shown = takePending(b.app, "purss_push_round5")!.notifications[0]!;
+  assert.deepEqual([shown.title, shown.body], ["Ada sent you an article", "Tidal flats part 1"]);
 });

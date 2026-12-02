@@ -53,10 +53,15 @@ export const send = {
     previewText: (name: string) => `${name} sent you something.`,
   },
 
-  /** The bell and the phone: the title never carries what the sender chose. */
+  /**
+   * The bell, a browser alert and a phone's notification with previews on: "<name> sent you <a|an> <type>", the body the full title. A phone's
+   * notification without previews (and a browser alert without them) says only `anonymous`, with no body.
+   */
   notification: {
-    title: "Someone sent you something",
-    body: (sender: string, title: string) => `${sender} sent you “${title}”`,
+    /** The words that name what was sent: an item by its kind, a source, a published basket or collection. */
+    types: { article: "article", video: "video", paper: "paper", post: "post", podcast: "podcast episode", link: "link", source: "source", basket: "basket", collection: "collection" } as Record<string, string>,
+    title: (sender: string, type: string) => `${sender} sent you ${/^[aeiou]/i.test(type) ? "an" : "a"} ${type}`,
+    anonymous: "Someone sent you something",
   },
 
   /** The pages the email's links open, and what they answer. */

@@ -1,6 +1,9 @@
 // App copy for Send and Sent to you: the Share chooser, the Send dialog, the card a person receives, the public page a link in an email opens,
 // Settings and administration. Sections follow the folder `apps/web/src/features/send` and the screens that show them.
 export const send = {
+  // A browser or desktop alert for something sent, without titles in notifications
+  alert: { anonymous: "Someone sent you something" },
+
   // The words that name the thing sent, in each kind of card
   kinds: { source: "Source", publication: "Published page" },
 

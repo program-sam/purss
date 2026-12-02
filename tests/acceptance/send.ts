@@ -714,7 +714,7 @@ async function main(): Promise<void> {
       opened.push(tabA);
       await signIn(tabA, BEN);
       await tabA.getByRole("button", { name: /^Notifications/ }).click();
-      const marker = serverCopy.send.notification.title;
+      const marker = serverCopy.send.notification.title("Ann Archer", "article");
       await tabA.getByRole("dialog", { name: copy.words.notifications }).getByText(marker).first().waitFor();
       // From here on, any time the marker is on the page is recorded; the bell can't be fetched again for the new account.
       await tabA.evaluate((text) => {

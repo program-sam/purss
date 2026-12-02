@@ -5,7 +5,7 @@ import { platform } from "../platform/index.ts";
 import { inQuietHours } from "@purss/domain";
 import { useNav } from "../nav.ts";
 import { useOverlays } from "../state/overlays.tsx";
-import { notificationAction } from "./notification-target.ts";
+import { alertText, notificationAction } from "./notification-target.ts";
 import { usePurss } from "../state/purss.tsx";
 
 /**
@@ -34,7 +34,8 @@ export function useBrowserNotifications(): () => void {
         if (note.read || shown.current.has(note.id) || Date.parse(note.createdAt) < started.current - 1000) continue;
         shown.current.add(note.id);
         if (inQuietHours(new Date(), prefs.quietStart, prefs.quietEnd, w.prefs.timezone)) continue;
-        platform.notifier.show({ tag: note.id, title: note.title, body: prefs.previews ? note.body ?? undefined : undefined }, () => {
+        const words = alertText(note, prefs.previews);
+        platform.notifier.show({ tag: note.id, title: words.title, ...(words.body === undefined ? {} : { body: words.body }) }, () => {
           // Read when it is clicked, not when it was shown: the sources and the card may have changed since.
           const action = notificationAction(note, (id) => latest.current.ws.sourceById.has(id));
           if (!action) return;

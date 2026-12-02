@@ -106,7 +106,7 @@ export function sendability(app: App, accountId: string, kind: SendKind, id: str
       card: {
         kind, title: cleanText(shownTitle(r.title), 200) || server.api.shared.untitled, summary: cleanText(r.excerpt, 280) || null, itemKind: r.kind,
         url, host: new URL(url).host, source: bySource ? sourceOf(r.source_title!, r.hue ?? 210) : null,
-        followAddress: bySource ? followAddressOf(r.feed_url, r.site_url) : null, publishedAt: r.published_at, curator: null,
+        followAddress: bySource ? followAddressOf(r.feed_url, r.site_url) : null, publishedAt: r.published_at, curator: null, targetKind: null,
       },
     };
   }
@@ -122,7 +122,7 @@ export function sendability(app: App, accountId: string, kind: SendKind, id: str
     const source = sourceOf(r.title, r.hue);
     return {
       ok: true, sourceId: id,
-      card: { kind, title: source.title, summary: null, itemKind: null, url, host: url ? new URL(url).host : null, source, followAddress: follow, publishedAt: null, curator: null },
+      card: { kind, title: source.title, summary: null, itemKind: null, url, host: url ? new URL(url).host : null, source, followAddress: follow, publishedAt: null, curator: null, targetKind: null },
     };
   }
   const r = app.db.get<{ id: string; account_id: string; target_kind: "basket" | "collection"; target_id: string; slug: string; curator_name: string; description: string | null; status: string; taken_down_at: string | null }>(
@@ -138,7 +138,7 @@ export function sendability(app: App, accountId: string, kind: SendKind, id: str
     ok: true, sourceId: null,
     card: {
       kind, title: cleanText(name, 200), summary: cleanText(r.description, 280) || null, itemKind: null, url, host: new URL(url).host, source: null,
-      followAddress: sendableLink(`${app.config.publicOrigin}/p/${r.slug}/feed.atom`), publishedAt: null, curator: cleanText(r.curator_name, 60) || null,
+      followAddress: sendableLink(`${app.config.publicOrigin}/p/${r.slug}/feed.atom`), publishedAt: null, curator: cleanText(r.curator_name, 60) || null, targetKind: r.target_kind,
     },
   };
 }

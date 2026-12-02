@@ -1,4 +1,5 @@
 import type { NotificationDTO } from "@purss/domain";
+import { app } from "@purss/translations/app";
 import type { Place, ListSearch } from "../nav.ts";
 
 /**
@@ -24,4 +25,13 @@ export function notificationAction(n: Pick<NotificationDTO, "kind" | "cardId" | 
   if (n.kind === "sent") return n.cardId ? { card: n.cardId } : null;
   if (!n.sourceId || !hasSource(n.sourceId)) return null;
   return { place: { t: "s", id: n.sourceId }, ...(n.itemId ? { search: { item: n.itemId } } : {}) };
+}
+
+/**
+ * The words of an alert (the browser's or the desktop app's). The title of a notification that something was sent names the sender and what it is,
+ * and its body is the full title, so they show only where titles in notifications are on; otherwise it says only that something was sent.
+ */
+export function alertText(n: Pick<NotificationDTO, "kind" | "title" | "body">, previews: boolean): { title: string; body: string | undefined } {
+  if (n.kind === "sent" && !previews) return { title: app.send.alert.anonymous, body: undefined };
+  return { title: n.title, body: previews ? n.body ?? undefined : undefined };
 }

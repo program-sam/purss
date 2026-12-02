@@ -79,7 +79,7 @@ test("the note says how many characters are left only near its end", () => {
   assert.equal(charactersLeft(300, 280), 0);
 });
 
-const card = (over: Partial<SendCardContent>): SendCardContent => ({ kind: "item", title: "A title", summary: null, itemKind: "article", url: "https://example.org/a", host: "example.org", source: null, followAddress: null, publishedAt: null, curator: null, ...over });
+const card = (over: Partial<SendCardContent>): SendCardContent => ({ kind: "item", title: "A title", summary: null, itemKind: "article", url: "https://example.org/a", host: "example.org", source: null, followAddress: null, publishedAt: null, curator: null, targetKind: null, ...over });
 
 test("a card offers Keep for an item or a page and Follow for a source, and only what it has an address for", () => {
   assert.equal(cardAction(card({})), "keep");

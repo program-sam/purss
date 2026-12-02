@@ -246,8 +246,7 @@ test("a member gets a card and a bell notification; the email goes to the addres
 
   const bell = listNotifications(b.app, ben);
   assert.equal(bell.length, 1);
-  assert.deepEqual([bell[0]!.kind, bell[0]!.title, bell[0]!.cardId, bell[0]!.pinned], ["sent", server.send.notification.title, cards[0].id, true]);
-  assert.ok(!bell[0]!.title.includes("Tidal") && !bell[0]!.title.includes("Ada"), "the title says nothing of the thing or the sender");
+  assert.deepEqual([bell[0]!.kind, bell[0]!.title, bell[0]!.body, bell[0]!.cardId, bell[0]!.pinned], ["sent", server.send.notification.title("Ada", "article"), "Tidal flats part 1", cards[0].id, true]);
   assert.equal(listNotifications(b.app, ada).length, 0, "the sender is told nothing");
 
   // Pinned while unhandled, even once seen; handled, it is not.
@@ -337,7 +336,7 @@ test("receiving off: the card and its notification aren't made, the email still 
   assert.equal(b.box.sent.length, 1);
 });
 
-test("the phone is told a card arrived, never what it holds: a fixed title, and the text only with previews on", async (t) => {
+test("the phone is told a card arrived, never what it holds: a fixed title, and the sender and title only with previews on", async (t) => {
   const b = await bootSend();
   t.after(b.close);
   const ada = person(b.app, { name: "Ada" });
@@ -351,14 +350,14 @@ test("the phone is told a card arrived, never what it holds: a fixed title, and 
   const cardId = listCards(b.app, ben)[0]!.id;
   const quiet = takePending(b.app, fetchToken)!;
   assert.equal(quiet.notifications.length, 1);
-  assert.deepEqual([quiet.notifications[0]!.title, quiet.notifications[0]!.body, quiet.notifications[0]!.cardId, quiet.notifications[0]!.itemId], [server.send.notification.title, null, cardId, null]);
+  assert.deepEqual([quiet.notifications[0]!.title, quiet.notifications[0]!.body, quiet.notifications[0]!.cardId, quiet.notifications[0]!.itemId], [server.send.notification.anonymous, null, cardId, null]);
   assert.ok(!JSON.stringify(quiet).includes("Tidal") && !JSON.stringify(quiet).includes("Ada") && !JSON.stringify(quiet).includes("secret note"));
 
   setPreferences(b.app, ben.accountId, { notifications: { previews: true } });
   b.app.db.run("UPDATE push_devices SET shown_until = '2000-01-01T00:00:00.000Z'");
   const shown = takePending(b.app, fetchToken)!;
-  assert.equal(shown.notifications[0]!.title, server.send.notification.title);
-  assert.equal(shown.notifications[0]!.body, server.send.notification.body("Ada", "Tidal flats part 1"));
+  assert.equal(shown.notifications[0]!.title, server.send.notification.title("Ada", "article"));
+  assert.equal(shown.notifications[0]!.body, "Tidal flats part 1");
 });
 
 test("remembered addresses: suggested newest first, forgotten one by one or all, off forgets and stays off", async (t) => {

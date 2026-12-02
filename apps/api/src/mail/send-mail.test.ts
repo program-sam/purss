@@ -33,7 +33,7 @@ function walk(html: string): { tags: Map<string, number>; attrs: { tag: string; 
 
 const card = (over: Partial<SendCardContent> = {}): SendCardContent => ({
   kind: "item", title: "Tidal flats", summary: "How sediment moves.", itemKind: "article", url: "https://example.org/post/1", host: "example.org",
-  source: { title: "Sediment Letters", hue: 210, initials: "SL" }, followAddress: "https://example.org/feed.xml", publishedAt: null, curator: null, ...over,
+  source: { title: "Sediment Letters", hue: 210, initials: "SL" }, followAddress: "https://example.org/feed.xml", publishedAt: null, curator: null, targetKind: null, ...over,
 });
 const base = { origin: "https://purss.example.org", token: "T".repeat(43), optOutToken: "OPTOUT.token", reportToken: "REPORT.token", sender: { name: "Ada", address: "ada@example.org" }, note: null, iconPngBase64: null, oneClick: false, messageId: "<send-snd_x@purss.example.org>" };
 

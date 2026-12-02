@@ -1,5 +1,5 @@
 import { SEND_CARDS_MAX, newId } from "@purss/domain";
-import type { SendKind } from "@purss/domain";
+import type { SendCardContent, SendKind } from "@purss/domain";
 import type { App } from "../app.ts";
 import { emit } from "../app.ts";
 import { drainSend, queueSend, recoverClaimed } from "../mail/send-lane.ts";
@@ -63,9 +63,10 @@ function decide(app: App, id: string, now: number): { cardFor: string | null } |
       if (app.db.run(
         `INSERT OR IGNORE INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         card, holder.id, s.id, s.kind, s.snapshot, s.sender_name, s.sender_address, s.note, at, s.expires_at).changes === 1) {
-        const title = (JSON.parse(s.snapshot) as { title: string }).title;
+        const snapshot = JSON.parse(s.snapshot) as Pick<SendCardContent, "kind" | "title" | "itemKind" | "targetKind">;
+        const type = server.send.notification.types[snapshot.kind === "item" ? snapshot.itemKind ?? "link" : snapshot.kind === "source" ? "source" : snapshot.targetKind ?? "link"] ?? server.send.notification.types.link!;
         app.db.run("INSERT INTO notifications (id, account_id, kind, title, body, dedup_key, data, created_at) VALUES (?, ?, 'sent', ?, ?, ?, ?, ?)",
-          newId("ntf"), holder.id, server.send.notification.title, server.send.notification.body(s.sender_name, title), `sent:${s.id}`, JSON.stringify({ cardId: card }), at);
+          newId("ntf"), holder.id, server.send.notification.title(s.sender_name, type), snapshot.title, `sent:${s.id}`, JSON.stringify({ cardId: card }), at);
         cardFor = holder.id;
       }
     }

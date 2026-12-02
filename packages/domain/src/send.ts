@@ -61,6 +61,8 @@ export type SendCardContent = {
   publishedAt: string | null;
   /** A published page's curator. */
   curator: string | null;
+  /** What a published page is of: a basket or a collection (null for an item or a source, and for a card made before this was kept). */
+  targetKind: "basket" | "collection" | null;
 };
 
 /** The same shape as a zod schema, for a card read back from an archive: the file is untrusted, so the server cleans every string again. */
@@ -75,6 +77,7 @@ export const sendCardContentSchema = z.object({
   followAddress: z.string().max(2048).nullable(),
   publishedAt: z.string().max(40).nullable(),
   curator: z.string().max(300).nullable(),
+  targetKind: z.enum(["basket", "collection"]).nullable().default(null),
 });
 
 /** GET /api/sends/targets/:kind/:id: whether the thing can be sent, and exactly what would be sent. */
