@@ -38,13 +38,14 @@
 /* The address box: a combobox, its suggestions listed under it in the flow of the dialog */
 .cb-wrap{display:grid;gap:6px}
 .cb-list{list-style:none;margin:0;padding:4px;display:grid;gap:2px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);box-shadow:var(--shadow)}
-.cb-row{display:flex;align-items:center;gap:4px;border-radius:7px;min-width:0}
-.cb-opt{flex:1 1 0;min-width:0;padding:8px 10px;border-radius:7px;border-inline-start:3px solid transparent;font-weight:700;font-size:0.875rem;overflow-wrap:anywhere;cursor:pointer}
-.cb-row:hover .cb-opt,.cb-opt[aria-selected="true"]{background:var(--hover)}
+.cb-opt{min-width:0;padding:8px 10px;border-radius:7px;border-inline-start:3px solid transparent;font-weight:700;font-size:0.875rem;overflow-wrap:anywhere;cursor:pointer}
+.cb-opt:hover,.cb-opt[aria-selected="true"]{background:var(--hover)}
 .cb-opt[aria-selected="true"]{border-inline-start-color:var(--accent)}
-.cb-forget{flex:none;display:inline-flex;align-items:center;height:28px;padding:0 8px;border-radius:7px;font-size:0.75rem;font-weight:800;color:var(--ink-2);border:1px solid transparent;cursor:pointer}
-.cb-forget:hover{background:var(--hover);color:var(--ink);border-color:var(--line-2)}
-@media (pointer:coarse){.cb-opt{padding:11px 10px}.cb-forget{height:40px;padding:0 12px}}
+@media (pointer:coarse){.cb-opt{padding:11px 10px}}
+.cb-manage summary{cursor:pointer;font-size:0.8125rem;font-weight:700;color:var(--accent-ink);width:fit-content;min-height:24px}
+.cb-manage[open] summary{margin-bottom:6px}
+.cb-manage .ss-list{max-height:min(30dvh,240px);overflow:auto}
+@media (pointer:coarse){.cb-manage summary{min-height:40px;display:flex;align-items:center}}
 
 /* A card a person received */
 .rc{display:grid;gap:14px}

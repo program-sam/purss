@@ -60,9 +60,9 @@ export function SendDialog({ target }: { target: SendTarget }) {
     if (!copyUrl) return;
     try { await navigator.clipboard.writeText(copyUrl); toast(app.send.share.copied); } catch { toast(app.send.share.couldntCopy, { tone: "error" }); }
   }
+  /** Forget one address; a failure is the address box's to say. */
   async function forget(p: SendPersonDTO) {
-    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } catch { /* it is already gone, or the list shows it again */ }
-    void qc.invalidateQueries({ queryKey: skeys.people });
+    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } finally { await qc.invalidateQueries({ queryKey: skeys.people }); }
   }
 
   const footer = (
@@ -79,7 +79,7 @@ export function SendDialog({ target }: { target: SendTarget }) {
             : offer.state === "failed" ? <p className="state note" role="alert"><Icon name="info" /><span>{messageOf(status.error ?? thing.error)}</span><Button onClick={() => { void status.refetch(); void thing.refetch(); }}>{app.words.tryAgain}</Button></p>
               : offer.state === "why" ? <p className="state note"><Why why={offer.why} confirm={() => ov.open({ kind: "settings", tab: "security" })} /></p> : null}
         <Field label={t.to} htmlFor={`${id}-to`} hint={t.toHint}>
-          <AddressBox id={`${id}-to`} value={address} onChange={setAddress} people={people.data?.people ?? []} onForget={(p) => void forget(p)} disabled={busy} />
+          <AddressBox id={`${id}-to`} value={address} onChange={setAddress} people={people.data?.people ?? []} onForget={forget} disabled={busy} />
         </Field>
         <Field label={app.words.noteOptional} htmlFor={`${id}-note`} hint={t.noteHint}>
           <textarea id={`${id}-note`} className="in sd-note" rows={3} maxLength={SEND_NOTE_MAX} value={note} disabled={busy} autoComplete="off" onChange={(e) => setNote(e.target.value)} aria-describedby={left !== null ? `${id}-left` : undefined} />

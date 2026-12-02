@@ -68,7 +68,8 @@ export const send = {
   // The address box and its suggestions
   combo: {
     listLabel: "Addresses you have sent to",
-    help: "Suggestions from addresses you have sent to. Use the arrow keys to move through them and Enter to choose one. Shift and Delete forgets the one you are on.",
+    help: "Suggestions from addresses you have sent to. Use the arrow keys to move through them and Enter to choose one. Shift and Delete forgets the one you are on; each remembered address also has its own Forget button under the box.",
+    manage: "Remembered addresses",
     forget: "Forget",
     forgetOne: (address: string) => `Forget ${address}`,
     forgot: (address: string) => `Forgot ${address}.`,

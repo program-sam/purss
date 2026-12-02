@@ -2,6 +2,8 @@ import { useEffect, useId, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { SendPersonDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
+import { Button, Icon } from "@purss/ui";
+import { messageOf } from "../../api/client.ts";
 import { stepActive, suggestionsFor } from "./send-model.ts";
 import "./send.css";
 
@@ -9,11 +11,13 @@ const t = app.send.combo;
 
 /**
  * The address box: a text field with a list of the addresses the person has sent to, narrowed as they type (an ARIA combobox: focus stays in the
- * field, the arrow keys move through the list, Enter chooses, Esc closes it). Each suggestion can be forgotten: with Shift and Delete from the
- * keyboard (what a browser's own suggestions use), or the Forget beside it with a pointer. Enter never sends: a send can't be undone.
+ * field, the arrow keys move through the list, Enter chooses, Esc closes it). The suggestions only choose. Forgetting an address is a button of
+ * its own for each one, in a list of remembered addresses under the box, outside the listbox (a button can't be part of an option); Shift and
+ * Delete on the highlighted suggestion does the same from the field, as a browser's own suggestions do. What is said afterwards is what happened
+ * once the server answered: that the address was forgotten, or the reason it wasn't. Enter never sends: a send can't be undone.
  */
 export function AddressBox({ id, value, onChange, people, onForget, describedBy, disabled, invalid }: {
-  id: string; value: string; onChange: (v: string) => void; people: readonly SendPersonDTO[]; onForget: (p: SendPersonDTO) => void;
+  id: string; value: string; onChange: (v: string) => void; people: readonly SendPersonDTO[]; onForget: (p: SendPersonDTO) => Promise<void>;
   describedBy?: string; disabled?: boolean; invalid?: boolean;
 }) {
   const uid = useId();
@@ -21,6 +25,8 @@ export function AddressBox({ id, value, onChange, people, onForget, describedBy,
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [said, setSaid] = useState("");
+  const [error, setError] = useState("");
+  const [forgetting, setForgetting] = useState<ReadonlySet<string>>(new Set());
   const list = suggestionsFor(people, value);
   const showing = open && list.length > 0;
   const opt = (i: number) => `${uid}-o${i}`;
@@ -38,7 +44,15 @@ export function AddressBox({ id, value, onChange, people, onForget, describedBy,
   }, [showing]);
 
   const pick = (p: SendPersonDTO) => { onChange(p.address); setOpen(false); setActive(-1); };
-  const forget = (p: SendPersonDTO) => { setSaid(t.forgot(p.address)); setActive(-1); onForget(p); };
+  /** Forget one address and say how it went, once the server has answered. */
+  async function forget(p: SendPersonDTO) {
+    if (forgetting.has(p.id)) return;
+    setForgetting((s) => new Set(s).add(p.id));
+    setError(""); setActive(-1);
+    try { await onForget(p); setSaid(t.forgot(p.address)); }
+    catch (err) { setSaid(""); setError(messageOf(err)); }
+    finally { setForgetting((s) => { const next = new Set(s); next.delete(p.id); return next; }); }
+  }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -53,7 +67,7 @@ export function AddressBox({ id, value, onChange, people, onForget, describedBy,
       if (p) pick(p);
     } else if (e.key === "Delete" && e.shiftKey && showing && list[active]) {
       e.preventDefault();
-      forget(list[active]!);
+      void forget(list[active]!);
     }
   }
 
@@ -68,13 +82,24 @@ export function AddressBox({ id, value, onChange, people, onForget, describedBy,
       {showing ? (
         <ul id={listId} role="listbox" aria-label={t.listLabel} className="cb-list">
           {list.map((p, i) => (
-            <li key={p.id} role="presentation" className="cb-row">
-              <div id={opt(i)} role="option" aria-selected={i === active} className="cb-opt" dir="auto" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}>{p.address}</div>
-              <span className="cb-forget" aria-hidden="true" onMouseDown={(e) => e.preventDefault()} onClick={() => forget(p)}>{t.forget}</span>
-            </li>
+            <li key={p.id} id={opt(i)} role="option" aria-selected={i === active} className="cb-opt" dir="auto" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}>{p.address}</li>
           ))}
         </ul>
       ) : null}
+      {people.length ? (
+        <details className="cb-manage">
+          <summary>{t.manage}</summary>
+          <ul className="ss-list" aria-label={t.manage}>
+            {people.map((p) => (
+              <li key={p.id} className="ss-row">
+                <span className="fx-grow"><span className="addr" dir="ltr">{p.address}</span></span>
+                <Button aria-label={t.forgetOne(p.address)} disabled={forgetting.has(p.id)} onClick={() => void forget(p)}>{t.forget}</Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <div className="sr" role="status" aria-live="polite">{said}</div>
     </div>
   );
