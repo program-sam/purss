@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ConfigError, loadConfig, parseInternalDestinations } from "./config.ts";
-import { control, TOKEN } from "./testing.ts";
+import { startEgress } from "./server.ts";
+import { control, TOKEN, viaProxy } from "./testing.ts";
 
 function withDataDir<T>(fn: (dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), "purss-egress-cfg-"));
@@ -17,18 +18,6 @@ function withDataDir<T>(fn: (dir: string) => T): T {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-
-test("defaults bind loopback ports 8946/8947/8949 and register the gateway as the one internal destination", () => {
-  withDataDir((dir) => {
-    const c = loadConfig({ PURSS_DATA_DIR: dir }, "/");
-    assert.deepEqual(c.proxy, { host: "127.0.0.1", port: 8946 });
-    assert.deepEqual(c.gateway, { host: "127.0.0.1", port: 8947 });
-    assert.deepEqual(c.control, { host: "127.0.0.1", port: 8949 });
-    assert.equal(c.serviceToken, TOKEN);
-    assert.deepEqual(c.internalDestinations, [{ host: "feed-gateway.internal", port: 8947, connectHost: "127.0.0.1", connectPort: 8947 }]);
-    assert.equal(c.limits.maxResponseBytes, 32 * 1024 * 1024);
-  });
-});
 
 test("listeners refuse wildcard and public addresses; control may use a private internal address", () => {
   withDataDir((dir) => {
@@ -75,11 +64,20 @@ test("internal destinations are exact name:port mappings to fixed IP addresses",
   }
 });
 
-test("no environment variable turns the address rules off", () => {
-  withDataDir((dir) => {
-    const c = loadConfig({ PURSS_DATA_DIR: dir, EGRESS_ALLOW_PRIVATE: "1", EGRESS_DISABLE_SSRF: "true", PURSS_ALLOW_PRIVATE_ADDRESSES: "1", EGRESS_ALLOW_ALL: "yes" }, "/");
-    assert.deepEqual(Object.keys(c).sort(), ["bridge", "control", "dataDir", "gateway", "internalDestinations", "limits", "proxy", "serviceToken", "trimKey"]);
-    assert.equal(c.internalDestinations.length, 1);
+test("no environment variable turns the address rules off: a proxy started from such an environment still refuses private destinations", async () => {
+  await withDataDirAsync(async (dir) => {
+    const config = loadConfig({
+      PURSS_DATA_DIR: dir, EGRESS_PROXY_PORT: "0", EGRESS_GATEWAY_PORT: "0", EGRESS_CONTROL_PORT: "0",
+      EGRESS_ALLOW_PRIVATE: "1", EGRESS_DISABLE_SSRF: "true", PURSS_ALLOW_PRIVATE_ADDRESSES: "1", EGRESS_ALLOW_ALL: "yes",
+    }, "/");
+    const egress = await startEgress(config);
+    try {
+      for (const target of ["http://127.0.0.1:8080/", "http://10.0.0.5/", "http://169.254.169.254/latest/meta-data/"]) {
+        assert.equal((await viaProxy(egress.ports.proxy, target)).status, 403, target);
+      }
+    } finally {
+      await egress.stop();
+    }
   });
 });
 

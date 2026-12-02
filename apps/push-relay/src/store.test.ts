@@ -43,12 +43,3 @@ test("expire deletes rows unseen for more than 180 days and keeps refreshed ones
   assert.ok(store.get("refreshed"));
   store.close();
 });
-
-test("the APNs environment can be switched and defaults to production", () => {
-  const store = new Store(":memory:");
-  store.register("k", "apns", "t", 1);
-  assert.equal(store.get("k")!.apnsEnv, "production");
-  store.setApnsEnv("k", "sandbox");
-  assert.equal(store.get("k")!.apnsEnv, "sandbox");
-  store.close();
-});

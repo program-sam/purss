@@ -5,6 +5,8 @@ import { after, before, describe, test } from "node:test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { server } from "@purss/translations/server";
+import type { IncomingMessage } from "node:http";
+import { clientAddress } from "./server.ts";
 import { APNS_TOKEN, call, FCM_TOKEN, SCOPE, sha256, startHarness, type Harness } from "./testing.ts";
 
 const EXPECTED_APNS = {
@@ -53,14 +55,29 @@ describe("delivery", () => {
     assert.equal(h.sandbox!.calls.length, 0);
   });
 
-  test("handles are deterministic per platform, token and scope and differ by scope", async () => {
-    const a = await register(h, "fcm", FCM_TOKEN, SCOPE);
-    const again = await register(h, "fcm", FCM_TOKEN, SCOPE);
-    const other = await register(h, "fcm", FCM_TOKEN, "other_scope_AAAAAAAAAAAAAAAA");
-    const apns = await register(h, "apns", APNS_TOKEN, SCOPE);
-    assert.equal(a.json.handle, again.json.handle);
-    assert.notEqual(a.json.handle, other.json.handle);
-    assert.notEqual(a.json.handle, apns.json.handle);
+  test("a handle is deterministic and differs by platform, token and scope", async () => {
+    const handleOf = async (platform: "fcm" | "apns", token: string, scope: string) => (await register(h, platform, token, scope)).json.handle as string;
+    const first = await handleOf("apns", APNS_TOKEN, SCOPE);
+    assert.equal(await handleOf("apns", APNS_TOKEN, SCOPE), first);
+    assert.equal(await handleOf("apns", APNS_TOKEN.toUpperCase(), SCOPE), first, "an APNs token is case-insensitive");
+    const others = [
+      await handleOf("fcm", APNS_TOKEN, SCOPE),
+      await handleOf("apns", "cd".repeat(32), SCOPE),
+      await handleOf("apns", APNS_TOKEN, "other_scope_AAAAAAAAAAAAAAAA"),
+    ];
+    assert.equal(new Set([first, ...others]).size, 4);
+  });
+
+  test("two devices that register the same scope each get their own handle and are both woken", async () => {
+    const scope = "shared_scope_AAAAAAAAAAAAAAAA";
+    const first = (await register(h, "fcm", `${FCM_TOKEN}-first`, scope)).json.handle as string;
+    const second = (await register(h, "fcm", `${FCM_TOKEN}-second`, scope)).json.handle as string;
+    assert.notEqual(first, second);
+    const sent = h.fcm!.messages.length;
+    assert.equal((await notify(h, second)).status, 202);
+    assert.equal((await notify(h, first)).status, 202);
+    const tokens = h.fcm!.messages.slice(sent).map((m) => (m as { message: { token: string } }).message.token);
+    assert.deepEqual(tokens, [`${FCM_TOKEN}-second`, `${FCM_TOKEN}-first`]);
   });
 
   test("the database and its files never contain a handle", async () => {
@@ -198,6 +215,21 @@ describe("delivery", () => {
   });
 });
 
+describe("handle secret", () => {
+  test("a handle depends on the relay's secret and survives a restart with the same one", async () => {
+    const [a, b, restarted] = await Promise.all([
+      startHarness({ secret: Buffer.alloc(32, 1) }), startHarness({ secret: Buffer.alloc(32, 2) }), startHarness({ secret: Buffer.alloc(32, 1) }),
+    ]);
+    try {
+      const handles = await Promise.all([a, b, restarted].map(async (relay) => (await register(relay, "fcm", FCM_TOKEN)).json.handle as string));
+      assert.notEqual(handles[0], handles[1], "another secret cannot reach the same device");
+      assert.equal(handles[0], handles[2]);
+    } finally {
+      await Promise.all([a.stop(), b.stop(), restarted.stop()]);
+    }
+  });
+});
+
 /** Runs `body` against a fresh relay so each limit starts full. */
 async function withRelay(body: (h: Harness) => Promise<void>): Promise<void> {
   const h = await startHarness({ fcm: true });
@@ -246,16 +278,18 @@ describe("limits", () => {
     // Five at once every five minutes, as fast as the per-minute limit allows, until the daily one stops it.
     const start = h.clock.now;
     let sent = 0;
-    for (;;) {
+    let stoppedByDay = false;
+    for (let attempt = 0; attempt < 600 && !stoppedByDay; attempt += 1) {
       const answer = await notify(h, handle);
       if (answer.status === 429) {
-        if (Number(answer.headers["retry-after"]) > 60) break;
-        h.clock.now += 300_000;
+        if (Number(answer.headers["retry-after"]) > 60) stoppedByDay = true;
+        else h.clock.now += 300_000;
         continue;
       }
       assert.equal(answer.status, 202);
       sent += 1;
     }
+    assert.ok(stoppedByDay, `no daily limit after ${sent} wakes`);
     assert.ok(sent >= 200 && sent < 250, `${sent} wakes before the daily limit`);
     assert.ok(h.clock.now - start < 86_400_000, "reached within the day");
   }));
@@ -308,6 +342,31 @@ describe("client address", () => {
     for (let i = 0; i < 60; i += 1) await call(proxied.base, "POST", "/v1/unregister", { body, headers: { "x-forwarded-for": `2001:db8:1:2::${(i + 1).toString(16)}` } });
     assert.equal((await call(proxied.base, "POST", "/v1/unregister", { body, headers: { "x-forwarded-for": "2001:db8:1:2:ffff:1:2:3" } })).status, 429);
     assert.equal((await call(proxied.base, "POST", "/v1/unregister", { body, headers: { "x-forwarded-for": "2001:db8:1:3::1" } })).status, 204);
+  });
+});
+
+describe("client address from the peer and forwarding headers", () => {
+  const request = (peer: string | undefined, forwarded?: string | string[]) =>
+    ({ socket: { remoteAddress: peer }, headers: forwarded === undefined ? {} : { "x-forwarded-for": forwarded } }) as unknown as IncomingMessage;
+
+  test("a public peer is the client whatever it forwards, also with the proxy trusted", () => {
+    for (const peer of ["203.0.113.9", "172.15.0.1", "172.32.0.1", "11.0.0.1", "2001:db8::1", "::ffff:203.0.113.9"]) {
+      assert.equal(clientAddress(request(peer, "198.51.100.1"), true), peer, peer);
+    }
+  });
+
+  test("a private peer is the trusted proxy: its right-most hop is the client", () => {
+    for (const peer of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "::ffff:127.0.0.1", "::1", "fd00::1", "fc00::1"]) {
+      assert.equal(clientAddress(request(peer, "198.51.100.1, 203.0.113.5"), true), "203.0.113.5", peer);
+    }
+    assert.equal(clientAddress(request("10.0.0.1", ["198.51.100.1", "203.0.113.6"]), true), "203.0.113.6", "repeated headers are joined in order");
+  });
+
+  test("without a trusted proxy, or without a forwarded address, the peer is the client", () => {
+    assert.equal(clientAddress(request("10.0.0.1", "203.0.113.5"), false), "10.0.0.1");
+    assert.equal(clientAddress(request("10.0.0.1"), true), "10.0.0.1");
+    assert.equal(clientAddress(request("10.0.0.1", " , "), true), "10.0.0.1");
+    assert.equal(clientAddress(request(undefined), true), "unknown");
   });
 });
 

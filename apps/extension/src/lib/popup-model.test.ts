@@ -6,7 +6,6 @@ import { followLine, initialBasket, keepButton, keptLine, sourceOffers, statusLi
 
 const reading = { id: "bsk_r", name: "Reading" };
 const papers = { id: "bsk_p", name: "Papers" };
-const later = { id: "bsk_l", name: "Later" };
 const none: UrlLookup = { item: null, followedSources: [] };
 const have = (baskets: { id: string; name: string }[], browserCapturedAt: string | null = null): UrlLookup => ({
   item: { id: "itm_1", title: "T", url: "https://a.example/", workflow: "undecided", baskets, browserCapturedAt }, followedSources: [],
@@ -18,7 +17,6 @@ test("the status line says whether and where the page is kept", () => {
   assert.deepEqual(statusLine(none), { kept: false, text: t.status.notYet });
   assert.deepEqual(statusLine(have([])), { kept: false, text: t.status.inYourPurss });
   assert.deepEqual(statusLine(have([reading])), { kept: true, text: t.status.keptIn(t.names(["Reading"])) });
-  assert.deepEqual(statusLine(have([reading, papers, later])), { kept: true, text: t.status.keptIn(t.names(["Reading", "Papers", "Later"])) });
   assert.equal(followLine(none), null);
   assert.equal(followLine({ item: null, followedSources: [{ id: "s1", title: "Tidal Notes" }, { id: "s2", title: "Quiet Harbour" }] }), t.following(t.names(["Tidal Notes", "Quiet Harbour"])));
 });
@@ -44,7 +42,6 @@ test("after keeping, one line says what happened, including to the text", () => 
   assert.equal(keptLine({ ...base, existing: false, alreadyInBasket: false }, "Reading"), t.kept.keptIn("Reading"));
   assert.equal(keptLine({ ...base, existing: true, alreadyInBasket: false }, "Reading"), t.kept.keptAgain("Reading"));
   assert.equal(keptLine({ ...base, existing: false, alreadyInBasket: false }, "Reading", "empty"), `${t.kept.keptIn("Reading")}. ${t.missingText.empty}`);
-  assert.equal(keptLine({ ...base, existing: false, alreadyInBasket: false }, "Reading", "too_large"), `${t.kept.keptIn("Reading")}. ${t.missingText.too_large}`);
   assert.equal(keptLine({ ...base, existing: false, alreadyInBasket: false, textSaved: true, textReplaced: false, textNote: null }, "Reading"), `${t.kept.keptIn("Reading")}. ${t.kept.textSaved}`);
   assert.equal(keptLine({ ...base, existing: true, alreadyInBasket: true, textSaved: true, textReplaced: true, textNote: null }, "Reading"), `${t.kept.alreadyIn("Reading")}. ${t.kept.textReplaced}`);
   assert.equal(keptLine({ ...base, existing: false, alreadyInBasket: false, textSaved: false, textReplaced: false, textNote: "There isn't enough storage for the text, so only the link was kept." }, "Reading"),

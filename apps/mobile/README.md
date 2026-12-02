@@ -459,7 +459,7 @@ foreground service with a *Downloading to this device* notification; swipe the a
 home-screen panels are in the launcher's widget list under *PURSS* (To read, To listen, New, Collection,
 Source); their refresh is its own periodic job (every 15 minutes, log tag `PurssWidgets`), run the same way.
 Kotlin unit tests:
-`./gradlew testFullDebugUnitTest`.
+`./gradlew testFullDebugUnitTest`; the Android job of `desktop.yml` runs them before it builds the APK.
 
 ### Notifications on the emulator
 

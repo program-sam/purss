@@ -170,7 +170,7 @@ export interface Harness {
 }
 
 /** A relay on 127.0.0.1:0 with a temp data directory, wired to whichever fakes are asked for. */
-export async function startHarness(options: { fcm?: boolean; apns?: boolean; sandbox?: boolean; trustProxy?: boolean } = {}): Promise<Harness> {
+export async function startHarness(options: { fcm?: boolean; apns?: boolean; sandbox?: boolean; trustProxy?: boolean; secret?: Buffer } = {}): Promise<Harness> {
   const temp = tempDir();
   const clock = { now: Date.now() };
   const providers: { fcm?: Provider; apns?: Provider } = {};
@@ -202,7 +202,7 @@ export async function startHarness(options: { fcm?: boolean; apns?: boolean; san
   harness.store = new Store(path.join(temp.dir, "relay.db"));
   const server = createRelay({
     store: harness.store, providers, clock: now, config: { trustProxy: options.trustProxy ?? false },
-    secret: Buffer.alloc(32, 7), log,
+    secret: options.secret ?? Buffer.alloc(32, 7), log,
     count: (outcome) => { harness.counts[outcome] = (harness.counts[outcome] ?? 0) + 1; },
   });
   const port = await listen(server);

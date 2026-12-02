@@ -48,6 +48,6 @@ links under the install commands in the pricing section's "You run it" box. The 
 are `aria-hidden`, so no button inside it is exposed. Competitor prices must be
 checked against the pricing pages linked in the comparison footnote before publishing. The component map is in [architecture](../../docs/architecture.md#components).
 
-`node --test src/pages.test.ts` (part of `npm test`) renders every page and checks that no link
-is dead, the pictures hide their controls, and the page order and the answers people looked for
-are still there.
+`node --test src/pages.test.ts` (part of `npm test`) renders every page and checks that no link or
+anchor is dead, that the sign-up and dashboard links go to the app, that the pictures (`role="img"`) hide
+their controls, and that each page keeps its heading, its main region and its sitemap entry.

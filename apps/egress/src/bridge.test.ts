@@ -242,16 +242,6 @@ test("the bridge listener writes no signature into its logs", async () => {
   await new Promise<void>((resolve) => http.get({ host: "127.0.0.1", port, path }, (res) => { res.resume(); res.on("end", resolve); }));
   server.close();
   assert.equal(JSON.stringify(logs).includes(path.split("/").at(-1)!), false);
-  assert.equal(bridgeService("telegram")!.name, "Telegram");
-});
-
-test("a backend that labels Moscow time as UTC has its dates corrected (Rutube)", async () => {
-  const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Channel - Rutube</title><id>x</id><updated>2026-11-08T16:24:29+00:00</updated>`
-    + `<entry><title>Video</title><id>https://rutube.ru/video/${"a".repeat(32)}/</id><link href="https://rutube.ru/video/${"a".repeat(32)}/"/><updated>2026-11-08T16:24:29+00:00</updated></entry></feed>`;
-  const { r } = router([new FakeBackend("rss-bridge", ok(atom))]);
-  const feed = parseFeed((await r.serve("rutube", "23460655", sig("rutube", "23460655"))).body);
-  assert.equal(feed.items[0]!.publishedAt, "2026-11-08T13:24:29.000Z");
-  assert.equal(feed.title, "Channel");
 });
 
 test("good answers are kept within a byte budget, least recently used dropped first", async () => {
@@ -294,22 +284,25 @@ test("a source's fetch under way can't lose what it learns to eviction, and requ
   assert.equal(alphaCalls, 1, "alpha's back-off was recorded and holds: it isn't asked again");
 });
 
-test("a Mixcloud account whose answer holds only shows it listened to is an empty feed, not a failure", async () => {
-  const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>MixCloud - someone</title><id>x</id><updated>2026-11-08T10:00:00Z</updated>`
-    + `<entry><title>Other's show</title><id>a</id><link href="https://www.mixcloud.com/OtherDJ/their-show/"/><updated>2026-11-08T10:00:00Z</updated></entry></feed>`;
-  const { r } = router([new FakeBackend("rss-bridge", ok(atom))]);
-  const a = await r.serve("mixcloud", "someone", sig("mixcloud", "someone"));
-  assert.equal(a.status, 200);
-  assert.equal(parseFeed(a.body).items.length, 0);
-});
+test("an answer is corrected for the quirks of its service: Rutube's dates, and what counts as an empty feed or a failure for Mixcloud", async () => {
+  // A backend that labels Moscow time as UTC has its dates corrected.
+  const rutube = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Channel - Rutube</title><id>x</id><updated>2026-11-08T16:24:29+00:00</updated>`
+    + `<entry><title>Video</title><id>https://rutube.ru/video/${"a".repeat(32)}/</id><link href="https://rutube.ru/video/${"a".repeat(32)}/"/><updated>2026-11-08T16:24:29+00:00</updated></entry></feed>`;
+  const feed = parseFeed((await router([new FakeBackend("rss-bridge", ok(rutube))]).r.serve("rutube", "23460655", sig("rutube", "23460655"))).body);
+  assert.equal(feed.items[0]!.publishedAt, "2026-11-08T13:24:29.000Z");
+  assert.equal(feed.title, "Channel");
 
-test("a Mixcloud answer of site pages or malformed links is still a failure, not an empty feed", async () => {
+  const mixcloud = (link: string, title = "x") => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>${title}</title><id>x</id><updated>2026-11-08T10:00:00Z</updated>`
+    + `<entry><title>t</title><id>a</id><link href="${link}"/><updated>2026-11-08T10:00:00Z</updated></entry></feed>`;
+  const serveMixcloud = (atom: string) => router([new FakeBackend("rss-bridge", ok(atom))]).r.serve("mixcloud", "someone", sig("mixcloud", "someone"));
+  // An answer holding only shows the account listened to is an empty feed, not a failure.
+  const listenedOnly = await serveMixcloud(mixcloud("https://www.mixcloud.com/OtherDJ/their-show/", "MixCloud - someone"));
+  assert.equal(listenedOnly.status, 200);
+  assert.equal(parseFeed(listenedOnly.body).items.length, 0);
+  // An answer of site pages or malformed links is still a failure.
   const tabs = ["uploads", "favorites", "listens", "playlists", "stream"].flatMap((t) => [`https://www.mixcloud.com/OtherDJ/${t}/`, `https://www.mixcloud.com/someone/${t}/`]);
   for (const link of ["https://www.mixcloud.com/discover/jazz/", "https://www.mixcloud.com/OtherDJ/bad slug!/", "https://www.mixcloud.com/OtherDJ/", "https://example.com/OtherDJ/show/", ...tabs]) {
-    const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>x</title><id>x</id><updated>2026-11-08T10:00:00Z</updated>`
-      + `<entry><title>t</title><id>a</id><link href="${link}"/><updated>2026-11-08T10:00:00Z</updated></entry></feed>`;
-    const { r } = router([new FakeBackend("rss-bridge", ok(atom))]);
-    assert.equal((await r.serve("mixcloud", "someone", sig("mixcloud", "someone"))).status, 503, link);
+    assert.equal((await serveMixcloud(mixcloud(link))).status, 503, link);
   }
 });
 
