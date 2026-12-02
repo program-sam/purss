@@ -27,3 +27,9 @@ test("an alert for something sent says who and what only with previews on, and o
   assert.deepEqual(alertText(other, false), { title: "New in Reading", body: undefined }, "any other alert is as it was");
   assert.deepEqual(alertText(other, true), { title: "New in Reading", body: "3 new" });
 });
+
+test("a notice that several sources stopped working opens Home, where they are listed; one that names a source still goes to that source", () => {
+  assert.deepEqual(notificationAction(note({ kind: "source" }), has), { place: { t: "home" } }, "from an alert as from the bell");
+  assert.deepEqual(notificationAction(note({ kind: "source", sourceId: "src_1" }), has), { place: { t: "s", id: "src_1" } });
+  assert.equal(notificationAction(note({ kind: "source", sourceId: "src_9" }), has), null, "one source that is gone: nothing");
+});

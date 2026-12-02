@@ -55,9 +55,10 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   function open(n: NotificationDTO) {
     if (!n.read) void markSeen([n.id]);
     onClose();
-    // Something sent to the person opens its card, which asks nothing of anyone until they act on it.
+    // Something sent to the person opens its card, which asks nothing of anyone until they act on it; several sources that stopped working open Home.
     const action = notificationAction(n, () => false);
     if (action && "card" in action) { overlays.open({ kind: "sent-card", id: action.card }); return; }
+    if (action) { nav.go(action.place, action.search); return; }
     const src = n.sourceId && ws.sourceById.get(n.sourceId) ? n.sourceId : null;
     if (src && n.listFilter === "capture-failed") nav.go({ t: "s", id: src }, { capture: "failed" });
     else if (n.basketId && ws.basketById.has(n.basketId) && n.listFilter === "capture-failed") nav.go({ t: "b", id: n.basketId }, { capture: "failed" });

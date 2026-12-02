@@ -477,6 +477,7 @@ export default {
       yesterday: "yesterday",
       daysAgo: (days: number) => `${days} days ago`,
       sourceNotWorking: (title: string) => `${title} isn't working`,
+      sourcesStoppedWorking: (count: number) => `${count} sources stopped working`,
       captureFailedBody: "The details and feed content are still kept. Open the list to see which, and try again from an item.",
       collections: (n: number) => n === 1 ? "1 collection" : `${n} collections`,
       hoursAgo: (n: number) => n === 1 ? "1 hour ago" : `${n} hours ago`,

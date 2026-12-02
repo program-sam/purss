@@ -267,12 +267,15 @@ const PROBLEM_COOLDOWN_MS = 24 * 3_600_000;
 /** Failed text saves older than this are not announced (they were not noticed in time, and nobody is waiting for them). */
 const CAPTURE_NEWS_MS = 48 * 3_600_000;
 
+/** A notice about several sources that stopped working names this many of them (the title counts all of them). */
+const PROBLEM_NAMES = 5;
 /**
  * Tell about sources that have stopped working and readable-text copies that could not be saved, when the person asked for
  * it, once for each failure. Which failure was told about is kept on the source (its episode: what is wrong and since when
  * it last worked) and on the capture (the moment that attempt failed), so nothing is told twice however often this runs or
  * however old notifications are pruned. A new attempt that fails is a new failure and is told about; a source that
- * recovered and fails again is too, after a day.
+ * recovered and fails again is too, after a day. Sources found failing in the same check share one notification
+ * ("3 sources stopped working", naming the first few); one source has its own.
  */
 export function runProblemCheck(app: App, accountId: string, now: Date = new Date()): number {
   const prefs = getPreferences(app, accountId);
@@ -284,17 +287,23 @@ export function runProblemCheck(app: App, accountId: string, now: Date = new Dat
       // A source that works again is forgotten, so its next failure is a new one.
       app.db.run("UPDATE sources SET problem_notified_for = NULL WHERE account_id = ? AND problem_notified_for IS NOT NULL AND health NOT IN ('error', 'reconnect')", accountId);
       const rested = new Date(now.getTime() - PROBLEM_COOLDOWN_MS).toISOString();
-      for (const s of app.db.all<{ id: string; title: string; health_text: string | null; episode: string }>(
+      const failing = app.db.all<{ id: string; title: string; health_text: string | null; episode: string }>(
         `SELECT id, title, health_text, health || ':' || COALESCE(last_success_at, created_at) AS episode FROM sources
          WHERE account_id = ? AND followed = 1 AND kind <> 'manual' AND health IN ('error', 'reconnect') AND notify <> 'muted'
            AND (problem_notified_for IS NULL OR problem_notified_for <> health || ':' || COALESCE(last_success_at, created_at))
-           AND (problem_notified_at IS NULL OR problem_notified_at < ?)`, accountId, rested)) {
-        n += app.db.run(
-          "INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, created_at) VALUES (?, ?, 'source', ?, ?, ?, ?, ?)",
-          newId("ntf"), accountId, server.api.notifications.sourceNotWorking(s.title), s.health_text, s.id, `source:${s.id}:${iso}`, iso).changes;
-        app.db.run("UPDATE sources SET problem_notified_for = ?, problem_notified_at = ? WHERE id = ?", s.episode, iso, s.id);
+           AND (problem_notified_at IS NULL OR problem_notified_at < ?)
+         ORDER BY title COLLATE NOCASE, id`, accountId, rested);
+      if (failing.length) {
+        const one = failing.length === 1 ? failing[0]! : null;
+        // Several at once have no source of their own to open: they lead to where Home lists the sources that need attention.
+        const note = one
+          ? { title: server.api.notifications.sourceNotWorking(one.title), body: one.health_text, sourceId: one.id, key: `source:${one.id}:${iso}` }
+          : { title: server.api.notifications.sourcesStoppedWorking(failing.length), body: failing.slice(0, PROBLEM_NAMES).map((s) => s.title).join(", "), sourceId: null, key: `source:problems:${iso}` };
+        n += app.db.run("INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, created_at) VALUES (?, ?, 'source', ?, ?, ?, ?, ?)",
+          newId("ntf"), accountId, note.title, note.body, note.sourceId, note.key, iso).changes;
       }
     }
+      for (const s of failing) app.db.run("UPDATE sources SET problem_notified_for = ?, problem_notified_at = ? WHERE id = ?", s.episode, iso, s.id);
     if (inc.captures) n += notifyCaptureFailures(app, accountId, prefs.timezone, now);
     return n;
   });
