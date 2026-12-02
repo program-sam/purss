@@ -94,6 +94,8 @@ test("what a card's buttons open is the ordinary dialog, made from the card in m
   assert.deepEqual(cardOpens(card({ kind: "source", followAddress: "https://example.org/feed.xml" }), "main"), { kind: "add-source", url: "https://example.org/feed.xml", entry: "shared-link", lookup: true });
   const long = `https://example.org/${"é".repeat(2000)}`;
   assert.deepEqual(cardOpens(card({ url: long, title: "T".repeat(500) }), "main"), { kind: "keep-page", url: long, title: "T".repeat(300) }, "a long address is not dropped: nothing is made into an address of this page");
+  const encoded = `https://example.org/${"%C3%A9".repeat(400)}`;
+  assert.deepEqual(cardOpens(card({ url: encoded }), "main"), { kind: "keep-page", url: encoded, title: "A title" }, "an address that the old return path in a sign-in link could not carry (400 accented letters) still opens Keep");
   assert.deepEqual(cardOpens(card({ followAddress: "https://example.org/feed.xml" }), "source"), { kind: "add-source", url: "https://example.org/feed.xml", entry: "shared-link", lookup: true }, "an item's source name follows its source");
   assert.equal(cardOpens(card({}), "source"), null, "an item whose source can't be followed has nothing to open from it");
   assert.equal(cardOpens(card({ url: null }), "main"), null);
