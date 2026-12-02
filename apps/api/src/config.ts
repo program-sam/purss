@@ -56,8 +56,10 @@ export type MailConfig = {
  * installation's per-plan limits are fixed in services/send-limits.ts and are not set here.
  */
 export type SendConfig = {
-  /** PURSS_SEND=off turns Send off for everyone. */
+  /** Send is on: not PURSS_SEND=off, and the public origin is one its links can be built from (`originProblem`). */
   enabled: boolean;
+  /** PURSS_PUBLIC_ORIGIN is not a plain http or https origin (no credentials, path, query or fragment), so the links of an email (the card, follow, opt-out, report) can't be built from it: Send stays off. */
+  originProblem: boolean;
   /** PURSS_SEND_FROM: the sender of Send's email, so it can be told apart from account mail; null: PURSS_MAIL_FROM. */
   from: string | null;
   /** PURSS_SEND_ONE_CLICK=1: the administrator confirmed that DKIM signs List-Unsubscribe and List-Unsubscribe-Post. Only then, and only on an https origin, they are sent. */
@@ -157,7 +159,7 @@ function mailConfig(env: NodeJS.ProcessEnv): MailConfig | null {
   return { host, port, security, user: env.PURSS_SMTP_USER?.trim() || null, password: env.PURSS_SMTP_PASSWORD || null, from };
 }
 
-function sendConfig(env: NodeJS.ProcessEnv): SendConfig {
+function sendConfig(env: NodeJS.ProcessEnv, publicOrigin: string): SendConfig {
   const v = env.PURSS_SEND?.trim().toLowerCase();
   if (v && v !== "on" && v !== "off") throw new Error(`PURSS_SEND must be on or off, not "${v}".`);
   const one = env.PURSS_SEND_ONE_CLICK?.trim();
@@ -167,8 +169,11 @@ function sendConfig(env: NodeJS.ProcessEnv): SendConfig {
     if (!Number.isInteger(n) || n < 0 || n > 1_000_000) throw new Error(`${name} must be a whole number from 0 to 1,000,000.`);
     return n;
   };
+  // The links PURSS builds from the origin are `<origin>/app/sent#…`, `/send/optout/…`, `/send/report/…` and `/follow?…`: a path, a query, a fragment or a user name in it would break or redirect them. Plain http is fine (a LAN).
+  const originProblem = !/^https?:\/\/[^/?#@\s]+$/i.test(publicOrigin);
   return {
-    enabled: v !== "off",
+    enabled: v !== "off" && !originProblem,
+    originProblem,
     from: env.PURSS_SEND_FROM?.trim() || null,
     oneClick: one === "1",
     dailyLimit: count("PURSS_SEND_DAILY_LIMIT", 100),
@@ -276,7 +281,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     signup: mode === "hosted" && env.PURSS_SIGNUP === "open" ? "open" : "invite",
     signupDailyLimit: int(env.PURSS_SIGNUP_DAILY_LIMIT, 50),
     mail: mailConfig(env),
-    send: sendConfig(env),
+    send: sendConfig(env, publicOrigin),
     assistantOAuth: assistantOAuth(env, mode, publicOrigin),
     jev: jevConfigFromEnv(env),
     pushRelay: pushRelay(env),

@@ -158,6 +158,8 @@ export type SendHoldCleared = { ok: true; dropped: { messages: number } };
 
 export type AdminSendOverview = {
   enabled: boolean;
+  /** Off because PURSS_PUBLIC_ORIGIN isn't a plain http(s) origin: the links of an email can't be built from it. */
+  originProblem: boolean;
   mailConfigured: boolean;
   /** Send stays off until an administrator clears this. */
   hold: { reason: "restore" | "key_missing" | "key_changed"; since: string } | null;

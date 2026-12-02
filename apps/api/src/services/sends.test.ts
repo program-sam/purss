@@ -389,3 +389,34 @@ test("the maintenance step drops what is old: expired sends and cards go, a send
   assert.equal(b.box.sent.length, sentBefore);
   assert.equal(count(b, "sends WHERE state = 'dropped'"), 1);
 });
+
+test("Send is unavailable unless the public origin is a plain http(s) origin, with the reason in the administration: its links are built from it", async (t) => {
+  const cases: [string, boolean][] = [
+    ["https://purss.example.org", true], ["http://purss.example.org", true], ["http://192.168.1.20:8940", true], ["http://localhost:8940", true],
+    ["https://purss.example.org/app", false], ["https://purss.example.org/?x=1", false], ["https://purss.example.org?x=1", false], ["https://purss.example.org#top", false],
+    ["https://ann:secret@purss.example.org", false], ["https://ann@purss.example.org", false], ["ftp://purss.example.org", false], ["https://purss.example.org//", false],
+  ];
+  for (const [origin, ok] of cases) {
+    const b = await bootSend({ PURSS_PUBLIC_ORIGIN: origin });
+    t.after(b.close);
+    const ada = person(b.app, { name: "Ada" });
+    const admin = person(b.app, { admin: true, name: "Root" });
+    const lib = library(b.app, ada);
+    assert.equal((await b.api(ada.session, "GET", "/api/sends/status")).json.unavailable, ok ? null : "off", origin);
+    const sent = await b.send(ada, { targetId: lib.itemIds[0]!, address: "ben@example.org" });
+    assert.deepEqual([sent.status, ok ? null : sent.json.error.code], [ok ? 200 : 403, ok ? null : "send_off"], `${origin}: ${ok ? "sends" : "refused"}`);
+    const overview = (await b.api(admin.session, "GET", "/api/admin/sends")).json;
+    assert.deepEqual([overview.enabled, overview.originProblem], [ok, !ok], `${origin}: the administration says why`);
+    await b.flush();
+    assert.equal(b.box.sent.length, ok ? 1 : 0, `${origin}: ${ok ? "the email goes" : "no email is made"}`);
+    if (ok) for (const link of b.box.sent[0]!.text.match(/https?:\/\/\S*(?:\/app\/sent#|\/send\/optout\/|\/send\/report\/|\/follow\?)\S*/g)!) assert.ok(link.startsWith(`${origin}/`), `${link} is built from ${origin}`);
+  }
+});
+
+test("PURSS_SEND=off is still off with a good origin, and says so without blaming the origin", async (t) => {
+  const b = await bootSend({ PURSS_SEND: "off" });
+  t.after(b.close);
+  const admin = person(b.app, { admin: true, name: "Root" });
+  const overview = (await b.api(admin.session, "GET", "/api/admin/sends")).json;
+  assert.deepEqual([overview.enabled, overview.originProblem], [false, false]);
+});

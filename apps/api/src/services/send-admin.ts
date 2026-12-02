@@ -33,7 +33,7 @@ export function sendOverview(app: App): AdminSendOverview {
   }));
   const health = sendHealth(app);
   return {
-    enabled: app.config.send.enabled, mailConfigured: !!app.config.mail, hold: sendHold(app),
+    enabled: app.config.send.enabled, originProblem: app.config.send.originProblem, mailConfigured: !!app.config.mail, hold: sendHold(app),
     health: { status: health.status, lastError: health.lastError }, queue: sendQueueDepth(app), senders,
   };
 }
