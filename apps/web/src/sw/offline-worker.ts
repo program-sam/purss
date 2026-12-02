@@ -118,7 +118,8 @@ export class OfflineServiceWorker {
     if (msg.type === "wipe") { await this.wipe(); return; }
     if (msg.type !== "state") return;
     const before = this.state;
-    this.state = { accountId: msg.accountId, enabled: msg.enabled, shared: msg.shared === true };
+    // A page from before the field says nothing about it: what the session answer said stays.
+    this.state = { accountId: msg.accountId, enabled: msg.enabled, shared: msg.shared ?? before.shared };
     if (before.accountId !== this.state.accountId || before.enabled !== this.state.enabled || before.shared !== this.state.shared) this.generation++;
     await this.dropForeignCopies();
     if (this.state.shared && !before.shared) await this.dropBellCopies();
@@ -240,9 +241,12 @@ export class OfflineServiceWorker {
   }
 
   private async observeSession(response: Response): Promise<void> {
-    let body: { state?: unknown; account?: { id?: unknown } | null } | null = null;
+    let body: { state?: unknown; account?: { id?: unknown; sharedComputer?: unknown } | null } | null = null;
     try { body = await response.clone().json(); } catch { return; }
-    if (body?.state === "signed_in" && typeof body.account?.id === "string") await this.adoptAccount(body.account.id);
+    if (body?.state === "signed_in" && typeof body.account?.id === "string") {
+      await this.adoptAccount(body.account.id);
+      await this.adoptSharing(body.account.sharedComputer === true);
+    }
     else if (body?.state === "signed_out" || body?.state === "unclaimed") await this.forgetAccount();
   }
 
@@ -254,9 +258,18 @@ export class OfflineServiceWorker {
     await this.persist();
   }
 
+  /** The session answer says whether this browser signed in as a shared computer: that counts as much as what the page told the worker, and the bell kept before goes. */
+  private async adoptSharing(shared: boolean): Promise<void> {
+    if (this.state.shared === shared) return;
+    this.generation++;
+    this.state = { ...this.state, shared };
+    if (shared) await this.dropBellCopies();
+    await this.persist();
+  }
+
   private async forgetAccount(): Promise<void> {
     this.generation++;
-    this.state = { ...this.state, accountId: null };
+    this.state = { ...this.state, accountId: null, shared: false };
     const names = await this.env.caches.keys();
     await Promise.all(names.filter(isDataCache).map((n) => this.env.caches.delete(n)));
     await this.persist();
@@ -306,6 +319,8 @@ export class OfflineServiceWorker {
   private async copyFor(url: string): Promise<Response | null> {
     const accountId = this.state.accountId;
     if (!accountId || !this.state.enabled) return null;
+    // Checked here, when a copy would be served, not only when the request began: the session may have said meanwhile that this is a shared computer.
+    if (this.state.shared && new URL(url).pathname === BELL_PATH) return null;
     const name = dataCacheName(accountId);
     if (!(await this.env.caches.has(name))) return null;
     const hit = await (await this.env.caches.open(name)).match(url);
