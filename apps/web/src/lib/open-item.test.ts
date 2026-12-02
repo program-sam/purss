@@ -146,40 +146,8 @@ test("a refused or failed opening puts the item back and leaves no line; a confl
   assert.equal(clash.line(), null);
 });
 
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
-
-/** What the item panel does with its effects, replayed the way development StrictMode replays them: mount, unmount, mount again. */
-async function panelLifecycle(strictModeReplay: boolean, closeBeforeAnswer: boolean) {
-  const store = createSeenStore();
-  let answer!: () => void;
-  const deps: OpenDeps = {
-    find: () => item(),
-    put: () => undefined,
-    write: () => new Promise((resolve) => { answer = () => resolve({ item: item({ isNew: false, opened: true, revision: 4 }), undoToken: "und_open" }); }),
-    newCleared: () => undefined,
-    seen: store,
-    conflict: () => undefined,
-  };
-  const opened = { current: null as string | null }; // the panel's own "opened already" guard
-  const mount = () => { store.hold(); if (opened.current !== "itm_a") { opened.current = "itm_a"; void openItem("itm_a", deps); } };
-  const unmount = () => store.release();
-  mount();
-  if (strictModeReplay) { unmount(); mount(); }
-  if (closeBeforeAnswer) { unmount(); await tick(); }
-  answer();
-  await tick();
-  return store;
-}
-
-test("a replayed effect (development StrictMode) does not end the opening under way: its line still appears", async () => {
-  const store = await panelLifecycle(true, false);
-  assert.deepEqual(store.get(), { itemId: "itm_a", undoToken: "und_open" });
-});
-
-test("the panel really closing before the answer arrives ends the opening: no line", async () => {
-  assert.equal((await panelLifecycle(false, true)).get(), null);
-  assert.equal((await panelLifecycle(true, true)).get(), null, "also when it was replayed first");
-});
+/** A turn of the event loop: long enough for the store's own zero-delay timer, which was set earlier, to have run. */
+const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("closing the panel removes a line that is showing, and opening the next item takes it over without a gap", async () => {
   const store = createSeenStore();
@@ -187,9 +155,28 @@ test("closing the panel removes a line that is showing, and opening the next ite
   store.publish(store.begin(), { itemId: "itm_a", undoToken: "und_a" });
   store.release();
   store.hold(); // the next item's panel mounts in the same commit
-  await tick();
+  await nextTurn();
   assert.equal(store.get()?.itemId, "itm_a", "held again: nothing was decided");
   store.release();
-  await tick();
+  await nextTurn();
   assert.equal(store.get(), null, "released and not held again: the panel closed");
+});
+
+test("the panel closing before an opening's answer arrives ends that opening: its line never shows", async () => {
+  const store = createSeenStore();
+  let answer!: () => void;
+  const opening = openItem("itm_a", {
+    find: () => item(),
+    put: () => undefined,
+    write: () => new Promise((resolve) => { answer = () => resolve({ item: item({ isNew: false, opened: true, revision: 4 }), undoToken: "und_open" }); }),
+    newCleared: () => undefined,
+    seen: store,
+    conflict: () => undefined,
+  });
+  store.hold();
+  store.release();
+  await nextTurn();
+  answer();
+  await opening;
+  assert.equal(store.get(), null);
 });

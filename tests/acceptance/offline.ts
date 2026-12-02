@@ -10,11 +10,8 @@
 // The library comes from the API's own test fixtures (sources and items posted through the same sync
 // path the worker uses), written to the throwaway database before the API starts.
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
+import { appendFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type BrowserContext, type Page } from "@playwright/test";
 import { app as copy } from "@purss/translations/app";
 import type { Principal } from "../../apps/api/src/app.ts";
@@ -23,25 +20,14 @@ import { loadConfig } from "../../apps/api/src/config.ts";
 import { createApp } from "../../apps/api/src/main.ts";
 import { createCollection } from "../../apps/api/src/services/collections.ts";
 import { applySyncBatch } from "../../apps/api/src/services/sync.ts";
-import { TEST_PASSWORD, batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+import { batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+import { Api, esc, failureShot, installation, journey, removeWork, signIn, step, waitFor, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-offline-"));
-const dataDir = path.join(work, "data");
-const webDist = path.join(work, "dist");
-const PORT = 19940;
-const origin = `http://localhost:${PORT}`;
-const env: NodeJS.ProcessEnv = {
-  ...process.env,
-  PURSS_DATA_DIR: dataDir,
-  PURSS_PORT: String(PORT),
-  PURSS_INTERNAL_PORT: "19948",
-  PURSS_PUBLIC_ORIGIN: origin,
-  PURSS_WEB_DIST: webDist,
-  PURSS_DISK_RESERVE_BYTES: "0",
-};
+const work = workDir("offline");
+// The API serves a private copy of the build, so the journey can swap in a new worker script later.
+const { origin, dataDir, env } = await installation(work, { copyWeb: true });
+const api = new Api();
 const EMAIL = "reader@example.test";
-const step = (s: string) => console.log(`✓ ${s}`);
 
 // The words the page shows come from the translation files, so rewording one never breaks this journey.
 const { workflow } = copy.lib.constants;
@@ -49,8 +35,6 @@ const { highlightDialog, notes: noteCopy, noteEditor, syncNote, reader } = copy.
 const settingsCopy = copy.offline.settings;
 const savedCopy = copy.offline.summary;
 const tabs = copy.dialogs.settings.dialog.tabs;
-/** Catalogue text as a regular expression source; a run of spaces matches any whitespace, as the page shows it. */
-const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 /** A catalogue message with values in it as a regular expression source, each value given as a pattern of its own. */
 const source = (message: (...values: string[]) => string, ...values: string[]) => {
   const marks = values.map((_, i) => String.fromCharCode(0xe000 + i));
@@ -60,36 +44,13 @@ const source = (message: (...values: string[]) => string, ...values: string[]) =
 const COUNT = `\\d+ ${esc(copy.words.item)}s?`;
 /** "3 items saved, last updated 2 minutes ago." */
 const UPDATED_LINE = new RegExp(source(savedCopy.updated, source(savedCopy.saved, COUNT), ".*"));
-const ADD_SOURCE = new RegExp(`${esc(copy.words.addSource)}|${esc(copy.words.addSource)}`);
+const ADD_SOURCE = new RegExp(esc(copy.words.addSource));
 /** The item's state button, whatever state it is in: it starts "State: …". */
 const STATE_BUTTON = new RegExp(`^${esc(copy.lib.statusLabel.menu("\u0000").split("\u0000")[0]!)}`);
 
-let api: ChildProcess | null = null;
-function startApi(): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  api.stdout!.on("data", (d) => { log += d; });
-  api.stderr!.on("data", (d) => { log += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${log.slice(-2000)}`); });
-}
-let stopping = false;
 /** The row titled "Tidal flats and sediment" exactly: every seeded summary mentions tidal flats, so a plain text match is ambiguous. */
 function tidalRow(page: Page) {
   return page.locator("main .irow").filter({ has: page.locator(".title", { hasText: /^Tidal flats and sediment$/ }) });
-}
-
-async function stopApi(): Promise<void> {
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
-async function waitFor(what: string, fn: () => Promise<boolean>, ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
 }
 
 /** The throwaway library: two sources in one collection, one article with a long text. Returns what the journey needs. */
@@ -117,22 +78,6 @@ function prepare(): { accountId: string } {
   } finally {
     app.db.close();
   }
-}
-
-async function signIn(page: Page): Promise<void> {
-  await page.goto(`${origin}/app/`);
-  await page.waitForURL(/\/signin/);
-  await page.getByRole("textbox", { name: copy.words.emailAddress }).fill(EMAIL);
-  await page.getByLabel(copy.words.password, { exact: true }).fill(TEST_PASSWORD);
-  await page.getByRole("button", { name: copy.words.signIn, exact: true }).click();
-  const firstVisit = page.getByRole("dialog", { name: copy.dialogs.firstVisitQuestion.title });
-  const notNow = firstVisit.getByRole("button", { name: copy.words.notNow, exact: true });
-  await notNow.waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
-  if (await notNow.isVisible().catch(() => false)) {
-    await notNow.click();
-    await firstVisit.waitFor({ state: "hidden" });
-  }
-  await page.getByRole("button", { name: ADD_SOURCE }).first().waitFor();
 }
 
 async function openSettings(page: Page): Promise<void> {
@@ -239,18 +184,10 @@ async function checkInstallable(): Promise<void> {
 }
 
 let currentPage: Page | null = null;
-async function diagnose(): Promise<void> {
-  const shot = path.join(os.tmpdir(), "purss-offline-failure.png");
-  await currentPage?.screenshot({ path: shot, fullPage: true }).then(() => console.error(`Screenshot: ${shot}`), () => undefined);
-}
-
 async function main(): Promise<void> {
-  if (!existsSync(path.join(repo, "apps/web/dist/sw.js"))) throw new Error("Build the web app first: npm run build");
-  // The API serves a private copy of the build, so the journey can swap in a new worker script later.
-  cpSync(path.join(repo, "apps/web/dist"), webDist, { recursive: true });
   const { accountId } = prepare();
-  startApi();
-  await waitFor("the API", async () => (await fetch(`${origin}/api/session`)).ok, 30_000);
+  api.start(env);
+  await api.ready(origin);
   step("API started on its own port and data with a seeded library");
 
   await checkInstallable();
@@ -264,7 +201,7 @@ async function main(): Promise<void> {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
 
-    await signIn(page);
+    await signIn(page, origin, EMAIL);
     await waitFor("the worker to take charge of the page", () => hasWorkerControl(page), 20_000);
     assert.deepEqual((await cacheNames(page)).filter((n) => n.startsWith("purss-api:")), [], "an ordinary browser tab keeps nothing until offline reading is turned on");
     assert.ok((await cacheNames(page)).some((n) => n.startsWith("purss-shell:")), "the app itself is saved");
@@ -420,7 +357,7 @@ async function main(): Promise<void> {
 
     // A new build waits, then switches on request.
     await page.goBack().catch(() => undefined);
-    appendFileSync(path.join(webDist, "sw.js"), "\n/* next build */\n");
+    appendFileSync(path.join(env.PURSS_WEB_DIST!, "sw.js"), "\n/* next build */\n");
     await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.update()));
     await page.locator("#toasts").getByText(copy.offline.controller.updateReady).waitFor({ timeout: 20_000 });
     const before = await page.evaluate(() => performance.timeOrigin);
@@ -486,7 +423,7 @@ async function main(): Promise<void> {
     const app = await installed.newPage();
     currentPage = app;
     app.on("pageerror", (e) => errors.push(e.message));
-    await signIn(app);
+    await signIn(app, origin, EMAIL);
     await waitFor("the installed app to save its reading list on its own", async () => (await cacheNames(app)).includes(`purss-api:${accountId}`), 30_000);
     await openSettings(app);
     assert.equal(await offlineBox(app).isChecked(), true, "offline reading is on by default in an installed app");
@@ -497,21 +434,14 @@ async function main(): Promise<void> {
 
     assert.deepEqual(errors, [], "no uncaught page errors");
   } catch (err) {
-    await diagnose();
+    await failureShot(currentPage, "offline");
     throw err;
   } finally {
     await browser.close();
   }
 }
 
-try {
-  await main();
-  console.log("\nOffline journey passed.");
-} catch (err) {
-  console.error("\nOffline journey FAILED:", err instanceof Error ? err.message : err);
-  process.exitCode = 1;
-} finally {
-  stopping = true;
-  await stopApi();
-  rmSync(work, { recursive: true, force: true });
-}
+await journey("Offline journey", main, async () => {
+  await api.stop();
+  removeWork(work);
+});

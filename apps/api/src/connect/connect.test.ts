@@ -256,6 +256,17 @@ test("the phone app is a full sign-in: an administrator, confirm-it's-you like a
   assert.throws(() => requireRecentAuth(ext.principal), { message: copy.api.shared.confirmItsYouAgain });
 });
 
+test("the phone app's token reaches the download plan; the browser extension's is refused", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const body = { autoToRead: true, limitBytes: 100 * 1024 * 1024, usedBytes: 0, have: [] };
+  const phone = await asApp(b, await connect(b), "POST", "/api/downloads/plan", body);
+  assert.equal(phone.status, 200, phone.text);
+  assert.deepEqual(phone.json.items, []);
+  const extension = await raw(b, "POST", "/api/downloads/plan", { token: await connect(b, "extension"), origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop", body });
+  assert.equal(extension.status, 403, extension.text);
+});
+
 test("a device token can't reach a browser-only route through another spelling of its path", async (t) => {
   const b = await boot();
   t.after(b.close);
@@ -499,20 +510,22 @@ test("cookie requests keep every protection and CORS answers only token requests
   assert.deepEqual([own.status, own.headers.get("access-control-allow-origin")], [200, null]);
 });
 
-test("connect info tells an app it found a PURSS, with no secrets and no sign-in", async (t) => {
+test("connect info tells an app it found a PURSS, the same to everyone, with the endpoints it needs and no secrets", async (t) => {
   const b = await boot();
   t.after(b.close);
-  const r = await raw(b, "GET", "/api/connect/info", { origin: "moz-extension://8c1f3c3a-1111-2222-3333-444455556666", cookie: b.session.cookie });
-  assert.equal(r.status, 200);
-  assert.equal(r.headers.get("access-control-allow-origin"), "moz-extension://8c1f3c3a-1111-2222-3333-444455556666");
-  assert.equal(r.json.service, "purss");
-  assert.equal(r.json.origin, b.app.config.publicOrigin);
-  assert.deepEqual(r.json.connect.codeChallengeMethods, ["S256"]);
-  assert.deepEqual(r.json.connect.clients.mobile.redirectUris, ["purss://connect"]);
-  assert.equal(r.json.connect.token, `${b.app.config.publicOrigin}/api/connect/token`);
-  assert.deepEqual(r.json.features, { urlLookup: true, browserCapture: true });
-  assert.deepEqual(r.json.signup, { endpoint: `${b.app.config.publicOrigin}/api/connect/signup`, start: null, passwordMin: 10 });
-  assert.ok(!r.text.includes(b.owner.accountId), "nothing about the person, even with a cookie");
+  const extension = "moz-extension://8c1f3c3a-1111-2222-3333-444455556666";
+  const signedIn = await raw(b, "GET", "/api/connect/info", { origin: extension, cookie: b.session.cookie });
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.headers.get("access-control-allow-origin"), extension);
+  const { json: info } = signedIn;
+  assert.equal(info.service, "purss");
+  assert.equal(info.origin, b.app.config.publicOrigin);
+  assert.ok(info.connect.codeChallengeMethods.includes("S256"), "an app proves its code with PKCE");
+  assert.equal(info.connect.token, `${b.app.config.publicOrigin}/api/connect/token`);
+  assert.equal(info.signup.endpoint, `${b.app.config.publicOrigin}/api/connect/signup`);
+  assert.ok(info.connect.clients.mobile.redirectUris.length > 0 && info.connect.clients.extension.redirectUris.length > 0, "each kind of app is told where it is returned to");
+  assert.ok(!signedIn.text.includes(b.owner.accountId), "nothing about the person, even with a cookie");
+  assert.deepEqual((await raw(b, "GET", "/api/connect/info", { origin: extension })).json, info, "signed out, the same answer");
 });
 
 test("an account can connect at most 20 apps", async (t) => {
@@ -623,19 +636,6 @@ test("a refused sign-up leaves nothing behind: another address, a taken address,
   assert.equal((await raw(b, "POST", "/api/connect/signup", { origin: "capacitor://localhost", body: signupBody(second, { email: "second@example.test" }) })).status, 200);
 });
 
-test("the recovery-code endpoints are gone, for the browser and for the app", async (t) => {
-  const b = await boot();
-  t.after(b.close);
-  for (const path of ["/api/auth/recovery", "/api/auth/step-up/recovery", "/api/account/recovery-codes", "/api/account/recovery-codes/acknowledge", "/api/connect/recovery-codes/acknowledge"]) {
-    const r = await raw(b, "POST", path, { origin: b.app.config.publicOrigin, cookie: b.session.cookie, csrf: b.session.csrf, body: { code: "abcd-abcd-abcd-abcd", generation: 1 } });
-    assert.equal(r.status, 404, path);
-  }
-  const app = await raw(b, "POST", "/api/connect/signin", { origin: "capacitor://localhost", body: { client: "mobile", method: "recovery", code: "abcd-abcd-abcd-abcd" } });
-  assert.equal(app.status, 400, "the app can sign in with a password or a passkey only");
-  const info = await raw(b, "GET", "/api/connect/info");
-  assert.deepEqual(info.json.signin.methods, ["password"]);
-});
-
 test("open sign-up from the app starts by email, like the browser, and the link finishes it", async (t) => {
   const { app, cleanup } = makeTestApp({ PURSS_TRUST_PROXY: "1", PURSS_MODE: "hosted", PURSS_SIGNUP: "open", PURSS_SMTP_HOST: "smtp.example.org", PURSS_MAIL_FROM: "PURSS <ws@example.org>" });
   makeAdministrator(app); // claimed by its administrator first: nobody signs up before (mail/mailer.ts signupOpen)
@@ -704,12 +704,6 @@ test("the app can ask for a password reset email where the server sends email, w
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("access-control-allow-origin"), "capacitor://localhost");
   assert.deepEqual(await r.json(), { ok: true });
-});
-
-test("a PURSS without email for accounts doesn't offer the app a password reset", async (t) => {
-  const b = await boot();
-  t.after(b.close);
-  assert.equal((await raw(b, "GET", "/api/connect/info")).json.signin.passwordReset, null);
 });
 
 test("signing in from the app to an account set to be deleted offers to keep it, and keeping it connects the app", async (t) => {

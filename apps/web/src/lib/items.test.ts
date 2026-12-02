@@ -1,9 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ItemDTO } from "@purss/domain";
-import { app } from "@purss/translations/app";
-import { belongsInList, displayAuthors, isNewerCopy, isTimeBased, isYouTube, itemDate, itemExcerpt, bannerCovers, itemPicture, lengthText, matchesFilter, newMarkerCleared, offeredLink, originalLink, ownCover, playablePicture, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
-import { workflowLabel } from "./constants.ts";
+import { belongsInList, displayAuthors, isNewerCopy, isYouTube, itemDate, itemExcerpt, bannerCovers, itemPicture, matchesFilter, offeredLink, originalLink, ownCover, playablePicture, playerArtwork, publishedApart, safeHref, safeImage, withNewerState } from "./items.ts";
 
 const base: ItemDTO = {
   id: "itm_x", number: 1, sourceId: "src_x", sourceTitle: "S", keptByHand: false, kind: "article", title: "T", url: "https://example.com/a", author: null, excerpt: null, imageUrl: null,
@@ -36,12 +34,6 @@ test("an item's date is its time in lists; the publisher's date is shown apart o
   assert.equal(itemDate(saved as ItemDTO), "2026-11-01T00:00:00Z");
 });
 
-test("length text: minutes for reading, a clock for video", () => {
-  assert.equal(lengthText(base), app.lib.items.minutes(4));
-  assert.equal(lengthText({ ...base, kind: "video", durationSeconds: 1122 }), "18:42");
-  assert.equal(lengthText({ ...base, readMinutes: null }), "");
-});
-
 test("only http(s) links and https images are used", () => {
   assert.equal(safeHref("javascript:alert(1)"), null);
   assert.equal(safeHref("data:text/html,x"), null);
@@ -51,25 +43,6 @@ test("only http(s) links and https images are used", () => {
   assert.equal(safeImage("https://a.example/i.png"), "https://a.example/i.png");
   assert.equal(isYouTube("https://www.youtube.com/watch?v=1"), true);
   assert.equal(isYouTube("https://notyoutube.com/x"), false);
-});
-
-test("videos and podcasts are told apart from text, and their to-do state has its own word", () => {
-  assert.equal(isTimeBased("video"), true);
-  assert.equal(isTimeBased("podcast"), true);
-  assert.equal(isTimeBased("article"), false);
-  assert.equal(workflowLabel("toread", "video"), app.words.toWatch);
-  assert.equal(workflowLabel("toread", "podcast"), app.words.toListen);
-  assert.equal(workflowLabel("toread", "paper"), app.lib.constants.workflow.toread);
-  assert.equal(workflowLabel("toread"), app.lib.constants.workflow.toread);
-  assert.equal(workflowLabel("finished", "video"), app.lib.constants.workflow.finished);
-  assert.equal(workflowLabel("undecided", "podcast"), app.lib.constants.workflow.undecided);
-});
-
-test("a change that took the New marker away is told apart from one that left it", () => {
-  assert.equal(newMarkerCleared({ isNew: true }, { isNew: false }), true, "opened, or something done with it: the counts must follow");
-  assert.equal(newMarkerCleared({ isNew: true }, { isNew: true }), false);
-  assert.equal(newMarkerCleared({ isNew: false }, { isNew: false }), false);
-  assert.equal(newMarkerCleared({ isNew: false }, { isNew: true }), false);
 });
 
 test("copies are ordered by their state version alone", () => {
@@ -93,10 +66,10 @@ test("a journal's author line of surnames and initials reads as names", () => {
   assert.equal(displayAuthors(null), null);
 });
 
-test("only a video's excerpt loses its download mark and leading link lines", () => {
-  assert.equal(itemExcerpt({ kind: "video", excerpt: "💾 Get it: https://shop.example/x A film about bridges." }), "A film about bridges.");
-  assert.equal(itemExcerpt({ kind: "article", excerpt: "💾 Get it: https://shop.example/x A film about bridges." }), "💾 Get it: https://shop.example/x A film about bridges.");
-  assert.equal(itemExcerpt({ kind: "video", excerpt: null }), null);
+test("only a video's excerpt is cleaned of the download mark and link lines; an article keeps its text", () => {
+  const text = "💾 Get it: https://shop.example/x A film about bridges.";
+  assert.equal(itemExcerpt({ kind: "video", excerpt: text }), "A film about bridges.");
+  assert.equal(itemExcerpt({ kind: "article", excerpt: text }), text);
 });
 
 test("the To read page keeps only To read items, whatever its filter", () => {

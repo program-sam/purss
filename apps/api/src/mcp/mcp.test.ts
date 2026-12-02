@@ -9,6 +9,7 @@ import { sha256 } from "../secrets.ts";
 import { LEGACY_VERSIONS, MODERN_VERSION } from "./server.ts";
 import { TOOLS } from "./tools.ts";
 import { holdCandidate } from "../services/discovery-cache.ts";
+import { createCollection } from "../services/collections.ts";
 
 async function boot(mode: "self" | "hosted" = "self") {
   const { app, cleanup } = makeTestApp({ PURSS_MODE: mode });
@@ -196,6 +197,56 @@ test("a token acts only for its own account", async (t) => {
   assert.equal(change.json.result.isError, true);
   assert.equal((await callTool(b, otherToken, "list_sources")).json.result.structuredContent.sources.length, 0);
   assert.equal(b.app.db.get<{ workflow: string }>("SELECT workflow FROM item_state WHERE item_id = ?", lib.pinnedOld.itemId)!.workflow, "undecided");
+});
+
+test("a write token can't name another account's items, baskets, sources, collections or follow token in any writing tool", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const lib = seedLibrary(b.app, b.owner);
+  const col = createCollection(b.app, b.owner, { name: "Letters", emoji: null, sourceIds: [lib.publicSource], query: null, view: "list", mode: "sources" } as unknown as Parameters<typeof createCollection>[2]);
+  const followToken = "dsc_owners";
+  holdCandidate(followToken, b.owner.accountId, { feedUrl: "https://quiet.example/feed.xml", siteUrl: "https://quiet.example/", title: "Quiet Harbour", kind: "feed", origin: "RSS feed", via: "Posts feed", cadence: null, samples: [], route: "feed-address", entry: "paste", summariesOnly: true, privateWarning: null });
+  const stranger = makeOwner(b.app, { admin: false });
+  const token = await tokenFor(b, "write", signIn(b.app, stranger.accountId));
+  const strangersBasket = (await callTool(b, token, "create_basket", { name: "Mine", keepReadableText: false })).json.result.structuredContent.id as string;
+  const owners = () => JSON.stringify({
+    state: b.app.db.all("SELECT * FROM item_state WHERE account_id = ? ORDER BY item_id", b.owner.accountId),
+    baskets: b.app.db.all("SELECT * FROM baskets WHERE account_id = ? ORDER BY id", b.owner.accountId),
+    kept: b.app.db.all("SELECT basket_id, item_id FROM basket_items WHERE account_id = ? ORDER BY basket_id, item_id", b.owner.accountId),
+    sources: b.app.db.all("SELECT id, title, paused, followed, full_text FROM sources WHERE account_id = ? ORDER BY id", b.owner.accountId),
+    collections: b.app.db.all("SELECT id, name FROM collections WHERE account_id = ? ORDER BY id", b.owner.accountId),
+    members: b.app.db.all("SELECT * FROM collection_sources ORDER BY collection_id, source_id"),
+    jobs: b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'engine.subscribe'")!.n,
+  });
+  const before = owners();
+  const strangers = () => JSON.stringify({ collections: b.app.db.all("SELECT name FROM collections WHERE account_id = ?", stranger.accountId), sources: b.app.db.all("SELECT id FROM sources WHERE account_id = ?", stranger.accountId), kept: b.app.db.all("SELECT item_id FROM basket_items WHERE account_id = ?", stranger.accountId) });
+  const strangersBefore = strangers();
+  const attempts: [string, Record<string, unknown>][] = [
+    ["set_item_state", { itemIds: [lib.itemIds[1]], state: "ignored" }],
+    ["clear_new", { itemIds: [lib.itemIds[1]] }],
+    ["keep_items", { itemIds: [lib.itemIds[1]], basketId: strangersBasket }],
+    ["keep_items", { itemIds: [lib.itemIds[1]], basketId: lib.baskets.reading }],
+    ["remove_from_basket", { itemIds: [lib.keptIds[0]], basketId: lib.baskets.reading }],
+    ["create_collection", { name: "Borrowed", sourceIds: [lib.publicSource] }],
+    ["update_source", { sourceId: lib.publicSource, title: "Hijacked", paused: true, collectionIds: [col.id] }],
+    ["unfollow_source", { sourceId: lib.publicSource }],
+    ["follow_source", { followToken, newCollectionName: "Harbours" }],
+    ["follow_source", { followToken, collectionId: col.id }],
+  ];
+  for (const [name, args] of attempts) {
+    const reply = await callTool(b, token, name, args);
+    const result = reply.json.result;
+    const changed = result.isError ? 0 : Number(Object.values(result.structuredContent).find((v) => typeof v === "number") ?? 0);
+    assert.ok(result.isError === true || changed === 0, `${name} ${JSON.stringify(args)} changed something: ${reply.text}`);
+    for (const secret of ["Tidal flats", "Sediment Letters", "Quiet Harbour", "Secret Garden"]) assert.ok(!reply.text.includes(secret), `${name} told the stranger about ${secret}`);
+    assert.equal(owners(), before, `${name} changed the owner's data`);
+    assert.equal(strangers(), strangersBefore, `${name} made something for the stranger out of the owner's`);
+  }
+  // The owner's own token does all of it: the refusals above were about whose they were.
+  const ownersToken = await tokenFor(b, "write");
+  const own = await callTool(b, ownersToken, "follow_source", { followToken, newCollectionName: "Harbours" });
+  assert.equal(own.json.result.isError, false, own.text);
+  assert.equal((await callTool(b, ownersToken, "set_item_state", { itemIds: [lib.itemIds[1]], state: "ignored" })).json.result.structuredContent.changed, 1);
 });
 
 test("writing tools organise items and sources through the same rules as the app, and are audited", async (t) => {

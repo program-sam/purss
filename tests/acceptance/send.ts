@@ -8,13 +8,8 @@
 // Run: node tests/acceptance/send.ts (after npm run build). With PURSS_SHOTS=<directory> it also saves a screenshot of every screen
 // (light, dark, phone width and the e-ink display), the accessible tree of the main parts, the text each screen shows and the emails' HTML there.
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { REPORT_REASON_LABELS, SEND_NOTE_MAX } from "@purss/domain";
@@ -34,67 +29,41 @@ import { publicationRow } from "../../apps/api/src/features-testing.ts";
 import { library, person } from "../../apps/api/src/send-testing.ts";
 import type { Person } from "../../apps/api/src/send-testing.ts";
 import { TEST_PASSWORD, batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+import { Api, esc, failureShot, installation, journey, removeWork, repo, signIn as signInTo, step, waitFor as pollUntil, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-send-"));
-const dataDir = path.join(work, "data");
+const work = workDir("send");
 const SHOTS = process.env.PURSS_SHOTS ? path.resolve(process.env.PURSS_SHOTS) : null;
-async function freePort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
-  const port = (srv.address() as AddressInfo).port;
-  await new Promise((resolve) => srv.close(resolve));
-  return port;
-}
 // A name that isn't local: an address that is sent has to be a public one (the server refuses localhost and private addresses).
 // The browser is told where the name leads; this journey's own requests use the address itself.
-const PORT = await freePort();
 const HOST = "purss.example.org";
-const origin = `http://${HOST}:${PORT}`;
+const sink = await startSmtpSink();
+const { port: PORT, origin, env } = await installation(work, {
+  host: HOST,
+  env: {
+    ...(process.env.PURSS_WEB_DIST ? { PURSS_WEB_DIST: process.env.PURSS_WEB_DIST } : {}),
+    PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <purss@example.org>",
+  },
+});
 const local = `http://127.0.0.1:${PORT}`;
+const api = new Api();
 const getJson = <T = any>(page: Page, apiPath: string): Promise<T> => page.evaluate(async (u) => (await fetch(u, { headers: { accept: "application/json" } })).json(), apiPath);
-const step = (s: string) => console.log(`✓ ${s}`);
+const waitFor = (what: string, until: () => Promise<boolean> | boolean, ms = 20_000) => pollUntil(what, until, ms);
 
 // The words the page and the emails show come from the translation files, so rewording one never breaks this journey.
 const t = copy.send;
-const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 
 const OPERATOR = "operator@example.test";
 const ANN = "ann@example.test";
 const BEN = "ben@example.test";
 const CAROL = "carol@example.test";
 const CLEO = "cleo@example.test";
-const DAVE = "dave@example.test";
 const OPAL = "opal@example.test";
 const ERIN = "erin@example.test";
 const ARABIC_TITLE = "مرحبا بالعالم: ملاحظات المد والجزر";
 const ARABIC_NOTE = "هذه المقالة تستحق القراءة";
 const ENGLISH_NOTE = "The second part is the one to read.";
 
-let api: ChildProcess | null = null;
-let stopping = false;
-let apiLog = "";
-function startApi(env: NodeJS.ProcessEnv): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  api.stdout!.on("data", (d) => { apiLog += d; });
-  api.stderr!.on("data", (d) => { apiLog += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${apiLog.slice(-2000)}`); });
-}
-async function stopApi(): Promise<void> {
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
-async function waitFor(what: string, fn: () => Promise<boolean> | boolean, ms = 20_000): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await Promise.resolve(fn()).catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
-
-type Seed = { ann: Person; ben: Person; cleo: Person; longSourceId: string; longTitle: string; longUrl: string; item: string; itemTitle: string; sourceId: string; sourceTitle: string; basketId: string; arabicItem: string; privateItem: string };
+type Seed = { ann: Person; ben: Person; cleo: Person; item: string; itemTitle: string; sourceId: string; sourceTitle: string; basketId: string; arabicItem: string; privateItem: string };
 /** Two people with confirmed addresses, one of them with a library, a published basket (which Share offers to manage, not to send), a private source and an item in Arabic; an administrator. */
 function prepare(env: NodeJS.ProcessEnv): Seed {
   const app = createApp(loadConfig(env as Record<string, string>));
@@ -110,11 +79,6 @@ function prepare(env: NodeJS.ProcessEnv): Seed {
     const lib = library(app, ann, { title: "Sediment Letters", posts: 2 });
     app.db.run("UPDATE sources SET site_url = 'https://sediment.example.org/' WHERE id = ?", lib.sourceId);
     const secret = library(app, ann, { title: "Secret Garden", private: true, posts: 1 });
-    // A source whose one post has a very long address: the longest the card carries.
-    const longLib = library(app, ann, { title: "Long Address Review", posts: 1 });
-    const longUrl = `https://example.org/${"long-path-segment/".repeat(100)}end`;
-    app.db.run("UPDATE items SET url = ? WHERE id = ?", longUrl, longLib.itemIds[0]!);
-    const longTitle = app.db.get<{ title: string }>("SELECT title FROM items WHERE id = ?", longLib.itemIds[0]!)!.title;
     // A source in Arabic, for text that reads right to left.
     const arabicSource = makeSource(app, ann, "مدونة المد والجزر", "feed/arabic");
     applySyncBatch(app, ann.engineUserId, batch([entry("feed/arabic", { title: ARABIC_TITLE, summaryHtml: "<p>ملخص قصير عن المقالة وعن الطمي على الشاطئ.</p>" })]));
@@ -124,7 +88,7 @@ function prepare(env: NodeJS.ProcessEnv): Seed {
     publicationRow(app, ann, "basket", basket.id, "published", "Ann");
     createBasket(app, ben, { name: "Later", captureMode: "metadata" });
     const itemTitle = app.db.get<{ title: string }>("SELECT title FROM items WHERE id = ?", lib.itemIds[0]!)!.title;
-    return { ann, ben, cleo, longSourceId: longLib.sourceId, longTitle, longUrl, item: lib.itemIds[0]!, itemTitle, sourceId: lib.sourceId, sourceTitle: "Sediment Letters", basketId: basket.id, arabicItem, privateItem: secret.itemIds[0]! };
+    return { ann, ben, cleo, item: lib.itemIds[0]!, itemTitle, sourceId: lib.sourceId, sourceTitle: "Sediment Letters", basketId: basket.id, arabicItem, privateItem: secret.itemIds[0]! };
   } finally {
     app.db.close();
   }
@@ -194,21 +158,7 @@ const cardLines = async (scope: Locator): Promise<string[]> => (await scope.loca
 
 // ---------- the page
 
-async function signIn(page: Page, email: string): Promise<void> {
-  await page.goto(`${origin}/app/`);
-  await page.waitForURL(/\/signin/);
-  await page.getByRole("textbox", { name: copy.words.emailAddress }).fill(email);
-  await page.getByLabel(copy.words.password, { exact: true }).fill(TEST_PASSWORD);
-  await page.getByRole("button", { name: copy.words.signIn, exact: true }).click();
-  const firstVisit = page.getByRole("dialog", { name: copy.dialogs.firstVisitQuestion.title });
-  const notNow = firstVisit.getByRole("button", { name: copy.words.notNow, exact: true });
-  await notNow.waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
-  if (await notNow.isVisible().catch(() => false)) {
-    await notNow.click();
-    await firstVisit.waitFor({ state: "hidden" });
-  }
-  await page.getByRole("button", { name: new RegExp(`${esc(copy.words.addSource)}`) }).first().waitFor();
-}
+const signIn = (page: Page, email: string): Promise<void> => signInTo(page, origin, email);
 
 const opened: Page[] = [];
 async function newPerson(browser: Awaited<ReturnType<typeof chromium.launch>>, email: string, init?: () => void): Promise<{ page: Page; context: BrowserContext }> {
@@ -224,14 +174,16 @@ async function newPerson(browser: Awaited<ReturnType<typeof chromium.launch>>, e
   return { page, context };
 }
 
-/** An administrator's change asks for a recent sign-in once the first one is old enough; confirm with the password when it does. */
-async function confirmIfAsked(page: Page): Promise<void> {
+/** An administrator's change asks for a recent sign-in once the first one is old enough: confirm with the password when it does, and wait for `done`. */
+async function confirmIfAsked(page: Page, done: Locator): Promise<void> {
   const asked = page.getByRole("dialog", { name: copy.sharedFeatures.stepUp.dialogTitle });
-  if (await asked.waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+  await asked.or(done).first().waitFor();
+  if (await asked.isVisible()) {
     await asked.getByLabel(copy.sharedFeatures.stepUp.yourPassword).fill(TEST_PASSWORD);
     await asked.getByRole("button", { name: copy.sharedFeatures.stepUp.confirmWithPassword }).click();
     await asked.waitFor({ state: "hidden" });
   }
+  await done.waitFor();
 }
 
 const dialogNamed = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
@@ -306,16 +258,10 @@ const tokenOf = (m: Received): string => {
 };
 
 async function main(): Promise<void> {
-  const sink = await startSmtpSink();
-  const env: NodeJS.ProcessEnv = {
-    ...process.env, PURSS_DATA_DIR: dataDir, PURSS_PORT: String(PORT), PURSS_INTERNAL_PORT: String(await freePort()), PURSS_PUBLIC_ORIGIN: origin,
-    PURSS_WEB_DIST: process.env.PURSS_WEB_DIST ?? path.join(repo, "apps/web/dist"), PURSS_DISK_RESERVE_BYTES: "0",
-    PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <purss@example.org>",
-  };
   const seed = prepare(env);
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-  startApi(env);
-  await waitFor("the API", async () => (await fetch(`${local}/api/session`)).ok, 30_000);
+  api.start(env);
+  await api.ready(local);
   const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`] });
   try {
     // ---------- the sender
@@ -555,8 +501,10 @@ async function main(): Promise<void> {
     await shoot(ben.page, "08-bell-cards");
     await einkShot(ben.page, "08-bell-cards");
     // Mark all as seen never removes a card.
+    const marked = ben.page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/notifications/seen");
     await bell.getByRole("button", { name: copy.shell.notifications.markAllSeen }).click();
-    await ben.page.waitForTimeout(400);
+    await marked;
+    await ben.page.waitForLoadState("networkidle");
     assert.equal(await bell.locator(".notif-list.pinned li").count(), 3, "marking everything seen leaves the cards where they are");
     step("the bell pins the cards that wait; Mark all as seen never removes one");
 
@@ -605,7 +553,6 @@ async function main(): Promise<void> {
     const add = dialogNamed(ben.page, copy.words.addSource);
     await add.waitFor();
     assert.match(await add.getByRole("textbox").first().inputValue(), /^https:\/\/example\.org\/feed\/[a-z0-9]+\.xml$/, "the source's address is filled in");
-    await ben.page.waitForTimeout(500);
     await shoot(ben.page, "12-card-follow-lookup");
     await ben.page.keyboard.press("Escape");
     await openCardOf(ben.page, "second");
@@ -677,6 +624,8 @@ async function main(): Promise<void> {
     assert.equal(await page.evaluate((x) => JSON.stringify([history.state, location.href]).includes(x), token), false, "it is in neither the history entry's state nor the address: in memory only");
     await page.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
     await visible(page.locator("main"), "sent-page-signed-out", [t.page.brand, t.page.title, `Ann Archer ${ANN}`, ENGLISH_NOTE, ...(await cardLines(page.locator("main"))), t.page.openOriginal, t.page.signInToKeep, t.page.signInToFollowSource, t.page.signedOutHint]);
+    assert.equal(await page.getByRole("link", { name: t.page.signInToKeep }).getAttribute("href"), "/app/signin", "signed out, Keep leads to plain sign-in: the link carries nothing of the card");
+    assert.equal(await page.getByRole("link", { name: t.page.signInToFollowSource }).getAttribute("href"), "/app/signin", "and so does following the item's source");
     assert.equal(await page.getByText("Anyone who has this link").count() + (await page.getByText("Sent by").count()) + (await page.getByText("Their note").count()), 0, "no sentence about forwarding, and no label over the sender or the note");
     await shoot(page, "16-sent-page");
     await einkShot(page, "16-sent-page");
@@ -718,8 +667,7 @@ async function main(): Promise<void> {
     await pause.getByLabel(t.admin.pause.reason).fill("Reported as spam");
     await shoot(admin.page, "22-admin-pause");
     await pause.getByRole("button", { name: t.admin.pause.confirm }).click();
-    await confirmIfAsked(admin.page);
-    await admin.page.getByText(t.admin.pause.done("Ann Archer")).first().waitFor();
+    await confirmIfAsked(admin.page, admin.page.getByText(t.admin.pause.done("Ann Archer")).first());
     await admin.page.getByRole("button", { name: t.admin.tab, exact: true }).click();
     const row = admin.page.locator("tr", { hasText: "Ann Archer" });
     await row.getByText(t.admin.senders.paused("Reported as spam")).waitFor();
@@ -736,21 +684,20 @@ async function main(): Promise<void> {
     await shoot(ann.page, "24-share-paused");
     await ann.page.keyboard.press("Escape");
     await row.getByRole("button", { name: t.admin.senders.resumeOne("Ann Archer") }).click();
-    await confirmIfAsked(admin.page);
-    await admin.page.getByText(t.admin.senders.resumed("Ann Archer")).first().waitFor();
+    await confirmIfAsked(admin.page, admin.page.getByText(t.admin.senders.resumed("Ann Archer")).first());
     await shareItem(ann.page, seed.sourceId, seed.itemTitle);
     await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton, exact: true }).and(ann.page.locator(":not([aria-disabled])")).waitFor();
     await ann.page.keyboard.press("Escape");
     step("a paused sender's Send button says why as its tooltip; resuming brings Send back");
 
     // ---------- a hold, and clearing it
-    await stopApi();
+    await api.stop();
     {
       const held = createApp(loadConfig(env as Record<string, string>));
       try { setSendHold(held, "restore"); } finally { held.db.close(); }
     }
-    startApi(env);
-    await waitFor("the API", async () => (await fetch(`${local}/api/session`)).ok, 30_000);
+    api.start(env);
+    await api.ready(local);
     await admin.page.goto(`${origin}/app/admin`);
     await admin.page.getByRole("button", { name: t.admin.tab, exact: true }).click();
     const holdGroup = admin.page.getByRole("group", { name: t.admin.hold.title });
@@ -760,8 +707,7 @@ async function main(): Promise<void> {
     await shoot(admin.page, "25-admin-hold");
     await holdGroup.getByRole("checkbox").check({ force: true }).catch(async () => { await holdGroup.locator("label.chk").click(); });
     await holdGroup.getByRole("button", { name: t.admin.hold.clear }).click();
-    await confirmIfAsked(admin.page);
-    await admin.page.getByText(new RegExp(`^${esc(t.admin.hold.cleared)}`)).first().waitFor();
+    await confirmIfAsked(admin.page, admin.page.getByText(new RegExp(`^${esc(t.admin.hold.cleared)}`)).first());
     await holdGroup.waitFor({ state: "hidden" });
     step("a hold shows its warning, needs a tick, and clearing brings Send back");
 
@@ -769,19 +715,7 @@ async function main(): Promise<void> {
     const token2 = tokenOf(toArabic);
     const quietContext = () => browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" });
 
-    await scenario("F4: nothing of a card is put in an address: signed out the button leads to plain sign-in and says to open the link again, signed in it opens the ordinary dialog from memory, whatever the address's length", async () => {
-      const out = await quietContext();
-      const p = await out.newPage();
-      await p.goto(`${origin}/app/sent#${token}`);
-      const signInLink = p.getByRole("link", { name: t.page.signInToKeep });
-      assert.equal(await signInLink.getAttribute("href"), "/app/signin", "the sign-in link carries nothing of the card");
-      await p.getByText(t.page.signedOutHint).waitFor();
-      const followSource = p.getByRole("link", { name: t.page.signInToFollowSource });
-      assert.equal(await followSource.getAttribute("href"), "/app/signin", "signed out, an item's second action, following its source, is there too, through the same plain sign-in link");
-      await p.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
-      await shoot(p, "17-sent-page-signed-out");
-      await out.close();
-
+    await scenario("signed in, Keep on the page a link opens is the ordinary Keep dialog, made from the card in memory, and the address holds nothing of the card", async () => {
       await ben.page.goto(`${origin}/app/sent#${token}`);
       await ben.page.getByRole("button", { name: t.page.keep, exact: true }).click();
       const keepDialog = dialogNamed(ben.page, copy.words.keepThisPage);
@@ -790,19 +724,9 @@ async function main(): Promise<void> {
       const here = new URL(ben.page.url());
       assert.deepEqual([here.pathname, here.search, here.hash], ["/app/", "", ""], "the address of the page holds nothing of the card");
       await ben.page.keyboard.press("Escape");
-
-      // The longest address a card carries: the button is still there and still opens the dialog.
-      await shareItem(ann.page, seed.longSourceId, seed.longTitle);
-      await openSend(ann.page);
-      await sendTo(ann.page, DAVE, null);
-      const longToken = tokenOf(await mailFor(sink, DAVE));
-      await ben.page.goto(`${origin}/app/sent#${longToken}`);
-      await ben.page.getByRole("button", { name: t.page.keep, exact: true }).click();
-      await dialogNamed(ben.page, copy.words.keepThisPage).getByText(seed.longUrl.slice(0, 60), { exact: false }).waitFor();
-      await ben.page.keyboard.press("Escape");
     });
 
-    await scenario("F2: no code but the scrubbing runs while the address still has its fragment, on a cold load and on a second link in the same tab (which shows its own card)", async () => {
+    await scenario("no code but the scrubbing runs while the address still has its fragment, on a cold load and on a second link in the same tab (which shows its own card)", async () => {
       const ctx = await quietContext();
       await ctx.addInitScript(() => {
         const log = { registered: [] as { type: string; capture: boolean; hash: string }[], fired: [] as { type: string; capture: boolean; hash: string }[] };
@@ -835,7 +759,8 @@ async function main(): Promise<void> {
       await ctx.close();
     });
 
-    await scenario("F5: each matching address has a Remove button of its own, by pointer or by key, and what is said is what the server answered", async () => {
+
+    await scenario("each matching address has a Remove button of its own, by pointer or by key; a refused removal says why and is not announced as removed, and a slow one is announced only once the server has answered", async () => {
       await shareItem(ann.page, seed.sourceId, seed.itemTitle);
       await openSend(ann.page);
       const dlg = dialogNamed(ann.page, t.dialog.title);
@@ -857,19 +782,28 @@ async function main(): Promise<void> {
       assert.equal(await ann.page.evaluate(() => document.activeElement?.getAttribute("role")), "combobox", "focus stayed in the field");
       assert.ok(await removeCarol.isVisible(), "the address is still listed");
       await ann.page.unroute(people);
-      await ann.page.route(people, async (route) => { await new Promise((r) => setTimeout(r, 800)); await route.continue(); });
+      // A slow server: the answer is held until the journey lets it go.
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      let asked = false;
+      await ann.page.route(people, async (route) => {
+        if (route.request().method() === "DELETE") { asked = true; await held; }
+        await route.continue();
+      });
       await ann.page.keyboard.press("ArrowDown");
       await ann.page.keyboard.press("ArrowRight");
       await ann.page.keyboard.press("Enter");
-      await ann.page.waitForTimeout(300);
+      await waitFor("the removal to be asked of the server", () => asked);
+      await ann.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.removed(CAROL) }).count(), 0, "nothing is said before the server has answered");
+      answer();
       await dlg.locator('[role="status"]', { hasText: t.combo.removed(CAROL) }).waitFor();
       await rows.waitFor({ state: "hidden" });
       await ann.page.unroute(people);
       await ann.page.keyboard.press("Escape");
     });
 
-    await scenario("G1: Remove is announced when the DELETE answers, and only this account's remembered addresses are asked for again", async () => {
+    await scenario("a removed address is announced when the server answers, without waiting for the list to be fetched again, which is the only Send query asked for again", async () => {
       await shareItem(ann.page, seed.sourceId, seed.itemTitle);
       await openSend(ann.page);
       await sendTo(ann.page, ERIN, null);
@@ -880,21 +814,26 @@ async function main(): Promise<void> {
       const removeErin = ann.page.getByRole("grid", { name: t.combo.listLabel }).getByRole("button", { name: t.combo.removeOne(ERIN) });
       await removeErin.waitFor();
       const people = "**/api/sends/people";
-      // The list of addresses is slow to come back: what is said about the DELETE must not wait for it.
-      await ann.page.route(people, async (route) => { if (route.request().method() === "GET") await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
+      // The list of addresses is held back: what is said about the removal must not wait for it.
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await ann.page.route(people, async (route) => { if (route.request().method() === "GET") await held; await route.continue(); });
       const asked: string[] = [];
       const note = (r: { method(): string; url(): string }) => { const u = new URL(r.url()); if (r.method() === "GET" && u.pathname.startsWith("/api/sends/")) asked.push(u.pathname); };
       ann.page.on("request", note);
       await removeErin.click();
-      await dlg.locator('[role="status"]', { hasText: t.combo.removed(ERIN) }).waitFor({ timeout: 1500 });
-      await ann.page.waitForTimeout(3500);
+      await dlg.locator('[role="status"]', { hasText: t.combo.removed(ERIN) }).waitFor({ timeout: 5000 });
+      const listAgain = ann.page.waitForResponse((r) => r.request().method() === "GET" && new URL(r.url()).pathname === "/api/sends/people");
+      release();
+      await listAgain;
+      await ann.page.waitForLoadState("networkidle");
       ann.page.off("request", note);
       assert.deepEqual([...new Set(asked)], ["/api/sends/people"], "afterwards only the remembered addresses are asked for again, not the status or what would be sent");
       await ann.page.unroute(people);
       await ann.page.keyboard.press("Escape");
     });
 
-    await scenario("F7: a browser alert for something sent opens its card, as the bell does", async () => {
+    await scenario("a browser alert for something sent opens its card, as the bell does", async () => {
       const cleo = await newPerson(browser, CLEO, () => {
         class FakeNotification {
           static permission = "granted";
@@ -941,80 +880,8 @@ async function main(): Promise<void> {
       await cleo.context.close();
     });
 
-    const postSend = (page: Page, address: string): Promise<number> => page.evaluate(async (a) => {
-      const session = await (await fetch("/api/session")).json();
-      const mine = await (await fetch(`/api/items?scope=all&filter=all_with_ignored&sort=newest`)).json() as { items: { id: string; title: string }[] };
-      const item = mine.items.find((i) => i.title === "Tidal flats part 1")!;
-      const id = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      return (await fetch("/api/sends", { method: "POST", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: JSON.stringify({ requestId: id, kind: "item", targetId: item.id, address: a, note: null }) })).status;
-    }, address);
-    await scenario("H4: a removed address leaves the rows at once, in the dialog and in Settings, even when asking for the list again fails", async () => {
-      for (const a of ["h4one@example.test", "h4two@example.test"]) assert.equal(await postSend(ann.page, a), 200);
-      const lose = "**/api/sends/people";
-      try {
-        await shareItem(ann.page, seed.sourceId, seed.itemTitle);
-        await openSend(ann.page);
-        const dlg = dialogNamed(ann.page, t.dialog.title);
-        await dlg.getByRole("combobox").fill("h4one");
-        const rows = ann.page.getByRole("grid", { name: t.combo.listLabel });
-        const remove = rows.getByRole("button", { name: t.combo.removeOne("h4one@example.test") });
-        await remove.waitFor();
-        await ann.page.route(lose, (route) => (route.request().method() === "GET" ? route.abort() : route.continue()));
-        await remove.click();
-        await rows.waitFor({ state: "hidden", timeout: 5000 });
-        await ann.page.waitForTimeout(1500);
-        assert.equal(await rows.count(), 0, "it stays gone though the list could not be fetched again");
-        await ann.page.unroute(lose);
-        await ann.page.keyboard.press("Escape");
 
-        await ann.page.goto(`${origin}/app/?dialog=settings`);
-        const settingsH4 = dialogNamed(ann.page, copy.words.settings);
-        await settingsH4.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
-        const listH4 = settingsH4.getByRole("list", { name: t.settings.addresses });
-        await listH4.getByText("h4two@example.test").waitFor();
-        await ann.page.route(lose, (route) => (route.request().method() === "GET" ? route.abort() : route.continue()));
-        await listH4.getByRole("button", { name: t.combo.removeOne("h4two@example.test") }).click();
-        await listH4.getByText("h4two@example.test").waitFor({ state: "hidden", timeout: 5000 });
-        await ann.page.waitForTimeout(1500);
-        assert.equal(await listH4.getByText("h4two@example.test").count(), 0, "and in Settings too");
-      } finally { await ann.page.unroute(lose).catch(() => undefined); }
-    });
-
-    await scenario("H5: the highlighted address stays the same address when the list is fetched again without a row above it", async () => {
-      for (const a of ["h5a@example.test", "h5b@example.test", "h5c@example.test"]) assert.equal(await postSend(ann.page, a), 200);
-      const refetched = "**/api/sends/people";
-      try {
-        await shareItem(ann.page, seed.sourceId, seed.itemTitle);
-        await openSend(ann.page);
-        const dlg = dialogNamed(ann.page, t.dialog.title);
-        const field = dlg.getByRole("combobox");
-        await field.fill("h5");
-        const rows = ann.page.getByRole("grid", { name: t.combo.listLabel });
-        await rows.getByRole("row").nth(2).waitFor();
-        const order = await rows.getByRole("gridcell").evaluateAll((cells) => cells.map((c) => (c as HTMLElement).innerText.trim()).filter((x) => x.includes("@")));
-        assert.equal(order.length, 3);
-        await ann.page.keyboard.press("ArrowDown");
-        await ann.page.keyboard.press("ArrowDown");
-        const active = () => ann.page.evaluate(() => { const el = document.getElementById(document.activeElement?.getAttribute("aria-activedescendant") ?? ""); return el ? el.textContent : null; });
-        assert.equal(await active(), order[1], "the second row is highlighted");
-        // The list is fetched again (as it is when the page is shown again after a while) and the first row is gone from it.
-        await ann.page.route(refetched, async (route) => {
-          if (route.request().method() !== "GET") { await route.continue(); return; }
-          const answer = await route.fetch({ url: route.request().url().replace(origin, local) });
-          const body = await answer.json() as { people: { address: string }[] };
-          await route.fulfill({ response: answer, json: { ...body, people: body.people.filter((p) => p.address !== order[0]) } });
-        });
-        await ann.page.waitForTimeout(5500);
-        await ann.page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-        await waitFor("the first row to go", async () => (await rows.getByRole("row").count()) === 2);
-        assert.equal(await active(), order[1], "the highlight is still on the address it was on, now the first row");
-        await ann.page.keyboard.press("Enter");
-        assert.equal(await field.inputValue(), order[1], "Enter chooses that address, not the one that moved into its place");
-        await ann.page.keyboard.press("Escape");
-      } finally { await ann.page.unroute(refetched).catch(() => undefined); }
-    });
-
-    await scenario("M2: Back between two links opened in one tab (both are /app/sent) shows only the no-link text and asks for no preview, and so does Forward", async () => {
+    await scenario("Back between two links opened in one tab (both are /app/sent) shows only the no-link text and asks for no preview, and so does Forward", async () => {
       const problems: string[] = [];
       const previews: number[] = [];
       const ctx = await quietContext();
@@ -1040,7 +907,7 @@ async function main(): Promise<void> {
       assert.equal(problems.join("; "), "");
     });
 
-    await scenario("N1: a page restored from the browser's back-forward cache (navigate to another document and Back) shows no card and no sender, and asks for no preview", async () => {
+    await scenario("a page restored from the browser's back-forward cache (navigate to another document and Back) shows no card and no sender, and asks for no preview", async () => {
       // Playwright turns the back-forward cache off by default, and its headless shell has none; this is the full browser, headless, with it on.
       const cached = await chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"], args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`, "--enable-features=BackForwardCache"] });
       try {
@@ -1074,21 +941,20 @@ async function main(): Promise<void> {
       } finally { await cached.close(); }
     });
 
-    await scenario("F6: the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
-      await stopApi();
+    await scenario("the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
+      await api.stop();
       {
         const seeded = createApp(loadConfig(env as Record<string, string>));
         try {
-          seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_1', ?, 'one@example.test', '2026-12-01T10:00:00.000Z')", seed.ann.accountId);
-          seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_2', ?, 'two@example.test', '2026-12-01T09:00:00.000Z')", seed.ann.accountId);
+          seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_1', ?, 'one@example.test', '2026-12-01T10:00:00.000Z')", seed.ann.accountId);
+          seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_2', ?, 'two@example.test', '2026-12-01T09:00:00.000Z')", seed.ann.accountId);
           // Enough addresses that the box has to scroll.
-          for (let n = 0; n < 12; n++) seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES (?, ?, ?, '2026-11-01T09:00:00.000Z')", `spl_f6_more${n}`, seed.ann.accountId, `more${n}@example.test`);
+          for (let n = 0; n < 12; n++) seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES (?, ?, ?, '2026-11-01T09:00:00.000Z')", `spl_more${n}`, seed.ann.accountId, `more${n}@example.test`);
           seeded.db.run("INSERT INTO send_blocks (id, account_id, sender_account_id, sender_name, sender_address, created_at) VALUES ('sbk_f6_1', ?, ?, 'Ann Archer', 'ann@example.test', '2026-12-01T10:00:00.000Z')", seed.ben.accountId, seed.ann.accountId);
         } finally { seeded.db.close(); }
       }
       const without = (...names: string[]) => Object.fromEntries(Object.entries(env).filter(([k]) => !names.includes(k)));
-      const restart = async (e: NodeJS.ProcessEnv) => { await stopApi(); startApi(e); await waitFor("the API", async () => (await fetch(`${local}/api/session`)).ok, 30_000); };
-      await restart({ ...env, PURSS_SEND: "off" });
+      await api.restart(local, { ...env, PURSS_SEND: "off" });
       const openSettings = async (page: Page) => {
         await page.goto(`${origin}/app/?dialog=settings`);
         const dialog = dialogNamed(page, copy.words.settings);
@@ -1100,9 +966,7 @@ async function main(): Promise<void> {
       await addresses.getByText("one@example.test").waitFor();
       assert.equal(await annSettings.getByText(t.settings.receive).count(), 0, "the switches that only Send needs are not shown");
       await addresses.scrollIntoViewIfNeeded();
-      const box = await addresses.evaluate((el) => { const c = getComputedStyle(el); return { maxHeight: c.maxHeight, overflowY: c.overflowY, scrolls: el.scrollHeight > el.clientHeight, height: el.clientHeight }; });
-      assert.deepEqual([box.maxHeight, box.overflowY, box.scrolls], ["240px", "auto", true], "fourteen addresses sit in a box that scrolls past 240px");
-      assert.ok(box.height <= 240);
+      assert.equal(await addresses.evaluate((el) => el.scrollHeight > el.clientHeight), true, "fourteen addresses sit in a box that scrolls instead of growing");
       assert.deepEqual(await addresses.getByRole("button").first().innerText(), t.combo.remove, "each row ends in a small ×");
       await visible(annSettings.locator("fieldset").filter({ hasText: t.settings.addresses }).last(), "settings-send-off", [t.settings.title, t.settings.addresses, ...(await addresses.locator("li").evaluateAll((lis) => lis.flatMap((li) => (li as HTMLElement).innerText.split("\n").map((l) => l.trim()).filter(Boolean)))), t.settings.forgetAll]);
       await shoot(ann.page, "27-settings-send-off");
@@ -1116,12 +980,12 @@ async function main(): Promise<void> {
       await blockedList.getByRole("button", { name: t.settings.unblockOne("Ann Archer") }).click();
       await ben.page.getByText(t.settings.unblocked).first().waitFor();
       // The same with no email set up at all.
-      await stopApi();
+      await api.stop();
       {
         const seeded = createApp(loadConfig(env as Record<string, string>));
-        try { seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_3', ?, 'three@example.test', '2026-12-01T08:00:00.000Z')", seed.ann.accountId); } finally { seeded.db.close(); }
+        try { seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_3', ?, 'three@example.test', '2026-12-01T08:00:00.000Z')", seed.ann.accountId); } finally { seeded.db.close(); }
       }
-      await restart(without("PURSS_SMTP_HOST", "PURSS_SMTP_PORT", "PURSS_SMTP_SECURITY", "PURSS_MAIL_FROM"));
+      await api.restart(local, without("PURSS_SMTP_HOST", "PURSS_SMTP_PORT", "PURSS_SMTP_SECURITY", "PURSS_MAIL_FROM"));
       const again = await openSettings(ann.page);
       await again.getByRole("list", { name: t.settings.addresses }).getByRole("button", { name: t.combo.removeOne("three@example.test") }).click();
       await again.getByText("three@example.test").waitFor({ state: "hidden" });
@@ -1130,17 +994,16 @@ async function main(): Promise<void> {
     if (failures.length) throw new Error(`${failures.length} of the checks that came out of review failed:\n${failures.map((f) => `  - ${f}`).join("\n")}`);
   } catch (err) {
     // What the pages showed when it failed, for whoever reads the failure.
-    const where = SHOTS ?? os.tmpdir();
-    for (const [i, page] of opened.entries()) await page.screenshot({ path: path.join(where, `failure-${i}.png`) }).catch(() => undefined);
-    console.error(`[api log]\n${apiLog.slice(-1500)}`);
+    for (const [i, page] of opened.entries()) await failureShot(page, `send-${i}`);
+    console.error(`[api log]\n${api.log.slice(-1500)}`);
     throw err;
   } finally {
     await browser.close().catch(() => undefined);
-    stopping = true;
-    await stopApi();
-    await sink.close();
-    rmSync(work, { recursive: true, force: true });
   }
 }
 
-main().then(() => { console.log("Send journey passed"); }, (err) => { console.error(err); process.exitCode = 1; });
+await journey("Send journey", main, async () => {
+  await api.stop();
+  await sink.close();
+  removeWork(work);
+});

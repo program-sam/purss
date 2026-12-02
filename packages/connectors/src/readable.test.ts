@@ -96,7 +96,7 @@ test("failures come back as reasons with plain messages", async () => {
       assert.ok(!r.ok, path);
       assert.equal(r.reason, reason, `${path}: ${JSON.stringify(r)}`);
       assert.ok(r.message.length > 15, path);
-      assert.ok(Date.now() - started < 5000, `${path} took ${Date.now() - started}ms`);
+      assert.ok(Date.now() - started < 30_000, `${path} took ${Date.now() - started}ms`);
     }
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 80);

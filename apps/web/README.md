@@ -211,10 +211,10 @@ change is made and, through `overlayItem`, the copy a reloaded list shows while 
 write the page makes (workflow, the player's own changes, keep, Mark as seen, opening, reading progress): it shows the change, sends it
 through the outbox or, for opening and reading progress, one request at a time per item (`writeState`, which also moves waiting
 workflow changes to the revision it produced), and tells the person how it ended, with Undo. It is given the page's copies of items,
-the outbox and the requests, so its tests run without a browser; `state/actions.ts` only wires it to the query cache and the toasts.
+the outbox and the requests, so its tests run without a browser, against `fake-purss.ts`, a stand-in for PURSS that `api-contract.test.ts` holds to the real API by running the same scenarios on both; `state/actions.ts` only wires it to the query cache and the toasts.
 `entries.ts` has the other pure rules (the read-on-conflict rule, which failures mean wait, stop or give up, the scope a queued change is filed under), `outbox.ts` the
 `Outbox` class (order, retries, one pass at a time, one account's queue at a time), `store.ts` the IndexedDB store
-(an index on scope = installation origin + account id; memory fallback), `sign-out.ts` the question asked when signing
+(an index on scope = installation origin + account id; memory fallback; `indexeddb-store.test.ts` runs it on `fake-indexeddb`), `sign-out.ts` the question asked when signing
 out with changes unsent, and `instance.ts` the wiring to the API client. The page shows a change at once
 (`item-writer.ts` updates the query cache and calls `outbox.submit`), `api/queries.ts` lays pending changes over
 anything fetched meanwhile and tells the outbox who is signed in (from the session query), `OutboxController` resends on

@@ -1,69 +1,75 @@
 import test from "node:test";
+import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import type { BackendState, PlaybackSource, PlayerBackend } from "../../player/backend.ts";
+import type { PlaybackSource, PlayerBackend } from "../../player/backend.ts";
 import { IDLE_STATE } from "../../player/backend.ts";
 import { AppPlayerBackend, NativeAudioBackend } from "./audio-backend.ts";
 import type { AudioPlugin } from "./audio-backend.ts";
 
-/** Stands in for @mediagrid/capacitor-native-audio: records calls and lets the test fire its events. */
+/**
+ * Stands in for @mediagrid/capacitor-native-audio: a model of the system player (what it holds, what the lock screen shows,
+ * where it is), and the events the test can fire. Creating a second player while one exists fails, as the plugin does.
+ */
 function fakePlugin(opts: { duration?: number } = {}) {
-  const calls: string[] = [];
+  const native = { exists: false, creates: 0, plays: 0, source: "", title: "", artist: "", seekBack: 0, seekForward: 0, time: 0, rate: 1, playing: false };
   const cb: { ready?: () => void; end?: () => void; status?: (r: { status: "playing" | "paused" | "stopped" }) => void } = {};
-  let time = 0;
-  let exists = false;
   const plugin = {
     create: async (p: { audioSource: string; friendlyTitle: string; artistName?: string; seekBackwardTime?: number; seekForwardTime?: number }) => {
-      if (exists) throw new Error("exists");
-      exists = true;
-      calls.push(`create ${p.audioSource} "${p.friendlyTitle}" by ${p.artistName} ±${p.seekBackwardTime}/${p.seekForwardTime}`);
+      if (native.exists) throw new Error("exists");
+      Object.assign(native, { exists: true, creates: native.creates + 1, source: p.audioSource, title: p.friendlyTitle, artist: p.artistName, seekBack: p.seekBackwardTime, seekForward: p.seekForwardTime, time: 0, rate: 1, playing: false });
       return { success: true };
     },
-    initialize: async () => { calls.push("initialize"); return { success: true }; },
-    changeAudioSource: async (p: { source: string }) => { calls.push(`change ${p.source}`); },
-    changeMetadata: async (p: { friendlyTitle?: string }) => { calls.push(`meta "${p.friendlyTitle}"`); },
+    initialize: async () => ({ success: true }),
+    changeAudioSource: async (p: { source: string }) => { native.source = p.source; native.time = 0; },
+    changeMetadata: async (p: { friendlyTitle?: string }) => { native.title = p.friendlyTitle ?? native.title; },
     getDuration: async () => ({ duration: opts.duration ?? 600 }),
-    getCurrentTime: async () => ({ currentTime: time }),
-    play: async () => { calls.push("play"); },
-    pause: async () => { calls.push("pause"); },
-    seek: async (p: { timeInSeconds: number }) => { calls.push(`seek ${p.timeInSeconds}`); time = p.timeInSeconds; },
-    setRate: async (p: { rate: number }) => { calls.push(`rate ${p.rate}`); },
-    destroy: async () => { if (!exists) throw new Error("none"); exists = false; calls.push("destroy"); },
+    getCurrentTime: async () => ({ currentTime: native.time }),
+    play: async () => { native.plays++; native.playing = true; },
+    pause: async () => { native.playing = false; },
+    seek: async (p: { timeInSeconds: number }) => { native.time = p.timeInSeconds; },
+    setRate: async (p: { rate: number }) => { native.rate = p.rate; },
+    destroy: async () => { if (!native.exists) throw new Error("none"); native.exists = false; native.playing = false; },
     onAudioReady: async (_: unknown, f: () => void) => { cb.ready = f; return { callbackId: "r" }; },
     onAudioEnd: async (_: unknown, f: () => void) => { cb.end = f; return { callbackId: "e" }; },
     onPlaybackStatusChange: async (_: unknown, f: (r: { status: "playing" | "paused" | "stopped" }) => void) => { cb.status = f; return { callbackId: "s" }; },
   };
-  return { plugin: plugin as unknown as AudioPlugin, calls, cb, setTime: (t: number) => { time = t; } };
+  return { plugin: plugin as unknown as AudioPlugin, native, cb, setTime: (t: number) => { native.time = t; } };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 5));
+/** The plugin's calls are all promises that settle at once: a turn of the event loop lets everything queued behind them run. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const src = (url: string, over: Partial<PlaybackSource> = {}): PlaybackSource => ({ url, kind: "audio", type: "audio/mpeg", title: "Episode", artist: "Slow Radio", ...over });
-
-test("loading creates the system player with lock-screen details, then starts where it was left at the chosen speed", async () => {
-  const f = fakePlugin();
+/** A backend over a fake system player, removed when the test ends so none of its timers (position polling, the ready timeout) outlives it. */
+function backendFor(t: TestContext, f = fakePlugin()) {
   const b = new NativeAudioBackend(f.plugin);
+  t.after(() => b.unload());
+  return { f, b };
+}
+
+test("loading creates the system player with lock-screen details, then starts where it was left at the chosen speed", async (t) => {
+  const { f, b } = backendFor(t);
   b.load(src("https://cdn.example/a.mp3"), { startAt: 118.6, rate: 1.5, autoplay: true });
   assert.equal(b.state().buffering, true);
   await settle();
-  assert.deepEqual(f.calls, ['create https://cdn.example/a.mp3 "Episode" by Slow Radio ±15/30', "initialize"]);
+  assert.deepEqual([f.native.exists, f.native.source, f.native.title, f.native.artist, f.native.playing], [true, "https://cdn.example/a.mp3", "Episode", "Slow Radio", false], "created, not yet playing: the file is not ready");
+  assert.ok(f.native.seekBack > 0 && f.native.seekForward > 0, "the lock screen offers skipping back and forward");
   f.cb.ready!();
   await settle();
-  assert.deepEqual(f.calls.slice(2), ["seek 119", "rate 1.5", "play"]);
+  assert.deepEqual([f.native.time, f.native.rate, f.native.playing, f.native.plays], [119, 1.5, true, 1]);
   assert.equal(b.state().duration, 600);
   f.cb.ready!();
   await settle();
-  assert.equal(f.calls.length, 5, "ready again after a seek doesn't start over");
+  assert.equal(f.native.plays, 1, "ready again after a seek doesn't start over");
+  assert.equal(f.native.time, 119);
 });
 
-test("play state follows the system's controls, the position is read while playing and when paused from the lock screen", async () => {
-  const f = fakePlugin();
-  const b = new NativeAudioBackend(f.plugin);
-  const states: BackendState[] = [];
-  b.subscribe(() => states.push(b.state()));
+test("play state follows the system's controls, the position is read while playing and when paused from the lock screen", async (t) => {
+  const { f, b } = backendFor(t);
   b.load(src("file:///d/a.mp3"), { startAt: 0, rate: 1, autoplay: false });
   await settle();
   f.cb.ready!();
   await settle();
-  assert.ok(!f.calls.includes("play"), "no autoplay");
+  assert.equal(f.native.plays, 0, "no autoplay");
   f.cb.status!({ status: "playing" });
   assert.equal(b.state().playing, true);
   f.setTime(42.5);
@@ -73,50 +79,51 @@ test("play state follows the system's controls, the position is read while playi
   f.cb.end!();
   assert.deepEqual([b.state().ended, b.state().position], [true, 600]);
   await b.play();
-  assert.deepEqual([b.state().ended, b.state().position, f.calls.at(-1)], [false, 0, "play"], "play after the end starts again");
+  assert.deepEqual([b.state().ended, b.state().position, f.native.playing], [false, 0, true], "play after the end starts again");
 });
 
-test("another item reuses the player; unloading removes it; a player left from before a reload is removed first", async () => {
-  const f = fakePlugin();
-  const b = new NativeAudioBackend(f.plugin);
+test("another item reuses the player; unloading removes it; a player left from before a reload is removed first", async (t) => {
+  const { f, b } = backendFor(t);
   b.load(src("https://x/1.mp3"), { startAt: 0, rate: 1, autoplay: true });
   await settle();
   f.cb.ready!();
   await settle();
   b.load(src("https://x/2.mp3", { title: "Next" }), { startAt: 30, rate: 2, autoplay: true });
   await settle();
-  assert.deepEqual(f.calls.slice(-2), ['meta "Next"', "change https://x/2.mp3"]);
+  assert.deepEqual([f.native.creates, f.native.source, f.native.title], [1, "https://x/2.mp3", "Next"], "the same system player, with the new item's details");
   f.cb.ready!();
   await settle();
-  assert.deepEqual(f.calls.slice(-3), ["seek 30", "rate 2", "play"]);
+  assert.deepEqual([f.native.time, f.native.rate, f.native.playing], [30, 2, true]);
   b.unload();
   assert.deepEqual(b.state(), IDLE_STATE);
   b.load(src("https://x/3.mp3"), { startAt: 0, rate: 1, autoplay: false });
   await settle();
-  assert.deepEqual(f.calls.slice(-3), ["destroy", 'create https://x/3.mp3 "Episode" by Slow Radio ±15/30', "initialize"], "unloading finishes before the next player is made");
+  assert.deepEqual([f.native.creates, f.native.exists, f.native.source, b.state().failed], [2, true, "https://x/3.mp3", false], "unloading finishes before the next player is made");
 
   const g = fakePlugin();
   await g.plugin.create({ audioId: "purss-player", audioSource: "old", friendlyTitle: "old", useForNotification: true });
   const fresh = new NativeAudioBackend(g.plugin);
+  t.after(() => fresh.unload());
   fresh.load(src("https://x/4.mp3"), { startAt: 0, rate: 1, autoplay: false });
   await settle();
-  assert.deepEqual(g.calls.slice(1), ["destroy", 'create https://x/4.mp3 "Episode" by Slow Radio ±15/30', "initialize"]);
+  assert.deepEqual([g.native.creates, g.native.source, fresh.state().failed], [2, "https://x/4.mp3", false], "the old player was removed and a new one made");
 });
 
 test("a file that can't be created, or never gets ready, has failed", async (t) => {
-  const f = fakePlugin();
-  f.plugin.create = async () => { throw new Error("bad source"); };
-  const b = new NativeAudioBackend(f.plugin);
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const refusing = fakePlugin();
+  refusing.plugin.create = async () => { throw new Error("bad source"); };
+  const { b } = backendFor(t, refusing);
   b.load(src("https://x/bad.mp3"), { startAt: 0, rate: 1, autoplay: true });
   await settle();
   assert.equal(b.state().failed, true);
 
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-  const g = fakePlugin();
-  const c = new NativeAudioBackend(g.plugin);
-  c.load(src("https://x/slow.mp3"), { startAt: 0, rate: 1, autoplay: true });
+  const { b: slow } = backendFor(t);
+  slow.load(src("https://x/slow.mp3"), { startAt: 0, rate: 1, autoplay: true });
+  await settle();
+  assert.equal(slow.state().failed, false, "still waiting for the file");
   t.mock.timers.tick(31_000);
-  assert.equal(c.state().failed, true);
+  assert.equal(slow.state().failed, true);
 });
 
 class Recorder implements PlayerBackend {
@@ -188,9 +195,8 @@ test("with the system player: a position reached offline and paused from the loc
   await player.close();
 });
 
-test("playing again before the paused position is read stays playing", async () => {
-  const f = fakePlugin();
-  const b = new NativeAudioBackend(f.plugin);
+test("playing again before the paused position is read stays playing", async (t) => {
+  const { f, b } = backendFor(t);
   b.load(src("file:///d/a.mp3"), { startAt: 0, rate: 1, autoplay: true });
   await settle();
   f.cb.ready!();
@@ -200,5 +206,4 @@ test("playing again before the paused position is read stays playing", async () 
   f.cb.status!({ status: "playing" });
   await settle();
   assert.equal(b.state().playing, true);
-  b.unload();
 });

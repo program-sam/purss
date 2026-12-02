@@ -44,12 +44,16 @@ test("answers are remembered per page (not per fragment) for a while, and the ol
   assert.equal(c.get("https://a.example/599", 5000), undefined);
 });
 
-test("a tab is asked about once it settles", async () => {
+test("a tab is asked about once it settles", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const d = new Debouncer<number>(20);
   const ran: string[] = [];
   d.run(1, () => ran.push("1a"));
-  d.run(1, () => ran.push("1b"));
   d.run(2, () => ran.push("2"));
-  await new Promise((r) => setTimeout(r, 60));
-  assert.deepEqual(ran.sort(), ["1b", "2"]);
+  t.mock.timers.tick(10);
+  d.run(1, () => ran.push("1b"));
+  t.mock.timers.tick(10);
+  assert.deepEqual(ran, ["2"], "tab 2 settled; tab 1 was asked again, so its first question is gone and its second is not due yet");
+  t.mock.timers.tick(10);
+  assert.deepEqual(ran, ["2", "1b"]);
 });

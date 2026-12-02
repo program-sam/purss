@@ -7,13 +7,9 @@
 // to purss://connect and gets a device token; the same app then confirms it's it with Google through a ticket and the
 // system browser. Screenshots go to .output/google-signin/. Run: node tests/acceptance/google.ts (after npm run build)
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { OAuth2Server } from "oauth2-mock-server";
 import { chromium, type CDPSession, type Page } from "@playwright/test";
 import { app } from "@purss/translations/app";
@@ -24,61 +20,40 @@ import { createApp } from "../../apps/api/src/main.ts";
 import { startSmtpSink } from "../../apps/api/src/mail/testing.ts";
 import { TEST_PASSWORD, testPassword } from "../../apps/api/src/testing.ts";
 import { pkce, providerStartUrl, providersOffered, readAppCode, readCallback, REDIRECT_URI } from "../../apps/web/src/platform/native/connect.ts";
+import { Api, escapeRe, failureShot, installation, journey, removeWork, repo, step, waitFor, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-google-"));
-const dataDir = path.join(work, "data");
+const work = workDir("google");
 const shots = path.join(repo, ".output/google-signin");
 mkdirSync(shots, { recursive: true });
-const step = (s: string) => console.log(`✓ ${s}`);
-// The words people read come from the catalogues, so rewording one cannot break this journey. "Google" is the label the administrator
-// gives the provider in PURSS_OIDC (below).
+/** The claims the fake Google puts in the next ID token. */
+let claims: Record<string, unknown> = {};
+const sink = await startSmtpSink();
+const google = new OAuth2Server();
+await google.issuer.keys.generate("RS256");
+google.service.on("beforeTokenSigning", (token) => { Object.assign(token.payload, claims); });
+await google.start(0, "127.0.0.1");
 const GOOGLE = "Google";
+const { origin, dataDir, env } = await installation(work, {
+  env: {
+    PURSS_MODE: "hosted", PURSS_SIGNUP: "open",
+    PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <ws@example.org>",
+    PURSS_OIDC: JSON.stringify([{ id: "google", label: GOOGLE, issuer: google.issuer.url, clientId: "purss-acceptance", clientSecret: "not-a-secret", stepUp: "choose-account" }]),
+  },
+});
+const api = new Api();
+// The words people read come from the catalogues, so rewording one cannot break this journey. "Google" is the label the administrator
+// gives the provider in PURSS_OIDC (above).
 const continueWithGoogle = app.auth.providerButton.continueWith(GOOGLE);
 const connectCopy = app.connect.connectPage;
 const securityCopy = app.dialogs.settings.security;
 const stepUpCopy = app.sharedFeatures.stepUp;
 const passwordCopy = app.auth.passwordForm;
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The words of a catalogue entry that holds HTML (the link back to the app), without its tags. */
 const textOf = (html: string) => html.replace(/<[^>]*>/g, "");
 /** A pattern for a catalogue function's words, with its values (called with U+E000) left open. */
 const OPEN = "\uE000";
 const pattern = (s: string) => new RegExp(escapeRe(s).replaceAll(OPEN, ".+?"));
 const goBackText = textOf(server.api.publicRoute.goBackLink(""));
-
-async function freePort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
-  const port = (srv.address() as AddressInfo).port;
-  await new Promise((resolve) => srv.close(resolve));
-  return port;
-}
-const PORT = await freePort();
-const origin = `http://localhost:${PORT}`;
-
-let api: ChildProcess | null = null;
-let stopping = false;
-let apiLog = "";
-function startApi(env: NodeJS.ProcessEnv): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  api.stdout!.on("data", (d) => { apiLog += d; });
-  api.stderr!.on("data", (d) => { apiLog += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${apiLog.slice(-2000)}`); });
-}
-async function stopApi(): Promise<void> {
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
-async function waitFor(what: string, fn: () => Promise<boolean>, ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
 
 /** Direct access to the API's database, for what a real clock or a real operator would do. */
 function withDb<T>(fn: (db: DatabaseSync) => T): T {
@@ -93,9 +68,6 @@ const makeStale = () => withDb((db) => {
   db.prepare("UPDATE device_tokens SET auth_at = ?").run(old);
 });
 
-/** The claims the fake Google puts in the next ID token. */
-let claims: Record<string, unknown> = {};
-
 async function dismissFirstVisit(page: Page): Promise<void> {
   const later = page.getByRole("button", { name: app.words.notNow });
   const add = page.getByRole("button", { name: app.words.addSource }).first();
@@ -106,21 +78,14 @@ async function dismissFirstVisit(page: Page): Promise<void> {
 
 let currentPage: Page | null = null;
 
-async function main(smtpPort: number, google: OAuth2Server): Promise<void> {
-  if (!existsSync(path.join(repo, "apps/web/dist/index.html"))) throw new Error("Build the web app first: npm run build");
-  const env: NodeJS.ProcessEnv = {
-    ...process.env, PURSS_DATA_DIR: dataDir, PURSS_PORT: String(PORT), PURSS_INTERNAL_PORT: String(await freePort()), PURSS_PUBLIC_ORIGIN: origin,
-    PURSS_WEB_DIST: path.join(repo, "apps/web/dist"), PURSS_DISK_RESERVE_BYTES: "0", PURSS_MODE: "hosted", PURSS_SIGNUP: "open",
-    PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(smtpPort), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <ws@example.org>",
-    PURSS_OIDC: JSON.stringify([{ id: "google", label: GOOGLE, issuer: google.issuer.url, clientId: "purss-acceptance", clientSecret: "not-a-secret", stepUp: "choose-account" }]),
-  };
+async function main(): Promise<void> {
   // The administrator's account, and Dana, who already has an account with a confirmed email address.
   const prepared = createApp(loadConfig(env));
   try {
     claim(prepared, ensureClaimCode(prepared)!, "operator@example.test", "Operator", testPassword());
     prepared.db.tx(() => createAccount(prepared, { email: "dana@example.org", emailConfirmed: true, displayName: "Dana", admin: false, allowanceBytes: null, grantedBy: null, password: testPassword() }));
   } finally { prepared.db.close(); }
-  startApi(env);
+  api.start(env);
   await waitFor("open sign-up", async () => (await (await fetch(`${origin}/api/session`)).json()).installation.signup === "open", 30_000);
   const accounts = count("SELECT COUNT(*) n FROM accounts");
   assert.equal(accounts, 2);
@@ -330,30 +295,17 @@ async function main(smtpPort: number, google: OAuth2Server): Promise<void> {
     assert.deepEqual(errors, [], "no uncaught page errors");
     assert.deepEqual(outside, [], "nothing loaded from outside PURSS and the issuer");
   } catch (err) {
-    const shot = path.join(os.tmpdir(), "purss-google-failure.png");
-    await currentPage?.screenshot({ path: shot, fullPage: true }).then(() => console.error(`Screenshot: ${shot}`), () => undefined);
+    await failureShot(currentPage, "google");
+    console.error(api.log.slice(-1500));
     throw err;
   } finally {
     await browser.close();
   }
 }
 
-const sink = await startSmtpSink();
-const google = new OAuth2Server();
-await google.issuer.keys.generate("RS256");
-google.service.on("beforeTokenSigning", (token) => { Object.assign(token.payload, claims); });
-await google.start(0, "127.0.0.1");
-try {
-  await main(sink.port, google);
-  console.log("\nGoogle sign-in journey passed.");
-} catch (err) {
-  console.error("\nGoogle sign-in journey FAILED:", err instanceof Error ? err.message : err);
-  console.error(apiLog.slice(-1500));
-  process.exitCode = 1;
-} finally {
-  stopping = true;
-  await stopApi();
+await journey("Google sign-in journey", main, async () => {
+  await api.stop();
   await google.stop();
   await sink.close();
-  rmSync(work, { recursive: true, force: true });
-}
+  removeWork(work);
+});

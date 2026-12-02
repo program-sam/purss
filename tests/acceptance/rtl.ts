@@ -6,14 +6,7 @@
 // cut in half; and the phone's top bar reads the name in its own direction, so the Arabic start of it shows.
 // Run: node tests/acceptance/rtl.ts (after npm run build)
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import type { Page } from "@playwright/test";
 import { app as copy } from "@purss/translations/app";
 import type { Principal } from "../../apps/api/src/app.ts";
 import { claim, ensureClaimCode } from "../../apps/api/src/auth/accounts.ts";
@@ -21,51 +14,20 @@ import { loadConfig } from "../../apps/api/src/config.ts";
 import { createApp } from "../../apps/api/src/main.ts";
 import { createCollection } from "../../apps/api/src/services/collections.ts";
 import { applySyncBatch } from "../../apps/api/src/services/sync.ts";
-import { TEST_PASSWORD, batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+import { batch, entry, makeSource, testPassword } from "../../apps/api/src/testing.ts";
+import { Api, installation, journey, removeWork, signIn, step, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-rtl-"));
-const dataDir = path.join(work, "data");
-const webDist = path.join(work, "dist");
-/** A port nothing is listening on now (other worktrees run their journeys in parallel). */
-async function freePort(): Promise<number> {
-  const srv = createServer();
-  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
-  const port = (srv.address() as AddressInfo).port;
-  await new Promise((resolve) => srv.close(resolve));
-  return port;
-}
-const PORT = await freePort();
-const origin = `http://localhost:${PORT}`;
-const env: NodeJS.ProcessEnv = {
-  ...process.env, PURSS_DATA_DIR: dataDir, PURSS_PORT: String(PORT), PURSS_INTERNAL_PORT: String(await freePort()), PURSS_PUBLIC_ORIGIN: origin, PURSS_WEB_DIST: webDist, PURSS_DISK_RESERVE_BYTES: "0",
-};
+const work = workDir("rtl");
+const { origin, dataDir, env } = await installation(work, { copyWeb: true });
+const api = new Api();
 const EMAIL = "dalia@example.test";
 const NAME = "داليا Dalia Lekhal";
-const step = (s: string) => console.log(`✓ ${s}`);
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // The words the page shows come from the translation files, so rewording one never breaks this journey.
 const HOME = copy.pages.home;
 /** What some publishers send: every word of a paragraph joined to the next with a no-break space. */
 const joined = (text: string) => text.replaceAll(" ", "&nbsp;");
 const EPISODE = "الإجهاض وأحاديث مؤجلة - سلام";
 const SOURCES = ["Raseef22 - عربي", "Almodon - All", "BBC Arabic", "Eib | عيب", "حبر"];
-
-let api: ChildProcess | null = null;
-let stopping = false;
-function startApi(): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  api.stdout!.on("data", (d) => { log += d; });
-  api.stderr!.on("data", (d) => { log += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${log.slice(-2000)}`); });
-}
-async function stopApi(): Promise<void> {
-  stopping = true;
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
 
 function prepare(): void {
   const app = createApp(loadConfig({ ...env, PURSS_DATA_DIR: dataDir } as Record<string, string>));
@@ -96,31 +58,16 @@ function prepare(): void {
   }
 }
 
-async function signIn(page: Page): Promise<void> {
-  await page.goto(`${origin}/app/`);
-  await page.waitForURL(/\/signin/);
-  await page.getByRole("textbox", { name: copy.words.emailAddress }).fill(EMAIL);
-  await page.getByLabel(copy.words.password, { exact: true }).fill(TEST_PASSWORD);
-  await page.getByRole("button", { name: copy.words.signIn, exact: true }).click();
-  const firstVisit = page.getByRole("dialog", { name: copy.dialogs.firstVisitQuestion.title });
-  const notNow = firstVisit.getByRole("button", { name: copy.words.notNow, exact: true });
-  await notNow.waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
-  if (await notNow.isVisible().catch(() => false)) { await notNow.click(); await firstVisit.waitFor({ state: "hidden" }); }
-  await page.getByRole("heading", { name: copy.words.home }).waitFor();
-}
-
 async function main(): Promise<void> {
-  if (!existsSync(path.join(repo, "apps/web/dist/sw.js"))) throw new Error("Build the web app first: npm run build");
-  cpSync(path.join(repo, "apps/web/dist"), webDist, { recursive: true });
   prepare();
-  startApi();
-  for (let i = 0; i < 120; i++) { if (await fetch(`${origin}/api/session`).then((r) => r.ok).catch(() => false)) break; await sleep(250); }
+  api.start(env);
+  await api.ready(origin);
   step("API started on its own port and data with Arabic and mixed-script sources");
 
   const browser = await chromium.launch();
   try {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-    await signIn(page);
+    await signIn(page, origin, EMAIL);
 
     // ---------- the source names on a collection's box ----------
     const one = page.locator(".mod-t .one").first();
@@ -184,7 +131,7 @@ async function main(): Promise<void> {
     // ---------- the phone's top bar ----------
     const phone = await browser.newContext({ viewport: { width: 412, height: 900 }, hasTouch: true, isMobile: true });
     const phonePage = await phone.newPage();
-    await signIn(phonePage);
+    await signIn(phonePage, origin, EMAIL);
     const who = phonePage.locator(".bar .brand .who");
     await who.waitFor();
     assert.equal(await who.evaluate((el) => getComputedStyle(el).direction), "rtl", "a name that starts in Arabic reads, and is cut, right to left");
@@ -203,13 +150,7 @@ async function main(): Promise<void> {
   }
 }
 
-try {
-  await main();
-  console.log("Right-to-left journey passed");
-} catch (err) {
-  console.error(err);
-  process.exitCode = 1;
-} finally {
-  await stopApi();
-  rmSync(work, { recursive: true, force: true });
-}
+await journey("Right-to-left journey", main, async () => {
+  await api.stop();
+  removeWork(work);
+});

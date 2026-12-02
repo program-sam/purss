@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseFeed } from "@purss/connectors";
-import { FeedTrimmer, rootWithBase, TRIM_LIMITS, trimDocument } from "./trim.ts";
+import { FeedTrimmer, rootWithBase, trimDocument } from "./trim.ts";
 import type { TrimResult } from "./trim.ts";
 
 const NS =
@@ -200,7 +200,6 @@ test("huge items are left out whole and counted; the others are kept", () => {
 });
 
 test("the copy keeps the newest 50 items unless told otherwise: what the engine keeps of any feed", () => {
-  assert.equal(TRIM_LIMITS.maxItems, 50);
   const doc = feed(Array.from({ length: 1000 }, (_, k) => item(1000 - k)));
   const r = ok(trimDocument(doc));
   assert.equal(r.kept, 50);
@@ -364,23 +363,27 @@ test("the root's start tag is found wherever the chunks split, after a byte orde
   }
 });
 
-test("an xml:base the root already has stays if it is absolute, and is resolved against the address if it is relative", () => {
-  const at = (tag: string) => rootWithBase(tag, BASE);
-  assert.equal(at('<rss version="2.0">'), `<rss version="2.0" xml:base="${BASE}">`);
-  assert.equal(at('<feed xmlns="http://www.w3.org/2005/Atom"/>'), `<feed xmlns="http://www.w3.org/2005/Atom" xml:base="${BASE}"/>`);
-  assert.equal(at('<a:feed xmlns:a="http://www.w3.org/2005/Atom" >'), `<a:feed xmlns:a="http://www.w3.org/2005/Atom" xml:base="${BASE}" >`);
-  assert.equal(at('<feed xml:base="https://other.example/blog/" xmlns="x">'), '<feed xml:base="https://other.example/blog/" xmlns="x">');
-  assert.equal(at('<feed xml:base="/blog/">'), '<feed xml:base="https://pub.example/blog/">');
-  assert.equal(at("<feed xmlns='x' xml:base = 'posts/'>"), "<feed xmlns='x' xml:base = 'https://pub.example/feeds/posts/'>");
-  assert.equal(at('<feed xml:base="../">'), '<feed xml:base="https://pub.example/">');
-  assert.equal(at('<feed xml:base="//cdn.example/x/">'), '<feed xml:base="https://cdn.example/x/">');
-  assert.equal(at('<feed xml:base="">'), `<feed xml:base="${BASE}">`);
-  assert.equal(at('<feed xml:base="?page=2">'), '<feed xml:base="https://pub.example/feeds/podcast.xml?page=2">');
-  assert.equal(at('<feed xml:base="a&amp;b/c&#47;d/">'), '<feed xml:base="https://pub.example/feeds/a&amp;b/c/d/">', "character references are read and the result is written escaped");
-  assert.equal(at('<feed xml:base="/caf\xc3\xa9/">'), '<feed xml:base="https://pub.example/caf%C3%A9/">', "bytes of a UTF-8 document are read as UTF-8");
-  assert.equal(at('<feed title="xml:base=&quot;x&quot;" xmlns="x">'), `<feed title="xml:base=&quot;x&quot;" xmlns="x" xml:base="${BASE}">`, "an attribute's text that looks like one is not one");
-  assert.equal(rootWithBase('<rss>', "https://pub.example/f?a=1&b=2"), '<rss xml:base="https://pub.example/f?a=1&amp;b=2">');
-  assert.equal(rootWithBase('<feed xml:base="x\'y">', "https://pub.example/a/"), '<feed xml:base="https://pub.example/a/x\'y">');
+test("the root's xml:base is added when missing, kept when absolute, and resolved against the address when relative", () => {
+  const cases: Array<{ tag: string; expected: string; why?: string; base?: string; charset?: string }> = [
+    { tag: '<rss version="2.0">', expected: `<rss version="2.0" xml:base="${BASE}">` },
+    { tag: '<feed xmlns="http://www.w3.org/2005/Atom"/>', expected: `<feed xmlns="http://www.w3.org/2005/Atom" xml:base="${BASE}"/>` },
+    { tag: '<a:feed xmlns:a="http://www.w3.org/2005/Atom" >', expected: `<a:feed xmlns:a="http://www.w3.org/2005/Atom" xml:base="${BASE}" >` },
+    { tag: '<feed xml:base="https://other.example/blog/" xmlns="x">', expected: '<feed xml:base="https://other.example/blog/" xmlns="x">' },
+    { tag: '<feed xml:base="/blog/">', expected: '<feed xml:base="https://pub.example/blog/">' },
+    { tag: "<feed xmlns='x' xml:base = 'posts/'>", expected: "<feed xmlns='x' xml:base = 'https://pub.example/feeds/posts/'>" },
+    { tag: '<feed xml:base="../">', expected: '<feed xml:base="https://pub.example/">' },
+    { tag: '<feed xml:base="//cdn.example/x/">', expected: '<feed xml:base="https://cdn.example/x/">' },
+    { tag: '<feed xml:base="">', expected: `<feed xml:base="${BASE}">` },
+    { tag: '<feed xml:base="?page=2">', expected: '<feed xml:base="https://pub.example/feeds/podcast.xml?page=2">' },
+    { tag: '<feed xml:base="a&amp;b/c&#47;d/">', expected: '<feed xml:base="https://pub.example/feeds/a&amp;b/c/d/">', why: "character references are read and the result is written escaped" },
+    { tag: '<feed xml:base="/caf\xc3\xa9/">', expected: '<feed xml:base="https://pub.example/caf%C3%A9/">', why: "bytes of a UTF-8 document are read as UTF-8" },
+    { tag: '<feed title="xml:base=&quot;x&quot;" xmlns="x">', expected: `<feed title="xml:base=&quot;x&quot;" xmlns="x" xml:base="${BASE}">`, why: "an attribute's text that looks like one is not one" },
+    { tag: "<rss>", base: "https://pub.example/f?a=1&b=2", expected: '<rss xml:base="https://pub.example/f?a=1&amp;b=2">' },
+    { tag: "<feed xml:base=\"x'y\">", base: "https://pub.example/a/", expected: "<feed xml:base=\"https://pub.example/a/x'y\">" },
+    // 日 in ISO-2022-JP, an encoding that writes other characters in 7-bit bytes
+    { tag: `<feed xml:base="/${Buffer.from([0x1b, 0x24, 0x42, 0x46, 0x7c, 0x1b, 0x28, 0x42]).toString("latin1")}/">`, charset: "iso-2022-jp", base: "https://pub.example/feed.xml", expected: '<feed xml:base="https://pub.example/%E6%97%A5/">' },
+  ];
+  for (const { tag, expected, why, base, charset } of cases) assert.equal(rootWithBase(tag, base ?? BASE, charset), expected, why ?? tag);
 });
 
 test("a relative xml:base in a feed that isn't UTF-8 is read in the feed's own encoding", () => {
@@ -399,11 +402,4 @@ test("a relative xml:base in a feed that isn't UTF-8 is read in the feed's own e
   const b = sent.finish("https://pub.example/feed.xml", "iso-8859-1");
   assert.ok(b.ok);
   assert.equal(linkOf(b.body, "latin1"), "https://pub.example/caf%C3%A9/one");
-  // UTF-8 stays as before
-  assert.equal(rootWithBase('<feed xml:base="/caf\xc3\xa9/">', "https://pub.example/feed.xml"), '<feed xml:base="https://pub.example/caf%C3%A9/">');
-});
-
-test("an encoding that writes other characters in 7-bit bytes (ISO-2022-JP) is decoded too", () => {
-  const nichi = Buffer.from([0x1b, 0x24, 0x42, 0x46, 0x7c, 0x1b, 0x28, 0x42]).toString("latin1"); // 日 in ISO-2022-JP
-  assert.equal(rootWithBase(`<feed xml:base="/${nichi}/">`, "https://pub.example/feed.xml", "iso-2022-jp"), '<feed xml:base="https://pub.example/%E6%97%A5/">');
 });

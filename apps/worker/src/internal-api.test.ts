@@ -58,10 +58,7 @@ test("idempotent calls retry transient failures; the lease call itself does not"
   const srv = await fake.listen();
   try {
     fake.engineUsers.set("eu1", { id: "eu1", username: "u", baseUrl: "http://x" });
-    const api = new InternalApi({ baseUrl: srv.url, token: { get: () => fake.token, invalidate() {} }, retryDelaysMs: [5, 5] });
     let hits = 0;
-    const origFail = fake.failLease;
-    void origFail;
     const flaky = new InternalApi({
       baseUrl: srv.url,
       token: { get: () => fake.token, invalidate() {} },
@@ -79,6 +76,5 @@ test("idempotent calls retry transient failures; the lease call itself does not"
     });
     await assert.rejects(noRetry.lease(["engine.sync"], 1), InternalApiError);
     assert.equal(hits, 1, "lease is not retried inside the client; the worker's backoff owns that");
-    void api;
   } finally { await srv.close(); }
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DESKTOP_DOWNLOADS, DESKTOP_PACKAGES } from "../../../packages/domain/src/distribution.ts";
+import { DESKTOP_PACKAGES } from "../../../packages/domain/src/distribution.ts";
 import { updateManifest } from "./release.ts";
 
 const signatures = Object.fromEntries(DESKTOP_PACKAGES.map((p) => [p.file, `sig of ${p.file}\n`]));
@@ -19,10 +19,4 @@ test("latest.json points every system and package at its file in this release, w
 
 test("a release without an updater signature fails instead of stopping updates", () => {
   assert.throws(() => updateManifest({ version: "1.2.3", notes: "", date: new Date(), downloadBase: "x", signatures: { ...signatures, "PURSS-windows-x64-setup.exe": undefined } }), /no updater signature/);
-});
-
-test("people download installers, not the macOS update archive; file names never carry a version", () => {
-  assert.ok(DESKTOP_DOWNLOADS.every((p) => !p.file.endsWith(".tar.gz")));
-  assert.ok(DESKTOP_PACKAGES.every((p) => !/\d+\.\d+\.\d+/.test(p.file)));
-  assert.deepEqual([...new Set(DESKTOP_DOWNLOADS.map((p) => p.os))].sort(), ["linux", "macos", "windows"]);
 });

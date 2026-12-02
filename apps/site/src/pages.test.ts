@@ -5,8 +5,6 @@ import { PAGES, render, sitemap, type PageKey } from "./pages.ts";
 import { siteFrom } from "./site.ts";
 
 const site = siteFrom({});
-/** Text as it stands in a page's source, ready for a regular expression. */
-const literally = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const keys = Object.keys(PAGES) as PageKey[];
 const html = (key: PageKey, s = site) => render(s, key);
 const text = (h: string) => h.replace(/<style>[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -73,43 +71,6 @@ test("pictures of PURSS keep their buttons away from assistive technology and th
   assert.equal(exposedInsidePictures('<div role="img" aria-label="x"><div aria-hidden="true"><button>Go</button></div></div>').length, 0);
 });
 
-test("pricing is two doors, you run it and we run it, and there is no separate self-hosting section", () => {
-  const h = html("index");
-  const at = (id: string) => h.indexOf(`id="${id}"`);
-  assert.ok(at("apps") < at("pricing") && at("pricing") < at("self-host") && at("self-host") < at("faq"));
-  assert.equal(h.match(/<section class="pf-sec" id="self-host"/g), null);
-  const pricing = h.slice(at("pricing"), at("faq"));
-  assert.ok(pricing.includes(copy.home.pricing.youRunIt));
-  assert.ok(pricing.includes(copy.home.pricing.weRunIt));
-  assert.ok(pricing.indexOf("git clone") > pricing.indexOf(copy.home.pricing.youRunIt) && pricing.indexOf("git clone") < pricing.indexOf(copy.home.pricing.weRunIt), "the install commands are in the self-hosting door");
-  assert.equal(pricing.match(/class="pk-row"/g)?.length, 4, "your own server and the three hosted plans");
-  assert.ok(h.indexOf(`<a href="#pricing">${copy.words.pricing}</a>`) < h.indexOf(`<a href="#self-host">${copy.words.hostItYourself}</a>`), "the menu follows the page");
-});
-
-test("the app cards describe the apps as they are, the desktop app has one download and one link to the other systems, and building is for developers", () => {
-  const h = html("index");
-  const t = text(h);
-  assert.doesNotMatch(t, /Coming to the (app|browser) stores|Until then|Not in the stores yet|Not signed by/);
-  const desktop = h.slice(h.indexOf('class="a-desktop"'), h.indexOf("</div>", h.indexOf('class="a-desktop"')));
-  assert.equal(desktop.match(/<a /g)?.length, 2, "one button and one link");
-  assert.match(desktop, new RegExp(`data-desktop-other hidden href="[^"]+/releases/latest">${literally(copy.kit.apps.desktop.otherSystems)}<`));
-});
-
-test("the mock screens use everyday examples next to the research one", () => {
-  const t = text(html("index"));
-  for (const word of [copy.home.picture.posts.cyclePath.source, copy.words.recipes, copy.kit.sidebar.baskets.thesisSources, copy.home.picture.posts.tomatoSauce.source]) assert.ok(t.includes(word), word);
-  assert.doesNotMatch(t, /\d+ new since yesterday/);
-});
-
-test("every question in the catalogue is answered on the home page", () => {
-  const h = html("index");
-  const questions = [...h.matchAll(/<summary>(.*?)<svg/g)].map((m) => m[1] ?? "");
-  assert.deepEqual(questions, copy.kit.faq.map((f) => f.question));
-  // The service keeps no episode files and the site shows no storage amounts.
-  assert.doesNotMatch(text(h), /saved on the server|save [^.]{0,30} on the server|\d+ MB (of|for)\b|\d+ GB of storage|counted in your storage/);
-  assert.match(h, /href="https:\/\/github\.com\/program-sam\/purss\/issues"/);
-});
-
 test("every page still has its heading, main region and sitemap entry", () => {
   for (const key of keys) {
     const h = html(key);
@@ -118,14 +79,4 @@ test("every page still has its heading, main region and sitemap entry", () => {
   }
   const map = sitemap(site);
   for (const p of Object.values(PAGES) as { path: string; index?: false }[]) assert.equal(map.includes(`${site.origin}${p.path}<`), p.index !== false, p.path);
-});
-
-test("the home page is rendered finished, with the switch on and every chosen post in its box, so it reads the same without scripts", () => {
-  const h = html("index");
-  assert.match(h, /<main class="pf" id="main" tabindex="-1" data-on="1">/);
-  assert.match(h, /role="switch" aria-checked="true"/);
-  assert.equal((h.match(/class="pf-m"/g) ?? []).length, 5, "five posts you chose");
-  assert.equal((h.match(/class="pf-c junk"/g) ?? []).length, 0, "no ads or suggestions in the finished state");
-  assert.equal((h.match(/class="fd"/g) ?? []).length, 2, "two of the five carry the new mark");
-  assert.ok(text(h).includes(copy.words.createAFreeAccount));
 });

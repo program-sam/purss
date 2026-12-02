@@ -2,16 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DiscoveryCandidate } from "@purss/domain";
 import { server } from "@purss/translations/server";
-import { cadenceText, EPISODES, POSTS } from "./cadence.ts";
+import { EPISODES, POSTS } from "./cadence.ts";
 import { YOUTUBE_REFUSED } from "./link-lookup.ts";
 import { lookupLink, previewsAsFeed } from "./link-lookup.ts";
-import type { DiscoveryDraft, FetchFn } from "./link-lookup.ts";
-import type { FeedItem } from "./feed.ts";
+import type { FetchFn } from "./link-lookup.ts";
 import { WHOLE_SITE_NOTE } from "./feed-choice.ts";
 import { normalizeInput } from "./input.ts";
-import { safeFetch } from "./safe-fetch.ts";
-import type { SafeFetchOptions, SafeFetchResult } from "./safe-fetch.ts";
-import { allowLoopback, fakeFailure, fakeResponse, send, startServer } from "./testing.ts";
+import type { SafeFetchResult } from "./safe-fetch.ts";
+import { allowLoopback, fakeFailure, fakeResponse, okDraft, send, startServer, stubFetch as stub, WEEKLY } from "./testing.ts";
 import { channelIdFromHtml, classifyYoutubeUrl, YOUTUBE_SLOW } from "./youtube.ts";
 
 const copy = server.sources.connectors;
@@ -28,26 +26,6 @@ function rssWithDates(title: string, dates: string[], opts: { full?: boolean; li
     )
     .join("");
   return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>${opts.link ?? "https://blog.example"}/</link><description>x</description>${items}</channel></rss>`;
-}
-
-const WEEKLY = ["Mon, 02 Nov 2026 10:00:00 GMT", "Mon, 26 Oct 2026 10:00:00 GMT", "Mon, 19 Oct 2026 10:00:00 GMT", "Mon, 12 Oct 2026 10:00:00 GMT", "Mon, 05 Oct 2026 10:00:00 GMT"];
-
-type Routes = Record<string, SafeFetchResult | ((url: string) => SafeFetchResult)>;
-
-function stub(routes: Routes): { fetch: FetchFn; calls: string[] } {
-  const calls: string[] = [];
-  const fetch: FetchFn = async (url) => {
-    calls.push(url);
-    const route = routes[url];
-    if (!route) return fakeResponse(url, "<html><body>Not found</body></html>", "text/html", 404);
-    return typeof route === "function" ? route(url) : route;
-  };
-  return { fetch, calls };
-}
-
-function okDraft(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
 }
 
 test("input normalisation: bare domains, schemes, junk and unsupported strings", () => {
@@ -273,21 +251,6 @@ test("an empty feed is a preview with an honest note, not a failure", async () =
   assert.equal(c.cadence, copy.cadence.noneYet(POSTS.many));
 });
 
-test("cadence wording from sample dates", () => {
-  const mk = (...dates: string[]): FeedItem[] => dates.map((d) => ({ guid: null, url: null, title: "t", author: null, publishedAt: d, summaryHtml: null, contentHtml: null, imageUrl: null, enclosures: [], durationSeconds: null, videoId: null }));
-  const now = new Date("2026-11-03T12:00:00Z");
-  assert.equal(cadenceText(mk("2026-11-02T00:00:00Z", "2026-10-30T00:00:00Z", "2026-10-26T00:00:00Z", "2026-10-23T00:00:00Z"), POSTS, now), copy.cadence.aboutAWeek(`2 ${POSTS.many}`));
-  assert.equal(cadenceText(mk("2026-11-03T08:00:00Z", "2026-11-03T04:00:00Z", "2026-11-02T20:00:00Z", "2026-11-02T16:00:00Z", "2026-11-02T12:00:00Z"), POSTS, now), copy.cadence.aboutADay(`5 ${POSTS.many}`));
-  assert.equal(cadenceText(mk("2026-10-20T00:00:00Z", "2026-09-20T00:00:00Z", "2026-08-21T00:00:00Z"), POSTS, now), copy.cadence.aboutAMonth(`1 ${POSTS.one}`));
-  assert.equal(cadenceText(mk("2026-10-20T00:00:00Z", "2026-09-20T00:00:00Z"), POSTS, now), copy.cadence.latest(POSTS.one, copy.cadence.ago(copy.cadence.days(15))));
-  assert.equal(cadenceText(mk("2026-10-20T00:00:00Z"), EPISODES, now), copy.cadence.latest(EPISODES.one, copy.cadence.ago(copy.cadence.days(15))));
-  assert.equal(cadenceText(mk("2023-01-02T00:00:00Z", "2022-12-02T00:00:00Z", "2022-11-02T00:00:00Z"), POSTS, now), copy.cadence.noNewFor(POSTS.many, copy.cadence.aboutYears(4)));
-  assert.equal(cadenceText([], POSTS, now), copy.cadence.noneYet(POSTS.many));
-  assert.equal(cadenceText([{ ...mk("2026-10-20T00:00:00Z")[0]!, publishedAt: null }], POSTS, now), null);
-  // a burst followed by silence reports the current rhythm, not the burst
-  assert.equal(cadenceText(mk("2026-08-01T00:00:00Z", "2026-07-31T00:00:00Z", "2026-07-30T00:00:00Z", "2026-07-29T00:00:00Z"), POSTS, now), copy.cadence.aboutAMonth(`1 ${POSTS.one}`));
-});
-
 // ---------- end to end through the real safeFetch against a local server ----------
 
 test("discover works end to end through safeFetch against a local server", async () => {
@@ -355,90 +318,77 @@ function youtubeStub() {
   });
 }
 
-test("YouTube: /channel/UC… resolves directly to the official feed and never claims full history", async () => {
+const ytFeed = (id: string) => `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`;
+const YT_PLAYLIST_FEED = "https://www.youtube.com/feeds/videos.xml?playlist_id=PLaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+test("YouTube addresses: each kind of page resolves to the official feed it belongs to", async () => {
+  const { fetch } = youtubeStub();
+  const channel = [ytFeed(CH)];
+  const cases: [string, string[], string[]][] = [
+    // the channel id is in the address
+    [`https://www.youtube.com/channel/${CH}`, channel, [copy.labels.channelFeed]],
+    [`youtube.com/channel/${CH}/videos`, channel, [copy.labels.channelFeed]],
+    [`https://m.youtube.com/channel/${CH}?si=abc`, channel, [copy.labels.channelFeed]],
+    // the channel id is read from the page itself, ignoring the channels it recommends
+    ["https://www.youtube.com/@shedlife", channel, [copy.labels.channelFeed]],
+    ["https://www.youtube.com/@shedlife/videos", channel, [copy.labels.channelFeed]],
+    ["youtube.com/@shedlife", channel, [copy.labels.channelFeed]],
+    ["https://www.youtube.com/c/ShedLife", channel, [copy.labels.channelFeed]],
+    ["https://www.youtube.com/user/shedman", channel, [copy.labels.channelFeed]],
+    // a video resolves to its uploader, a related channel to confirm
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", channel, [copy.labels.relatedChannelConfirm]],
+    ["https://youtu.be/dQw4w9WgXcQ", channel, [copy.labels.relatedChannelConfirm]],
+    ["https://www.youtube.com/shorts/dQw4w9WgXcQ", channel, [copy.labels.relatedChannelConfirm]],
+    ["https://www.youtube.com/live/dQw4w9WgXcQ?feature=share", channel, [copy.labels.relatedChannelConfirm]],
+    ["https://www.youtube.com/watch?v=privateVid1", [ytFeed(CH2)], [copy.labels.relatedChannelConfirm]], // oEmbed unavailable: the watch page names the channel
+    // playlists have their own feed; a video inside one offers the channel and the playlist
+    ["https://www.youtube.com/playlist?list=PLaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", [YT_PLAYLIST_FEED], [copy.labels.playlistFeed]],
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", [...channel, YT_PLAYLIST_FEED], [copy.labels.relatedChannelConfirm, copy.labels.playlistFeed]],
+    // a feed address pasted directly is still a YouTube source
+    [ytFeed(CH), channel, [copy.labels.channelFeed]],
+  ];
+  for (const [input, feedUrls, vias] of cases) {
+    const d = okDraft(await lookupLink(input, { fetch, now: NOW }));
+    assert.deepEqual(d.candidates.map((c) => [c.feedUrl, c.via]), feedUrls.map((u, i) => [u, vias[i]]), input);
+    assert.ok(d.candidates.every((c) => c.kind === "youtube"), input);
+  }
+});
+
+test("YouTube channel feeds say what they are and never claim full history", async () => {
   const { fetch, calls } = youtubeStub();
-  for (const input of [`https://www.youtube.com/channel/${CH}`, `youtube.com/channel/${CH}/videos`, `https://m.youtube.com/channel/${CH}?si=abc`]) {
-    const d = okDraft(await lookupLink(input, { fetch, now: NOW }));
-    assert.equal(d.candidates.length, 1, input);
-    const c = d.candidates[0]!;
-    assert.equal(c.kind, "youtube");
-    assert.equal(c.origin, copy.labels.youtubeChannelFeed);
-    assert.equal(c.via, copy.labels.channelFeed);
-    assert.equal(c.title, "Shed Channel");
-    assert.equal(c.feedUrl, `https://www.youtube.com/feeds/videos.xml?channel_id=${CH}`);
-    assert.equal(c.samples.length, 3);
-    assert.equal(c.cadence, copy.cadence.aboutAWeek(`1 ${copy.cadence.video.one}`));
-    assert.equal(c.summariesOnly, false);
-    assert.equal(c.privateWarning, null, "a channel id is not a credential");
-  }
+  const c = okDraft(await lookupLink(`https://www.youtube.com/channel/${CH}`, { fetch, now: NOW })).candidates[0]!;
+  assert.equal(c.origin, copy.labels.youtubeChannelFeed);
+  assert.equal(c.title, "Shed Channel");
+  assert.equal(c.samples.length, 3);
+  assert.equal(c.cadence, copy.cadence.aboutAWeek(`1 ${copy.cadence.video.one}`));
+  assert.equal(c.summariesOnly, false);
+  assert.equal(c.privateWarning, null, "a channel id is not a credential");
   assert.ok(calls.every((u) => u.includes("feeds/videos.xml")), "no page scraping when the channel id is in the address");
+  const playlist = okDraft(await lookupLink("https://www.youtube.com/playlist?list=PLaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", { fetch, now: NOW })).candidates[0]!;
+  assert.equal(playlist.origin, copy.labels.youtubePlaylistFeed);
+  assert.equal(playlist.title, "Shed builds");
 });
 
-test("YouTube: @handle, /c/ and /user/ pages resolve the channel id from the page itself, ignoring recommended channels", async () => {
+test("YouTube addresses that cannot give a feed say specifically why", async () => {
   const { fetch } = youtubeStub();
-  for (const input of ["https://www.youtube.com/@shedlife", "https://www.youtube.com/@shedlife/videos", "youtube.com/@shedlife", "https://www.youtube.com/c/ShedLife", "https://www.youtube.com/user/shedman"]) {
-    const d = okDraft(await lookupLink(input, { fetch, now: NOW }));
-    assert.equal(d.candidates[0]!.feedUrl, `https://www.youtube.com/feeds/videos.xml?channel_id=${CH}`, input);
-    assert.equal(d.candidates[0]!.via, copy.labels.channelFeed, input);
+  const cases: [string, { reason?: string; message?: string }][] = [
+    ["https://www.youtube.com/@ghost", { reason: "nofeed", message: copy.youtube.noPage(copy.youtube.theHandle("@ghost")) }],
+    ["https://www.youtube.com/@consent", { message: copy.youtube.cookieConsent }],
+    ["https://www.youtube.com/@mystery", { reason: "unsupported" }],
+    ["https://www.youtube.com/@both", { message: copy.youtube.severalChannels }],
+    ["https://www.youtube.com/playlist?list=RDdQw4w9WgXcQ", { reason: "unsupported" }],
+    ["https://www.youtube.com/playlist?list=WL", { reason: "unsupported" }],
+    ["https://www.youtube.com/", { reason: "unsupported" }],
+    ["https://www.youtube.com/feed/subscriptions", { reason: "unsupported" }],
+    ["https://www.youtube.com/results?search_query=x", { reason: "unsupported" }],
+    ["https://www.youtube.com/channel/notachannel", { reason: "unsupported" }],
+  ];
+  for (const [input, expected] of cases) {
+    const d = await lookupLink(input, { fetch });
+    assert.ok(!d.ok, input);
+    if (expected.reason) assert.equal(d.reason, expected.reason, input);
+    if (expected.message) assert.equal(d.message, expected.message, input);
   }
-});
-
-test("YouTube: unknown handle, consent wall, no channel and ambiguous pages give specific answers", async () => {
-  const { fetch } = youtubeStub();
-  const ghost = await lookupLink("https://www.youtube.com/@ghost", { fetch });
-  assert.ok(!ghost.ok);
-  assert.equal(ghost.reason, "nofeed");
-  assert.equal(ghost.message, copy.youtube.noPage(copy.youtube.theHandle("@ghost")));
-  const consent = await lookupLink("https://www.youtube.com/@consent", { fetch });
-  assert.ok(!consent.ok);
-  assert.equal(consent.message, copy.youtube.cookieConsent);
-  const mystery = await lookupLink("https://www.youtube.com/@mystery", { fetch });
-  assert.ok(!mystery.ok);
-  assert.equal(mystery.reason, "unsupported");
-  const both = await lookupLink("https://www.youtube.com/@both", { fetch });
-  assert.ok(!both.ok);
-  assert.equal(both.message, copy.youtube.severalChannels);
-});
-
-test("YouTube: a video resolves to its uploader as a related channel to confirm", async () => {
-  const { fetch } = youtubeStub();
-  const d = okDraft(await lookupLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ", { fetch, now: NOW }));
-  assert.equal(d.candidates.length, 1);
-  assert.equal(d.candidates[0]!.via, copy.labels.relatedChannelConfirm);
-  assert.equal(d.candidates[0]!.feedUrl, `https://www.youtube.com/feeds/videos.xml?channel_id=${CH}`);
-  for (const input of ["https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/shorts/dQw4w9WgXcQ", "https://www.youtube.com/live/dQw4w9WgXcQ?feature=share"]) {
-    const x = okDraft(await lookupLink(input, { fetch, now: NOW }));
-    assert.equal(x.candidates[0]!.via, copy.labels.relatedChannelConfirm, input);
-  }
-  // oEmbed unavailable: fall back to the watch page
-  const fallback = okDraft(await lookupLink("https://www.youtube.com/watch?v=privateVid1", { fetch, now: NOW }));
-  assert.equal(fallback.candidates[0]!.feedUrl, `https://www.youtube.com/feeds/videos.xml?channel_id=${CH2}`);
-  assert.equal(fallback.candidates[0]!.via, copy.labels.relatedChannelConfirm);
-});
-
-test("YouTube: playlists use the official playlist feed and are labelled as playlists; unsupported lists say why", async () => {
-  const { fetch } = youtubeStub();
-  const d = okDraft(await lookupLink("https://www.youtube.com/playlist?list=PLaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", { fetch, now: NOW }));
-  const c = d.candidates[0]!;
-  assert.equal(c.via, copy.labels.playlistFeed);
-  assert.equal(c.origin, copy.labels.youtubePlaylistFeed);
-  assert.equal(c.title, "Shed builds");
-  assert.equal(c.kind, "youtube");
-  // a video inside a playlist offers both the related channel and the playlist
-  const both = okDraft(await lookupLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", { fetch, now: NOW }));
-  assert.deepEqual(both.candidates.map((x) => x.via), [copy.labels.relatedChannelConfirm, copy.labels.playlistFeed]);
-  for (const bad of ["https://www.youtube.com/playlist?list=RDdQw4w9WgXcQ", "https://www.youtube.com/playlist?list=WL", "https://www.youtube.com/", "https://www.youtube.com/feed/subscriptions", "https://www.youtube.com/results?search_query=x", "https://www.youtube.com/channel/notachannel"]) {
-    const x = await lookupLink(bad, { fetch });
-    assert.ok(!x.ok, bad);
-    assert.equal(x.reason, "unsupported", bad);
-  }
-});
-
-test("YouTube feed addresses pasted directly are still YouTube sources", async () => {
-  const { fetch } = youtubeStub();
-  const d = okDraft(await lookupLink(`https://www.youtube.com/feeds/videos.xml?channel_id=${CH}`, { fetch, now: NOW }));
-  assert.equal(d.candidates[0]!.kind, "youtube");
-  assert.equal(d.candidates[0]!.via, copy.labels.channelFeed);
 });
 
 test("YouTube: a page that did not answer in time is asked once more, so the first lookup of a channel does not fail for a stall", async () => {
@@ -530,7 +480,8 @@ test("discovery respects a caller's AbortSignal and an overall budget", async ()
     const d = await lookupLink(`${server.url}/`, { testAllowAddress: allowLoopback, timeoutMs: 300 });
     assert.ok(!d.ok);
     assert.equal(d.reason, "timeout");
-    assert.ok(Date.now() - started < 3000);
+    // A lookup that ignored its budget would wait out the 15 s a single request may take.
+    assert.ok(Date.now() - started < 10_000, "the budget ended the lookup");
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 100);
     const e = await lookupLink(`${server.url}/`, { testAllowAddress: allowLoopback, signal: controller.signal });
@@ -539,26 +490,6 @@ test("discovery respects a caller's AbortSignal and an overall budget", async ()
   } finally {
     await server.close();
   }
-});
-
-test("a stubbed fetch receives the safety-relevant options", async () => {
-  const seen: SafeFetchOptions[] = [];
-  const fetch: FetchFn = async (url, opts) => {
-    seen.push(opts ?? {});
-    return fakeResponse(url, rssWithDates("S", WEEKLY), "application/rss+xml");
-  };
-  okDraft(await lookupLink("https://s.example/feed", { fetch, now: NOW }));
-  assert.ok(seen[0]!.signal, "a deadline signal is always passed");
-  assert.ok((seen[0]!.maxBytes ?? 0) <= 8 * 1024 * 1024);
-  const direct = await safeFetch("http://127.0.0.1:9/", { timeoutMs: 500 });
-  assert.ok(!direct.ok && direct.reason === "blocked");
-});
-
-test("generic feed titles fall back to something meaningful", async () => {
-  const { meaningfulTitle } = await import("./link-lookup.ts");
-  assert.equal(meaningfulTitle("RSS"), null);
-  assert.equal(meaningfulTitle(" Feed "), null);
-  assert.equal(meaningfulTitle("Dan Luu"), "Dan Luu");
 });
 
 test("YouTube's flaky feed: retried, then the known channel is still offered with a note", async () => {

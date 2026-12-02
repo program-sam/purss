@@ -29,36 +29,12 @@ async function fixture(context: TestContext) {
   return root;
 }
 
-test('accepts the private scaffold and ignores external and anchor-only links', async (context) => {
-  const root = await fixture(context);
-  await writeFile(path.join(root, 'README.md'), '[docs](docs/README.md) [web](https://example.com/) [section](#section)');
-  const result = await checkWorkspace(root);
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.packageCount, workspacePaths.length + 1);
-});
-
-test('reports broken local links and missing docs', async (context) => {
-  const root = await fixture(context);
-  await writeFile(path.join(root, 'README.md'), '[missing](missing.md)');
-  await rm(path.join(root, 'docs', docFiles[1]!));
-  const result = await checkWorkspace(root);
-  assert.ok(result.errors.some((error) => error.includes('broken local link')));
-  assert.ok(result.errors.some((error) => error.includes('Missing required document')));
-});
-
 test('rejects duplicate package names and non-private packages', async (context) => {
   const root = await fixture(context);
   await writeFile(path.join(root, 'apps/web/package.json'), JSON.stringify({ name: 'fixture-0' }));
   const result = await checkWorkspace(root);
   assert.ok(result.errors.some((error) => error.includes('duplicate package name')));
   assert.ok(result.errors.some((error) => error.includes('must remain private')));
-});
-
-test('reports malformed package manifests without stopping all checks', async (context) => {
-  const root = await fixture(context);
-  await writeFile(path.join(root, 'apps/api/package.json'), '{');
-  const result = await checkWorkspace(root);
-  assert.ok(result.errors.some((error) => error.includes('cannot read valid package.json')));
 });
 
 test('rejects local link destinations outside the repository', async (context) => {

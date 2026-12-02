@@ -1,5 +1,5 @@
-# Every push to main is checked and tested; if that passes, the same commit is deployed to the
-# server. The deploy key can only run infra/deploy/purss-deploy.sh there (see infra/README.md).
+# Every push to main is checked and tested, and the browser journeys that need no network or podman run on it; if all that passes, the
+# same commit is deployed to the server. The deploy key can only run infra/deploy/purss-deploy.sh there (see infra/README.md).
 # The monthly dependency update calls it for the commit it pushed (its push starts no workflow).
 name: Test and deploy
 
@@ -35,8 +35,38 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The journeys of tests/acceptance except the core one, which follows real public sources through the engine (npm run test:e2e does that
+  # one too, by hand): Chromium against the built web app and extension, with the API and its data in throwaway directories.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run build:extension
+      - name: Journeys
+        env:
+          PURSS_FAILURE_DIR: ${{ runner.temp }}/e2e-failures
+        run: node tests/acceptance/all.ts --hermetic
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: e2e-failures
+          path: ${{ runner.temp }}/e2e-failures
+          if-no-files-found: ignore
+          retention-days: 14
+
   deploy:
-    needs: test
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production

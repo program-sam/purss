@@ -17,7 +17,7 @@ async function boot() {
   const post = (path: string, body: unknown) => fetch(base + path, { method: "POST", headers: { authorization: `Bearer ${app.serviceToken}`, "content-type": "application/json" }, body: JSON.stringify(body) });
   const owner = makeOwner(app);
   const close = async () => { await new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }); cleanup(); };
-  return { app, owner, post, close };
+  return { app, owner, base, post, close };
 }
 
 /** Lease the job just enqueued, as the worker would. */
@@ -88,4 +88,42 @@ test("a worker from another version asking for a kind this API doesn't have stil
   const mixed = await b.post("/internal/jobs/lease", { kinds: ["media.save", "engine.sync"], max: 1 });
   assert.equal(mixed.status, 200);
   assert.equal(((await mixed.json()) as { jobs: { kind: string }[] }).jobs[0]?.kind, "engine.sync");
+});
+
+test("every internal route refuses a request without the service token, with a wrong one, or with it in another form, and does nothing", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  makeSource(b.app, b.owner, "Feed", "feed/1");
+  syncJob(b.app, b.owner);
+  const routes = internalRouter(b.app).routes();
+  assert.ok(routes.length >= 10, "the internal routes were found");
+  const token = b.app.serviceToken;
+  const forms: [string, Record<string, string>][] = [
+    ["no credential", {}],
+    ["a wrong token", { authorization: "Bearer not-the-service-token" }],
+    ["the right token's first characters", { authorization: `Bearer ${token.slice(0, -1)}` }],
+    ["the right token with more after it", { authorization: `Bearer ${token}x` }],
+    ["an empty token", { authorization: "Bearer " }],
+    ["the token with no scheme", { authorization: token }],
+    ["the token under another scheme", { authorization: `Basic ${token}` }],
+    ["the token under another scheme as long as Bearer", { authorization: `Digest ${token}` }],
+    ["the token in another header", { "x-service-token": token, "x-purss-service-token": token }],
+  ];
+  const state = () => JSON.stringify([b.app.db.all("SELECT id, status, attempts FROM jobs ORDER BY id"), b.app.db.all("SELECT * FROM sync_checkpoints"), b.app.db.all("SELECT id, status FROM engine_users ORDER BY id")]);
+  const before = state();
+  const answered: string[] = [];
+  for (const route of routes) {
+    const path = route.pattern.replace(/:[A-Za-z]+/g, b.owner.engineUserId);
+    for (const [what, headers] of forms) {
+      const res = await fetch(b.base + path, { method: route.method, headers: { "content-type": "application/json", ...headers }, body: route.method === "GET" ? undefined : "{}" });
+      const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+      if (res.status !== 401 || body?.error?.code !== "unauthorized") answered.push(`${route.method} ${route.pattern} with ${what} -> ${res.status}`);
+    }
+  }
+  assert.deepEqual(answered, []);
+  assert.equal(state(), before, "nothing was leased, completed, synced or deleted");
+  const unknown = await fetch(`${b.base}/internal/no-such-route`, { headers: { authorization: "Bearer wrong" } });
+  assert.equal(unknown.status, 401, "an unknown route doesn't tell a stranger it is unknown");
+  const lease = await b.post("/internal/jobs/lease", { kinds: ["engine.sync"], max: 1 });
+  assert.equal(lease.status, 200, "the right token is let in");
 });

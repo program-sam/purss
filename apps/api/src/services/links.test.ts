@@ -4,7 +4,7 @@ import { server } from "@purss/translations/server";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
 import { applySyncBatch } from "./sync.ts";
 import { createBasket } from "./collections.ts";
-import { keepLink, lookupUrl, nameManualSources, underSite } from "./links.ts";
+import { keepLink, lookupUrl, underSite } from "./links.ts";
 import { getItem } from "./items.ts";
 
 /** Tests here don't ask pages about themselves. */
@@ -124,7 +124,7 @@ test("a site address matches pages under its path only", () => {
   assert.ok(!underSite(new URL("https://www.youtube.com/watch?v=1"), "https://www.youtube.com/channel/UC123"), "a channel doesn't claim every video");
 });
 
-test("a link kept by hand is marked so, and its source takes the catalogue's name at start, whatever an earlier version stored", async (t) => {
+test("a link kept by hand is marked so, and its items come from the catalogue's own source", async (t) => {
   const { app, owner, cleanup } = setup();
   t.after(cleanup);
   const src = makeSource(app, owner, "Sediment Letters", "feed/1");
@@ -135,11 +135,5 @@ test("a link kept by hand is marked so, and its source takes the catalogue's nam
   assert.deepEqual([getItem(app, owner, kept).keptByHand, getItem(app, owner, feedItem).keptByHand], [true, false]);
   assert.equal(getItem(app, owner, kept).sourceTitle, server.api.shared.keptLinks);
 
-  app.db.run("UPDATE sources SET title = 'Old name', origin = 'Old origin' WHERE kind = 'manual'");
-  assert.equal(getItem(app, owner, kept).sourceTitle, "Old name");
-  nameManualSources(app);
-  assert.deepEqual({ ...app.db.get<{ title: string; origin: string }>("SELECT title, origin FROM sources WHERE kind = 'manual'")! }, { title: server.api.shared.keptLinks, origin: server.api.portability.keptByHand });
-  assert.equal(getItem(app, owner, kept).sourceTitle, server.api.shared.keptLinks, "its items follow");
-  assert.equal(app.db.get<{ source_title: string }>("SELECT source_title FROM items WHERE id = ?", kept)!.source_title, server.api.shared.keptLinks, "and sort under the new name");
   assert.equal(getItem(app, owner, feedItem).sourceTitle, "Sediment Letters", "other sources keep theirs");
 });

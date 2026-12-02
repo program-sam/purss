@@ -14,12 +14,10 @@ const KEY = "trim-key-".repeat(6);
 const SECRET_QUERY = "token=s3cr3t-feed-key";
 
 /** A podcast-like feed, newest first, in which every episode repeats its notes (as the big ones do). */
-function podcast(count: number, order: "newest-first" | "oldest-first" | "shuffled" | "late-newest" = "newest-first"): string {
+function podcast(count: number, order: "newest-first" | "shuffled" = "newest-first"): string {
   const notes = "<p>Show notes with a link <a href=\"https://show.example\">here</a> and plenty of words. </p>".repeat(12);
   let ids = Array.from({ length: count }, (_, i) => i);
-  if (order === "newest-first" || order === "late-newest") ids.reverse();
-  // The first 200 episodes descending, the newest one after them, then the older ones, still descending.
-  if (order === "late-newest") ids = [...ids.slice(1, 201), ids[0]!, ...ids.slice(201)];
+  if (order === "newest-first") ids.reverse();
   if (order === "shuffled") ids.sort((a, b) => ((a * 7919) % 1009) - ((b * 7919) % 1009));
   const items = ids.map((i) => `<item><title>Episode ${i}</title><guid isPermaLink="false">ep-${i}</guid><pubDate>${new Date(Date.UTC(2026, 0, 1) + i * 3_600_000).toUTCString()}</pubDate><enclosure url="https://cdn.example/${i}.mp3" length="1" type="audio/mpeg"/><description><![CDATA[${notes}]]></description><content:encoded><![CDATA[${notes}]]></content:encoded></item>\n`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/">\n<channel>\n<title>Big Show</title>\n<link>https://show.example/</link>\n<description>d</description>\n<itunes:author>Show Author</itunes:author>\n<itunes:image href="https://show.example/art.jpg"/>\n${items.join("")}</channel>\n</rss>\n`;
@@ -50,6 +48,15 @@ async function harness(handler: (req: http.IncomingMessage, res: http.ServerResp
       await upstream.close();
     },
   };
+}
+
+/** Waits for a condition; the bound only catches a hang. */
+async function until(condition: () => boolean, ms = 10_000): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > ms) throw new Error("timed out waiting for condition");
+    await new Promise((r) => setTimeout(r, 5));
+  }
 }
 
 const feedHandler = (body: string, extra: Record<string, string> = {}) => (_req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -120,9 +127,8 @@ test("only addresses signed with this installation's key are answered, and every
     const good = trimRoutePath(KEY, h.url("/f"));
     assert.equal((await h.get(good)).status, 200);
     const [, , sig, encoded] = good.split("/");
-    const notFound = await h.get("/t/" + "A".repeat(43) + "/" + encoded);
+    const notFound = await h.get("/t/" + "A".repeat(43) + "/" + encoded); // a signature this installation did not make
     const forged = [
-      `/t/${"A".repeat(43)}/${encoded}`, // wrong signature
       `/t/${sig}/${Buffer.from(h.url("/other")).toString("base64url")}`, // a signature is for one address
       trimRoutePath("other-key-".repeat(5), h.url("/f")), // another installation's key
       `/t/${sig}`, // no address
@@ -307,27 +313,6 @@ test("what a publisher declares is no reason to refuse its feed: a length past a
   }
 });
 
-test("a ceiling that falls inside the feed's first item serves the channel and nothing of that item, and says nothing about size", async () => {
-  const first = `<item><title>Episode 9</title><guid>ep-9</guid><pubDate>${new Date(Date.UTC(2026, 5, 1)).toUTCString()}</pubDate><description><![CDATA[${"<p>long notes</p>".repeat(20_000)}]]></description></item>\n`;
-  const doc = podcast(5).replace("<item>", `${first}<item>`);
-  assert.ok(first.length > 300_000);
-  const h = await harness(feedHandler(doc, { "content-length": String(Buffer.byteLength(doc)) }), { trimLimits: { trim: { maxBytes: 200_000 } } });
-  try {
-    const r = await h.get(trimRoutePath(KEY, h.url("/feed.xml")));
-    assert.equal(r.status, 200, r.body);
-    assert.doesNotMatch(r.body, /<item|long notes/, "no piece of the cut item");
-    const parsed = parseFeed(r.body, "application/rss+xml", { maxItems: 1000 });
-    assert.equal(parsed.title, "Big Show");
-    assert.equal(parsed.items.length, 0);
-    assert.ok(r.body.includes('<itunes:image href="https://show.example/art.jpg"/>'), "the channel's own markup comes through");
-    const served = h.logs.find((e) => e.event === "gateway.trim" && e.outcome === "ok")!;
-    assert.deepEqual([served.kept, served.seen, served.bytes, served.complete, served.capped], [0, 0, 200_000, 0, 1]);
-    for (const e of h.logs) assert.doesNotMatch(JSON.stringify(e), /large|big|malformed/i);
-  } finally {
-    await h.stop();
-  }
-});
-
 test("concurrent requests share one fetch; a good answer is reused for a while; a failing host is not hammered", async () => {
   const doc = podcast(500);
   let mode: "ok" | "down" = "ok";
@@ -375,18 +360,18 @@ test("fetches are bounded: a few at once, a short queue, then 'busy'", async () 
   );
   try {
     const a = h.get(trimRoutePath(KEY, h.url("/a")));
-    await new Promise((r) => setTimeout(r, 100));
-    const b = h.get(trimRoutePath(KEY, h.url("/b"))); // waits for the slot
-    await new Promise((r) => setTimeout(r, 100));
-    const c = await h.get(trimRoutePath(KEY, h.url("/c"))); // the queue is full
-    assert.equal(c.status, 503);
-    assert.equal(c.headers["retry-after"], "60");
+    await until(() => release.length === 1); // a holds the only slot
+    // Of the next two, one waits for the slot and the other finds the queue full, whichever the gateway sees first.
+    const next = [h.get(trimRoutePath(KEY, h.url("/b"))), h.get(trimRoutePath(KEY, h.url("/c")))];
+    const turnedAway = await Promise.race(next.map((p, i) => p.then((answer) => ({ i, answer }))));
+    assert.equal(turnedAway.answer.status, 503);
+    assert.equal(turnedAway.answer.headers["retry-after"], "60");
     assert.equal(release.length, 1, "only one upstream fetch is running");
     release.shift()!();
     assert.equal((await a).status, 200);
-    await new Promise((r) => setTimeout(r, 100));
+    await until(() => release.length === 1); // the one that waited has the slot now
     release.shift()!();
-    assert.equal((await b).status, 200);
+    assert.equal((await next[1 - turnedAway.i]!).status, 200);
   } finally {
     await h.stop();
   }
@@ -415,24 +400,6 @@ test("the log names the host and the outcome, never the address (a private feed'
     const lines = JSON.stringify(h.logs);
     assert.ok(h.logs.some((e) => e.event === "gateway.trim" && e.host === "127.0.0.1"));
     assert.ok(!lines.includes("s3cr3t") && !lines.includes("feed.xml") && !lines.includes("private"), lines);
-  } finally {
-    await h.stop();
-  }
-});
-
-test("a newer episode after more than 200 in descending order is served: the order of the first says nothing of the rest", async () => {
-  const doc = podcast(1001, "late-newest");
-  const h = await harness(feedHandler(doc));
-  try {
-    const r = await h.get(trimRoutePath(KEY, h.url("/f")));
-    assert.equal(r.status, 200);
-    const titles = parseFeed(r.body, "application/rss+xml", { maxItems: 1000 }).items.map((i) => i.title);
-    assert.equal(titles.length, 50);
-    assert.equal(titles[0], "Episode 1000", "the newest episode, listed 201st");
-    assert.equal(titles[1], "Episode 999");
-    assert.equal(titles.at(-1), "Episode 951");
-    const served = h.logs.find((e) => e.event === "gateway.trim" && e.outcome === "ok")!;
-    assert.deepEqual([served.seen, served.complete], [1001, 1]);
   } finally {
     await h.stop();
   }

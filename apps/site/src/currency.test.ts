@@ -6,11 +6,16 @@ test("a price listed in the shown currency is exact; any other is converted at t
   assert.equal(show({ amount: 6.99, cur: "EUR" }, "EUR"), "€6.99");
   assert.equal(show({ amount: 4, cur: "EUR" }, "EUR"), "€4");
   assert.equal(show({ amount: 9.99, cur: "USD" }, "USD"), "$9.99");
-  assert.equal(show({ amount: 9.99, cur: "USD" }, "EUR"), "≈&nbsp;€8.90");
+  assert.equal(show({ amount: 9.99, cur: "USD" }, "EUR"), `≈&nbsp;€${(9.99 / ECB.rates.USD).toFixed(2)}`);
   assert.equal(show({ amount: 4, cur: "EUR" }, "USD"), `≈&nbsp;$${(4 * ECB.rates.USD).toFixed(2)}`);
   // Converting between two non-euro currencies goes through the euro.
   assert.equal(show({ amount: 12.99, cur: "USD" }, "GBP"), `≈&nbsp;£${((12.99 / ECB.rates.USD) * ECB.rates.GBP).toFixed(2)}`);
-  assert.match(show({ amount: 5, cur: "EUR" }, "JPY"), /^≈&nbsp;¥\d{3}$/);
+  // A currency without cents is rounded to whole units.
+  const yen = show({ amount: 5, cur: "EUR" }, "JPY");
+  assert.match(yen, /^≈&nbsp;¥[\d,]+$/);
+  assert.equal(Number(yen.replace(/\D/g, "")), Math.round(5 * ECB.rates.JPY));
+  // What one euro buys in another currency converts back to €1, whatever the rates are.
+  assert.equal(show({ amount: ECB.rates.USD, cur: "USD" }, "EUR"), "≈&nbsp;€1");
 });
 
 test("the time zone decides before the browser's language, and unknown places see euros", () => {

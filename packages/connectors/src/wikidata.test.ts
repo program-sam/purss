@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { server } from "@purss/translations/server";
 import { crossrefWorksToRss } from "./crossref.ts";
 import { lookupLink, WIKIDATA_NOTE } from "./link-lookup.ts";
-import type { BridgeClient, DiscoveryDraft, FetchFn } from "./link-lookup.ts";
+import type { BridgeClient } from "./link-lookup.ts";
 import { WHOLE_SITE_NOTE } from "./feed-choice.ts";
-import type { SafeFetchResult } from "./safe-fetch.ts";
-import { fakeFailure, fakeResponse } from "./testing.ts";
+import { fakeFailure, fakeResponse, jsonResponse as json, okDraft as ok, ownFeed as feed, stubFetch as stub } from "./testing.ts";
+import type { FetchRoute as Route } from "./testing.ts";
 import { addressVariants, readWikidataEntities, readWikidataSearch, wikidataEntitiesUrl, wikidataSearchUrl } from "./wikidata.ts";
 
 const copy = server.sources.connectors;
@@ -39,26 +39,7 @@ test("Wikidata's answers: one exact statement search for all spellings, then the
 
 // ---------- discovery ----------
 
-type Route = SafeFetchResult | ((url: string) => SafeFetchResult);
-
-function stub(routes: Record<string, Route>): { fetch: FetchFn; calls: string[] } {
-  const calls: string[] = [];
-  const fetch: FetchFn = async (url) => {
-    calls.push(url);
-    const route = routes[url];
-    if (!route) return fakeResponse(url, "<html><body>Not found</body></html>", "text/html", 404);
-    return typeof route === "function" ? route(url) : route;
-  };
-  return { fetch, calls };
-}
-
-const json = (url: string, data: unknown) => fakeResponse(url, JSON.stringify(data), "application/json");
 const page = (url: string) => fakeResponse(url, "<html><head><title>A site</title></head><body>No feed here</body></html>", "text/html; charset=utf-8");
-function rss(title: string, link: string): string {
-  const items = [1, 2, 3].map((i) => `<item><title>Story ${i}</title><link>${link}s${i}</link><guid>${link}s${i}</guid><pubDate>Mon, 0${i} Nov 2026 10:00:00 GMT</pubDate></item>`).join("");
-  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>${link}</link><description>x</description>${items}</channel></rss>`;
-}
-const feed = (url: string, title: string) => fakeResponse(url, rss(title, `${url}/`), "application/rss+xml");
 const claim = (value: string) => ({ rank: "normal", mainsnak: { datavalue: { value } } });
 
 /** Wikidata's two answers for the spellings of `asked` (and its front page): items with these websites, feeds and ISSNs. */
@@ -71,11 +52,6 @@ function wikidata(asked: string, items: Record<string, { websites: string[]; fee
     [search]: json(search, { query: { search: ids.map((title) => ({ title })) } }),
     [wikidataEntitiesUrl(ids)]: json(wikidataEntitiesUrl(ids), { entities: Object.fromEntries(Object.entries(items).map(([id, i]) => [id, { claims: { P856: i.websites.map(claim), P1019: (i.feeds ?? []).map(claim), P236: (i.issns ?? []).map(claim) } }])) }),
   };
-}
-
-function ok(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
 }
 
 test("a site that points to no feed: the feeds Wikidata lists for it are offered, saying where they came from; a dead one is left out", async () => {

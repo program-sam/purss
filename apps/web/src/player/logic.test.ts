@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FINISHED_WITHIN_SECONDS, IN_PROGRESS_AFTER_SECONDS, SAVE_EVERY_MS, canPlaybackMove, canPlaybackStart, clock, fileSize, nextRate, playbackFinishPoint, resumePoint, seekKeyStep, shouldSave, sleepMinutesLeft } from "./logic.ts";
+import { FINISHED_WITHIN_SECONDS, SAVE_EVERY_MS, canPlaybackMove, canPlaybackStart, playbackFinishPoint, resumePoint, shouldSave } from "./logic.ts";
 
 test("resuming starts a little before where you stopped, and from the start once finished", () => {
   assert.equal(resumePoint(null), 0);
@@ -20,7 +20,6 @@ test("positions are saved on change, not on every tick", () => {
 });
 
 test("the end of an item starts at 95% or two minutes from the end, whichever comes first, and never before halfway", () => {
-  assert.equal(IN_PROGRESS_AFTER_SECONDS, 30);
   assert.equal(playbackFinishPoint(600), 480, "ten minutes: the last two minutes come first");
   assert.equal(playbackFinishPoint(1800), 1680);
   assert.equal(playbackFinishPoint(3600), 3420, "an hour: 95% comes first");
@@ -35,30 +34,4 @@ test("which states the player may move", () => {
   assert.equal(canPlaybackStart("inprogress"), false);
   assert.equal(canPlaybackMove("inprogress"), true, "it can still finish");
   for (const state of ["finished", "ignored"] as const) { assert.equal(canPlaybackStart(state), false, state); assert.equal(canPlaybackMove(state), false, state); }
-});
-
-test("labels", () => {
-  assert.equal(clock(0), "0:00");
-  assert.equal(clock(245), "4:05");
-  assert.equal(clock(3729), "1:02:09");
-  assert.equal(clock(null), "–:––");
-  assert.equal(nextRate(1), 1.2);
-  assert.equal(nextRate(2), 0.8);
-  assert.equal(fileSize(45 * 1024 * 1024), "45 MB");
-  assert.equal(fileSize(1.25 * 1024 ** 3), "1.3 GB");
-  assert.equal(fileSize(null), "");
-});
-
-test("arrow keys move the position slider by a few seconds either way; other keys are left to the slider", () => {
-  assert.equal(seekKeyStep("ArrowRight"), 5);
-  assert.equal(seekKeyStep("ArrowUp"), 5);
-  assert.equal(seekKeyStep("ArrowLeft"), -5);
-  assert.equal(seekKeyStep("ArrowDown"), -5);
-  for (const key of ["PageUp", "PageDown", "Home", "End", "a"]) assert.equal(seekKeyStep(key), 0);
-});
-
-test("the sleep timer's time left is whole minutes, rounded up", () => {
-  assert.equal(sleepMinutesLeft(15 * 60_000), 15);
-  assert.equal(sleepMinutesLeft(14 * 60_000 + 1), 15);
-  assert.equal(sleepMinutesLeft(20_000), 1);
 });

@@ -4,29 +4,13 @@ import { server } from "@purss/translations/server";
 import { bridgeService, parseBridgeDescriptor } from "./bridges.ts";
 import { crossrefWorksToRss, crossrefWorksUrl, findCrossrefJournal, issnFromInput, issnFromPortalUrl, issnPortalUrl } from "./crossref.ts";
 import { CROSSREF_NOTE, CROSSREF_VIA, lookupLink } from "./link-lookup.ts";
-import type { BridgeClient, DiscoveryDraft, FetchFn } from "./link-lookup.ts";
+import type { BridgeClient } from "./link-lookup.ts";
 import { parseFeed } from "./feed.ts";
 import { periodicalIssnsIn } from "./html-links.ts";
 import { DUKE_MESSAGE } from "./journals.ts";
-import type { SafeFetchResult } from "./safe-fetch.ts";
-import { fakeResponse } from "./testing.ts";
+import { articlesRss as rss, CROSSREF_ARTICLE as ARTICLE, crossrefRouter, crossrefWorks as works, fakeResponse, jsonResponse as json, okDraft as ok, ownFeed as feed, stubFetch as stub } from "./testing.ts";
 
 const NOW = () => new Date("2026-11-17T12:00:00Z");
-
-/** Crossref's answer for a journal's works, shaped like the live API's (`message.items`). */
-function works(items: Record<string, unknown>[], journal = "New Directions for Child and Adolescent Development") {
-  return { status: "ok", message: { items: items.map((i) => ({ "container-title": [journal], type: "journal-article", ...i })) } };
-}
-
-const ARTICLE = {
-  DOI: "10.1155/cad/8705978",
-  title: ["The Effects of Working Memory Updating on <i>Chinese</i> Reading Comprehension"],
-  subtitle: ["A Longitudinal Study"],
-  author: [{ given: "Li", family: "Wang" }, { given: "Mei", family: "Chen" }, { name: "Child Study Group" }],
-  abstract: "<jats:title>Abstract</jats:title><jats:p>Working memory &amp; reading.</jats:p><jats:p>Second <jats:italic>paragraph</jats:italic>.</jats:p>",
-  created: { "date-time": "2026-05-22T09:14:00Z" },
-  "published-online": { "date-parts": [[2026, 5, 21]] },
-};
 
 test("Crossref's works become RSS: plain titles with subtitles, authors, abstracts as paragraphs, the DOI as link and id", () => {
   const parsed = parseFeed(Buffer.from(crossrefWorksToRss(works([ARTICLE]), "15348687")), "application/rss+xml");
@@ -109,45 +93,7 @@ test("a journal by name: one exact title (from the platform's publisher when giv
   assert.equal(findCrossrefJournal(two, "Oceania"), null, "two journals of that name");
 });
 
-// ---------- discovery ----------
-
-type Route = SafeFetchResult | ((url: string) => SafeFetchResult);
-
-function stub(routes: Record<string, Route>): { fetch: FetchFn; calls: string[] } {
-  const calls: string[] = [];
-  const fetch: FetchFn = async (url) => {
-    calls.push(url);
-    const route = routes[url];
-    if (!route) return fakeResponse(url, "<html><body>Not found</body></html>", "text/html", 404);
-    return typeof route === "function" ? route(url) : route;
-  };
-  return { fetch, calls };
-}
-
-const json = (url: string, data: unknown) => fakeResponse(url, JSON.stringify(data), "application/json");
 const forbidden = (url: string) => fakeResponse(url, "<html><body>Just a moment…</body></html>", "text/html", 403);
-function rss(title: string, link: string): string {
-  const items = [1, 2, 3].map((i) => `<item><title>Article ${i}</title><link>${link}a${i}</link><guid>${link}a${i}</guid><pubDate>Mon, 0${i} Nov 2026 10:00:00 GMT</pubDate></item>`).join("");
-  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>${link}</link><description>x</description>${items}</channel></rss>`;
-}
-const feed = (url: string, title: string) => fakeResponse(url, rss(title, `${url}/`), "application/rss+xml");
-
-/** A bridge router that answers Crossref sources with the journal's works converted, and records what it was asked. */
-function crossrefRouter(byIssn: Record<string, string>): { bridge: BridgeClient; asked: string[] } {
-  const asked: string[] = [];
-  const bridge: BridgeClient = async (t) => {
-    asked.push(`${t.service.id}/${t.key}`);
-    const journal = byIssn[t.key];
-    if (t.service.id !== "crossref" || !journal) return { status: 404, body: Buffer.from("Not found.\n") };
-    return { status: 200, body: Buffer.from(crossrefWorksToRss(works([ARTICLE], journal), t.key)) };
-  };
-  return { bridge, asked };
-}
-
-function ok(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
-}
 
 const NDCAD_SEARCH = "https://api.crossref.org/journals?query=New%20Directions%20for%20Child%20and%20Adolescent%20Development&rows=10";
 const NDCAD = { title: "New Directions for Child and Adolescent Development", publisher: "Hindawi Limited", ISSN: ["1520-3247", "1534-8687"], "issn-type": [{ type: "print", value: "1520-3247" }, { type: "electronic", value: "1534-8687" }] };
@@ -172,16 +118,6 @@ test("a Wiley journal whose feed is switched off: its Crossref feed is the choic
   assert.ok(!(await lookupLink(pageUrl, { fetch, bridge, bridgeServes: (s) => s.id !== "crossref", now: NOW })).ok);
 });
 
-test("a Wiley journal with a working feed: the publisher's feed first, Crossref after it as an alternative", async () => {
-  const pageUrl = "https://onlinelibrary.wiley.com/journal/18344461";
-  const feedUrl = "https://onlinelibrary.wiley.com/feed/18344461/most-recent";
-  const { fetch } = stub({ [pageUrl]: forbidden(pageUrl), [feedUrl]: feed(feedUrl, "Wiley: Oceania: Table of Contents") });
-  const { bridge, asked } = crossrefRouter({ "18344461": "Oceania" });
-  const d = ok(await lookupLink(pageUrl, { fetch, bridge, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.alternative]), [["Oceania", feedUrl, undefined], ["Oceania", "bridge:crossref/18344461", true]]);
-  assert.deepEqual(asked, ["crossref/18344461"], "the ISSN in the address, without asking Crossref's search");
-});
-
 test("a journal whose feed carries the same DOI links as Crossref keeps both choices", async () => {
   const pageUrl = "https://onlinelibrary.wiley.com/journal/18344461";
   const feedUrl = "https://onlinelibrary.wiley.com/feed/18344461/most-recent";
@@ -189,19 +125,6 @@ test("a journal whose feed carries the same DOI links as Crossref keeps both cho
   const { fetch } = stub({ [pageUrl]: forbidden(pageUrl), [feedUrl]: fakeResponse(feedUrl, sameLinks, "application/rss+xml") });
   const d = ok(await lookupLink(pageUrl, { fetch, bridge: crossrefRouter({ "18344461": "Oceania" }).bridge, now: NOW }));
   assert.deepEqual(d.candidates.map((c) => c.feedUrl), [feedUrl, "bridge:crossref/18344461"]);
-});
-
-test("a Taylor & Francis journal: Crossref found by the journal's name with Taylor & Francis as its publisher", async () => {
-  const pageUrl = "https://www.tandfonline.com/journals/rhum20";
-  const feedUrl = "https://www.tandfonline.com/feed/rss/rhum20";
-  const search = "https://api.crossref.org/journals?query=Human%20Organization&rows=10";
-  const { fetch } = stub({
-    [pageUrl]: forbidden(pageUrl),
-    [feedUrl]: feed(feedUrl, "tandf: Human Organization: Table of Contents"),
-    [search]: json(search, { message: { items: [{ title: "Human Organization", publisher: "Informa UK (Taylor & Francis)", ISSN: ["0018-7259", "1938-3525"], "issn-type": [{ type: "print", value: "0018-7259" }, { type: "electronic", value: "1938-3525" }] }] } }),
-  });
-  const d = ok(await lookupLink(pageUrl, { fetch, bridge: crossrefRouter({ "19383525": "Human Organization" }).bridge, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => [c.feedUrl, c.alternative]), [[feedUrl, undefined], ["bridge:crossref/19383525", true]]);
 });
 
 test("Duke University Press: its journal through Crossref, found by the address's name; without it, the message as before", async () => {
@@ -216,17 +139,6 @@ test("Duke University Press: its journal through Crossref, found by the address'
   const missing = "https://read.dukeupress.edu/no-such-journal";
   const unknown = await lookupLink(missing, { fetch: stub({ [missing]: forbidden(missing) }).fetch, bridge: crossrefRouter({}).bridge, now: NOW });
   assert.ok(!unknown.ok && unknown.message === DUKE_MESSAGE);
-});
-
-test("a bare DOI: the journal's own feed and its Crossref choice, from the ISSNs Crossref gave", async () => {
-  const work = "https://api.crossref.org/works/10.1111%2Faman.70137";
-  const feedUrl = "https://onlinelibrary.wiley.com/feed/15481433/most-recent";
-  const { fetch } = stub({
-    [work]: json(work, { message: { publisher: "Wiley", "container-title": ["American Anthropologist"], "issn-type": [{ type: "print", value: "0002-7294" }, { type: "electronic", value: "1548-1433" }] } }),
-    [feedUrl]: feed(feedUrl, "Wiley: American Anthropologist: Table of Contents"),
-  });
-  const d = ok(await lookupLink("10.1111/aman.70137", { fetch, bridge: crossrefRouter({ "15481433": "American Anthropologist" }).bridge, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => [c.feedUrl, c.alternative]), [[feedUrl, undefined], ["bridge:crossref/15481433", true]]);
 });
 
 test("an Open Journal Systems journal without a feed of its own: Crossref by the journal's name", async () => {
@@ -280,19 +192,6 @@ test("an installation without RSS-Bridge offers Crossref but not RSS-Bridge's se
   assert.ok(!described.ok && described.reason === "unsupported");
 });
 
-test("a Wiley journal named by a code whose feed works: that feed first, Crossref after it", async () => {
-  const pageUrl = "https://onlinelibrary.wiley.com/journal/aman";
-  const feedUrl = "https://onlinelibrary.wiley.com/feed/aman/most-recent";
-  const search = "https://api.crossref.org/journals?query=American%20Anthropologist&rows=10";
-  const { fetch } = stub({
-    [pageUrl]: forbidden(pageUrl),
-    [feedUrl]: feed(feedUrl, "Wiley: American Anthropologist: Table of Contents"),
-    [search]: json(search, { message: { items: [{ title: "American Anthropologist", publisher: "Wiley", ISSN: ["0002-7294", "1548-1433"], "issn-type": [{ type: "print", value: "0002-7294" }, { type: "electronic", value: "1548-1433" }] }] } }),
-  });
-  const d = ok(await lookupLink(pageUrl, { fetch, bridge: crossrefRouter({ "15481433": "American Anthropologist" }).bridge, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => [c.feedUrl, c.alternative]), [[feedUrl, undefined], ["bridge:crossref/15481433", true]]);
-});
-
 test("a journal with announcements but no articles feed of its own: Crossref first and chosen, the announcements after it", async () => {
   const pageUrl = "https://journal.example.org/index.php/jx";
   const ojsFeed = "https://journal.example.org/index.php/jx/gateway/plugin/WebFeedGatewayPlugin/rss2";
@@ -308,19 +207,6 @@ test("a journal with announcements but no articles feed of its own: Crossref fir
   assert.equal(d.candidates[0]!.feedUrl, "bridge:crossref/12345679");
   assert.equal(d.candidates[0]!.matchesPage, true);
   assert.ok(d.candidates.some((c) => c.feedUrl === news), "the announcements are still offered");
-});
-
-test("an Elsevier DOI: ScienceDirect's feed takes the print ISSN, Crossref the electronic one", async () => {
-  const work = "https://api.crossref.org/works/10.1016%2Fj.neuropsychologia.2026.1";
-  const sdFeed = "https://rss.sciencedirect.com/publication/science/00283932";
-  const { fetch } = stub({
-    [work]: json(work, { message: { publisher: "Elsevier BV", "container-title": ["Neuropsychologia"], "issn-type": [{ type: "print", value: "0028-3932" }, { type: "electronic", value: "1873-3514" }] } }),
-    [sdFeed]: feed(sdFeed, "ScienceDirect Publication: Neuropsychologia"),
-  });
-  const { bridge, asked } = crossrefRouter({ "18733514": "Neuropsychologia" });
-  const d = ok(await lookupLink("10.1016/j.neuropsychologia.2026.1", { fetch, bridge, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => c.feedUrl), [sdFeed, "bridge:crossref/18733514"]);
-  assert.deepEqual(asked, ["crossref/18733514"]);
 });
 
 test("a journal's own site that states its ISSN only in schema.org data: Crossref by that ISSN", async () => {

@@ -6,11 +6,6 @@
 // password, gets a reset link by email, chooses a new password, is signed out elsewhere, and signs in
 // with the new one. Run: node tests/acceptance/email.ts (after npm run build)
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 import { app as copy } from "@purss/translations/app";
 import { server } from "@purss/translations/server";
@@ -19,13 +14,17 @@ import { loadConfig } from "../../apps/api/src/config.ts";
 import { createApp } from "../../apps/api/src/main.ts";
 import { startSmtpSink, textOf, type Received, type SmtpSink } from "../../apps/api/src/mail/testing.ts";
 import { TEST_PASSWORD, testPassword } from "../../apps/api/src/testing.ts";
+import { Api, esc, failureShot, installation, journey, removeWork, step, waitFor, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const work = mkdtempSync(path.join(os.tmpdir(), "purss-email-"));
-const dataDir = path.join(work, "data");
-const PORT = 19980;
-const origin = `http://localhost:${PORT}`;
-const step = (s: string) => console.log(`✓ ${s}`);
+const work = workDir("email");
+const sink = await startSmtpSink();
+const { origin, env } = await installation(work, {
+  env: {
+    PURSS_MODE: "hosted", PURSS_SIGNUP: "open",
+    PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <ws@example.org>",
+  },
+});
+const api = new Api();
 
 // The words the page and the emails show come from the translation files, so rewording one never breaks this journey.
 const auth = copy.auth;
@@ -34,37 +33,13 @@ const question = copy.dialogs.firstVisitQuestion;
 const notifications = copy.dialogs.notificationSettings;
 const never = copy.lib.returning.frequency.off;
 const emailSection = auth.accountEmailSection;
-/** Catalogue text as a regular expression source; a run of spaces matches any whitespace, as the page shows it. */
-const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 /** A catalogue message with its one value, which the journey does not care about, left open. */
 const withAny = (message: (value: string) => string) => message("\u0000").split("\u0000").map(esc).join(".*");
 /** The Subject line of a message, whatever product name it carries. */
 const subjectLine = (subject: string) => new RegExp(`^Subject: ${subject}`, "m");
 /** The sidebar's Add source button, or the tab bar's on a phone. */
-const ADD_SOURCE = new RegExp(`${esc(copy.words.addSource)}|${esc(copy.words.addSource)}`);
+const ADD_SOURCE = new RegExp(esc(copy.words.addSource));
 
-let api: ChildProcess | null = null;
-let stopping = false;
-let apiLog = "";
-function startApi(env: NodeJS.ProcessEnv): void {
-  api = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
-  api.stdout!.on("data", (d) => { apiLog += d; });
-  api.stderr!.on("data", (d) => { apiLog += d; });
-  api.on("exit", (code) => { if (code && !stopping) console.error(`[api] exited ${code}\n${apiLog.slice(-2000)}`); });
-}
-async function stopApi(): Promise<void> {
-  if (!api || api.exitCode !== null) return;
-  api.kill("SIGTERM");
-  await new Promise((r) => api!.once("exit", r));
-}
-async function waitFor(what: string, fn: () => Promise<boolean>, ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
 const linkIn = (message: Received, pathname: string) => {
   const m = new RegExp(`${origin}${pathname}\\?token=[\\w%-]+`).exec(textOf(message));
   assert.ok(m, `a ${pathname} link in the message "${/^Subject: (.*)$/m.exec(message.data)?.[1]}"`);
@@ -102,19 +77,13 @@ async function dismissFirstVisit(page: Page): Promise<void> {
 
 let currentPage: Page | null = null;
 
-async function main(sink: SmtpSink): Promise<void> {
-  if (!existsSync(path.join(repo, "apps/web/dist/index.html"))) throw new Error("Build the web app first: npm run build");
-  const env: NodeJS.ProcessEnv = {
-    ...process.env, PURSS_DATA_DIR: dataDir, PURSS_PORT: String(PORT), PURSS_INTERNAL_PORT: "19988", PURSS_PUBLIC_ORIGIN: origin,
-    PURSS_WEB_DIST: path.join(repo, "apps/web/dist"), PURSS_DISK_RESERVE_BYTES: "0", PURSS_MODE: "hosted", PURSS_SIGNUP: "open",
-    PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <ws@example.org>",
-  };
+async function main(): Promise<void> {
   // The administrator's own account exists; the journey is about a stranger signing up.
   const app = createApp(loadConfig(env));
   try { claim(app, ensureClaimCode(app)!, "operator@example.test", "Operator", testPassword()); } finally { app.db.close(); }
-  startApi(env);
+  api.start(env);
   await waitFor("open sign-up, once the mail server check passes", async () => (await (await fetch(`${origin}/api/session`)).json()).installation.signup === "open", 30_000);
-  assert.match(apiLog, /outgoing email works/);
+  assert.match(api.log, /outgoing email works/);
   step("open sign-up opened only after the mail server answered");
 
   const browser = await chromium.launch();
@@ -270,24 +239,15 @@ async function main(sink: SmtpSink): Promise<void> {
 
     assert.deepEqual(errors, [], "no uncaught page errors");
   } catch (err) {
-    const shot = path.join(os.tmpdir(), "purss-email-failure.png");
-    await currentPage?.screenshot({ path: shot, fullPage: true }).then(() => console.error(`Screenshot: ${shot}`), () => undefined);
+    await failureShot(currentPage, "email");
     throw err;
   } finally {
     await browser.close();
   }
 }
 
-const sink = await startSmtpSink();
-try {
-  await main(sink);
-  console.log("\nEmail journey passed.");
-} catch (err) {
-  console.error("\nEmail journey FAILED:", err instanceof Error ? err.message : err);
-  process.exitCode = 1;
-} finally {
-  stopping = true;
-  await stopApi();
+await journey("Email journey", main, async () => {
+  await api.stop();
   await sink.close();
-  rmSync(work, { recursive: true, force: true });
-}
+  removeWork(work);
+});

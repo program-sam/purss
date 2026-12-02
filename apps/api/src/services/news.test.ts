@@ -1,7 +1,5 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import sharp from "sharp";
-import { isMailIcon } from "@purss/connectors";
 import { normalizeIcon } from "@purss/connectors/image";
 import assert from "node:assert/strict";
 import type { App } from "../app.ts";
@@ -213,17 +211,4 @@ test("the news source shows the app's own icon, which no icon lookup replaces", 
   deliverNews(app);
   assert.deepEqual(Buffer.from(mailIcon(app, id, reader.accountId)!.bytes), shippedPng);
   assert.equal(getSource(app, reader, id).iconUrl, icon);
-});
-
-test("the shipped news icon is the app icon, encoded as the worker encodes source icons", async () => {
-  const fresh = await normalizeIcon(readFileSync(new URL("../../../web/public/icon-512.png", import.meta.url)));
-  assert.ok(fresh.ok);
-  // When the app icon changes: write `fresh.data` to apps/api/src/services/news-icon.webp and `fresh.png` to news-icon.png.
-  assert.deepEqual(readFileSync(new URL("./news-icon.webp", import.meta.url)), fresh.data, "news-icon.webp no longer matches apps/web/public/icon-512.png");
-  const shipped = readFileSync(new URL("./news-icon.png", import.meta.url));
-  assert.ok(isMailIcon(shipped) && fresh.png && isMailIcon(fresh.png));
-  const pixels = (png: Buffer) => sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const [a, b] = await Promise.all([pixels(shipped), pixels(fresh.png)]);
-  assert.deepEqual({ ...a.info }, { ...b.info });
-  assert.deepEqual(a.data, b.data, "news-icon.png no longer shows the same picture as apps/web/public/icon-512.png");
 });

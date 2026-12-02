@@ -87,7 +87,10 @@ export async function verifyAuthentication(app: App, challengeId: string, respon
     audit(app, cred.account_id, "sign_in", "passkey", "failure");
     throw new HttpError(401, "passkey_failed", server.api.passkeys.signInFailed);
   }
-  if (!result.verified) throw new HttpError(401, "passkey_failed", server.api.passkeys.signInFailed);
+  if (!result.verified) {
+    audit(app, cred.account_id, "sign_in", "passkey", "failure");
+    throw new HttpError(401, "passkey_failed", server.api.passkeys.signInFailed);
+  }
   app.db.run("UPDATE sign_in_methods SET counter = ?, last_used_at = ? WHERE id = ?", result.authenticationInfo.newCounter, nowIso(), cred.id);
   let sharedComputer = false;
   try { sharedComputer = (JSON.parse(ch.data ?? "null") as { sharedComputer?: boolean } | null)?.sharedComputer === true; } catch { /* old challenge rows have no data */ }

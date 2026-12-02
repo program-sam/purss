@@ -45,7 +45,7 @@ test("a dropped stream is opened again; a refusal stops it; stopping stops it", 
     setTimeout: (fn) => { timers.push(fn); return timers.length; },
     clearTimeout: () => undefined,
   }, (d) => got.push(d));
-  const settle = () => new Promise((r) => setTimeout(r, 10));
+  const settle = () => new Promise((r) => setImmediate(r));
   await settle();
   assert.deepEqual(got, ["a"]);
   for (let i = 0; i < 3; i++) { timers.shift()?.(); await settle(); }

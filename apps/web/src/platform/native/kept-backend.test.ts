@@ -9,22 +9,30 @@ import { AppPlayerBackend } from "./audio-backend.ts";
 import { KeptAudioBackend } from "./kept-backend.ts";
 import type { NativeNow, NativePosition, PurssPlayerPlugin } from "./player-plugin.ts";
 
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+/** The fake plugin answers at once: a turn of the event loop lets everything queued behind its calls run. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const playing = (itemId: string, over: Partial<NativeNow> = {}): NativeNow => ({ item: { itemId, title: `T ${itemId}`, sourceTitle: "Slow Radio", imageUrl: null, from: "publisher" }, position: 10, duration: 600, playing: true, buffering: false, ended: false, failed: false, rate: 1, sleepAt: null, ...over });
 
+/** Stands in for the native player: a model of what it holds and does, and the events the test can fire. */
 function fake(atStart: NativeNow = { item: null }, waiting: NativePosition[] = []) {
-  const calls: string[] = [];
+  const native = {
+    loads: [] as { itemId: string; startAt: number; known: boolean; queue: readonly string[] }[],
+    playing: atStart.playing ?? false,
+    sleepAt: atStart.sleepAt ?? null,
+    chosen: [] as string[],
+    closed: 0,
+  };
   const on: Record<string, (v: never) => void> = {};
   let loaded: ((n: NativeNow) => void) | null = null;
   const plugin = {
-    load: (o: { itemId: string; startAt: number; known: boolean; queue: readonly string[] }) => { calls.push(`load ${o.itemId} at ${o.startAt} known ${o.known} then ${o.queue.join(",")}`); return new Promise<NativeNow>((r) => { loaded = r; }); },
-    play: async () => { calls.push("play"); }, pause: async () => { calls.push("pause"); }, seek: async (o: { seconds: number }) => { calls.push(`seek ${o.seconds}`); },
-    setRate: async (o: { rate: number }) => { calls.push(`rate ${o.rate}`); }, setSleep: async (o: { at: number | null }) => { calls.push(`sleep ${o.at}`); },
-    workflowChosen: async (o: { itemId: string }) => { calls.push(`chosen ${o.itemId}`); }, close: async () => { calls.push("close"); },
+    load: (o: { itemId: string; startAt: number; known: boolean; queue: readonly string[] }) => { native.loads.push({ itemId: o.itemId, startAt: o.startAt, known: o.known, queue: [...o.queue] }); return new Promise<NativeNow>((r) => { loaded = r; }); },
+    play: async () => { native.playing = true; }, pause: async () => { native.playing = false; }, seek: async () => {},
+    setRate: async () => {}, setSleep: async (o: { at: number | null }) => { native.sleepAt = o.at; },
+    workflowChosen: async (o: { itemId: string }) => { native.chosen.push(o.itemId); }, close: async () => { native.closed++; },
     now: async () => ({ ...atStart, waiting }),
     addListener: async (event: string, l: (v: never) => void) => { on[event] = l; return { remove: async () => {} }; },
   } as unknown as PurssPlayerPlugin;
-  return { plugin, calls, state: (n: NativeNow) => on.state!(n as never), position: (p: NativePosition) => on.position!(p as never), sent: (p: NativePosition) => on.sent!(p as never), answer: (n: NativeNow) => loaded!(n) };
+  return { plugin, native, state: (n: NativeNow) => on.state!(n as never), position: (p: NativePosition) => on.position!(p as never), sent: (p: NativePosition) => on.sent!(p as never), answer: (n: NativeNow) => loaded!(n) };
 }
 
 class Video implements PlayerBackend {
@@ -61,7 +69,7 @@ test("audio is left to the app's player: it gets what comes after, and the page 
   const h = make(f);
   await settle();
   await h.player.open(item({ playback: { positionSeconds: 100, durationSeconds: 600, updatedAt: "" } }), { queue: ["itm_2", "itm_3"] });
-  assert.equal(f.calls.at(-1), "load itm_1 at 98 known true then itm_2,itm_3");
+  assert.deepEqual(f.native.loads, [{ itemId: "itm_1", startAt: 98, known: true, queue: ["itm_2", "itm_3"] }], "it starts where it was left, and is told what comes after");
   f.state(playing("itm_old"));
   assert.equal(h.player.getSnapshot().now?.itemId, "itm_1", "a report of what was loaded before says nothing about this one");
   f.answer(playing("itm_1", { position: 98 }));
@@ -83,7 +91,7 @@ test("what a car started is what the page shows, also when the page starts later
   assert.deepEqual([s.now?.itemId, s.state.position, s.rate, s.sleepAt !== null], ["itm_car", 10, 1.5, true]);
   h.player.setSleepTimer(null);
   h.player.toggle();
-  assert.deepEqual(f.calls, ["sleep null", "pause"]);
+  assert.deepEqual([f.native.sleepAt, f.native.playing], [null, false], "the page's controls reach the system player");
   f.state({ item: null });
   assert.equal(h.player.getSnapshot().now, null, "the player was emptied");
 });
@@ -113,7 +121,7 @@ test("positions it records reach the page's store until the server has them; a s
   f.sent(p);
   assert.deepEqual(h.sent, ["itm_1"]);
   noteManualWorkflowChange("itm_1");
-  assert.equal(f.calls.at(-1), "chosen itm_1");
+  assert.deepEqual(f.native.chosen, ["itm_1"]);
 });
 
 test("a file it refuses has failed; unloading closes it", async () => {
@@ -124,5 +132,5 @@ test("a file it refuses has failed; unloading closes it", async () => {
   await settle();
   assert.equal(b.state().failed, true);
   b.unload();
-  assert.deepEqual([b.state(), f.calls.at(-1)], [IDLE_STATE, "close"]);
+  assert.deepEqual([b.state(), f.native.closed], [IDLE_STATE, 1]);
 });

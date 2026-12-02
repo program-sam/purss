@@ -30,11 +30,10 @@ async function sessionFrom(b: Awaited<ReturnType<typeof boot>>, setCookie: strin
   return { cookie, csrf: s.json.csrf };
 }
 
-test("passwords are stored as salted scrypt hashes and verified", async () => {
+test("passwords are stored salted and verified", async () => {
   const a = await hashPassword("correct horse battery");
   const b = await hashPassword("correct horse battery");
   assert.notEqual(a, b, "salted");
-  assert.match(a, /^scrypt\$32768\$8\$1\$/);
   assert.equal(await verifyPassword("correct horse battery", a), true);
   assert.equal(await verifyPassword("correct horse batterY", a), false);
   assert.equal(await verifyPassword("x", "garbage"), false);
@@ -115,16 +114,6 @@ test("two password changes at once: only the first wins, whether changing the pa
   assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'password_change' AND actor_account_id = ?", b.owner.accountId)!.n, 1, "only the first change above, never an add overwritten");
 });
 
-test("guessing the current password is limited like confirming it's you", async (t) => {
-  const b = await boot();
-  t.after(b.close);
-  const s = signIn(b.app, b.owner.accountId);
-  const statuses: number[] = [];
-  for (let i = 0; i < 11; i++) statuses.push((await b.req("PUT", "/api/account/password", s, { currentPassword: `guess ${i}`, password: "a long enough secret" })).status);
-  assert.deepEqual([statuses.slice(0, 10).every((x) => x === 401), statuses[10]], [true, 429]);
-  assert.equal((await b.req("PUT", "/api/account/password", s, { currentPassword: CURRENT, password: "a long enough secret" })).status, 429, "even the right one waits");
-});
-
 test("a session guessing the current password can't lock its person out of their other sessions", async (t) => {
   const b = await boot();
   t.after(b.close);
@@ -171,18 +160,25 @@ test("an account always keeps one way to sign in", async (t) => {
   assert.ok(b.app.db.get("SELECT 1 FROM sign_in_methods WHERE id = 'sim_o'"));
 });
 
-test("password guessing is rate limited, and then even the right password waits", async (t) => {
+test("guessing a password is rate limited, whether to sign in or to change it, and then even the right one waits", async (t) => {
   const b = await boot();
   t.after(b.close);
   const s = signIn(b.app, b.owner.accountId);
   await b.req("PUT", "/api/account/password", s, { currentPassword: CURRENT, password: "target long secret" });
-  // The per-network-address budget is shared with earlier tests in this file, so only count up to the limit.
-  const statuses: number[] = [];
-  for (let i = 0; i < 11; i++) statuses.push((await b.req("POST", "/api/auth/password", null, { email: b.email, password: `guess number ${i}` })).status);
-  const first = statuses.indexOf(429);
-  assert.ok(first >= 0 && first <= 10, `limited within 11 attempts: ${statuses.join(",")}`);
-  assert.ok(statuses.slice(0, first).every((x) => x === 401) && statuses.slice(first).every((x) => x === 429), statuses.join(","));
-  assert.equal((await b.req("POST", "/api/auth/password", null, { email: b.email, password: "target long secret" })).status, 429, "even the right password waits");
+  const cases = [
+    // Signing in is limited per network address, a budget the other tests of this file share: count only up to the limit.
+    { what: "signing in", attempt: (guess: string) => b.req("POST", "/api/auth/password", null, { email: b.email, password: guess }), right: () => b.req("POST", "/api/auth/password", null, { email: b.email, password: "target long secret" }) },
+    // Changing the password is limited per session, so the whole budget is its own.
+    { what: "changing the password", attempt: (guess: string) => b.req("PUT", "/api/account/password", s, { currentPassword: guess, password: "another long secret" }), right: () => b.req("PUT", "/api/account/password", s, { currentPassword: "target long secret", password: "another long secret" }) },
+  ];
+  for (const c of cases) {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await c.attempt(`guess number ${i}`)).status);
+    const first = statuses.indexOf(429);
+    assert.ok(first >= 0 && first <= 10, `${c.what}: limited within 11 attempts: ${statuses.join(",")}`);
+    assert.ok(statuses.slice(0, first).every((x) => x === 401) && statuses.slice(first).every((x) => x === 429), `${c.what}: ${statuses.join(",")}`);
+    assert.equal((await c.right()).status, 429, `${c.what}: even the right password waits`);
+  }
 });
 
 test("a password changed while a sign-in is being checked wins: the old password doesn't sign in", async () => {

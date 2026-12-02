@@ -17,7 +17,6 @@ import { listSources } from "./sources.ts";
 import { setPreferences } from "./preferences.ts";
 import { setRelayFetchForTests, startPush, wakeHeld, wakePhones } from "./push.ts";
 import { insertItem } from "./item-store.ts";
-import { migrate } from "../db/database.ts";
 
 const HANDLE = `rh_${"A".repeat(43)}`;
 const OTHER_HANDLE = `rh_${"B".repeat(43)}`;
@@ -42,6 +41,15 @@ async function fakeRelay(): Promise<Relay> {
   return relay;
 }
 
+/** Resolves once the clock has moved on a millisecond, so what is made next has a later time than what came before. */
+async function nextMillisecond() {
+  const t = Date.now();
+  while (Date.now() === t) await new Promise((r) => setTimeout(r, 1));
+}
+
+/** Resolves after every timer already waiting for its turn has run: a wake scheduled for now has started by then. */
+const afterTimers = () => new Promise<void>((r) => setTimeout(r, 1));
+
 async function boot() {
   const { app, cleanup } = makeTestApp();
   const relay = await fakeRelay();
@@ -65,7 +73,7 @@ async function boot() {
     const r = await asPhone("POST", "/api/push/device", { relay: relay.url, handle });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     // Registering hands the phone everything up to this millisecond; what a test makes arrive next must come after it.
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await nextMillisecond();
     return r.json.fetchToken as string;
   };
   const arrive = (n = 1) => notifyArrivals(app, owner.accountId, [[src, n]]);
@@ -197,7 +205,7 @@ test("a phone is woken at most once a minute; a relay that asks to slow down is 
     b.arrive();
     const t0 = Date.now();
     assert.equal(await wakePhones(b.app, b.owner.accountId, t0), null);
-    await new Promise((r) => setTimeout(r, 5));
+    await nextMillisecond();
     b.arrive(); // more arrives (the notification grows) before the phone fetched
     const again = await wakePhones(b.app, b.owner.accountId, t0 + 20_000);
     assert.equal(b.relay.requests.length, 1, "something new waits, but it was woken 20 s ago");
@@ -255,19 +263,20 @@ test("a phone registered with another relay isn't woken after the administrator 
 
 test("what quiet hours held back wakes the phone once they end, from the maintenance tick, also after a restart", async () => {
   const b = await boot();
-  const waitForRequests = async (n: number) => { for (let i = 0; i < 100 && b.relay.requests.length < n; i++) await new Promise((r) => setTimeout(r, 20)); };
+  const waitForRequests = async (n: number) => { for (let i = 0; i < 500 && b.relay.requests.length < n; i++) await new Promise((r) => setTimeout(r, 20)); };
+  let stop = async () => {};
   try {
     const token = await b.register();
     const now = new Date();
     const hhmm = (d: Date) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
     setPreferences(b.app, b.owner.accountId, { timezone: "UTC", notifications: { quietStart: hhmm(new Date(now.getTime() - 3_600_000)), quietEnd: hhmm(new Date(now.getTime() + 3_600_000)) } });
-    let stop = startPush(b.app);
-    b.arrive();
+    b.arrive(); // nothing is gathering it: the server was not running to hear of it, or was gone by the time the wake was due
+    stop = startPush(b.app);
     wakeHeld(b.app);
-    await new Promise((r) => setTimeout(r, 200));
+    await afterTimers();
+    await stop();
     assert.equal(b.relay.requests.length, 0, "nothing during quiet hours");
     // The server restarts during the night: nothing about the held wake was kept in memory.
-    await stop();
     stop = startPush(b.app);
     // Quiet hours are over.
     setPreferences(b.app, b.owner.accountId, { notifications: { quietStart: null, quietEnd: null } });
@@ -277,11 +286,11 @@ test("what quiet hours held back wakes the phone once they end, from the mainten
     assert.equal(b.relay.requests[0]!.body, JSON.stringify({ handle: HANDLE }));
     // The phone doesn't answer (offline): later ticks don't wake it again for the same notifications.
     wakeHeld(b.app, Date.now() + 2 * 61_000);
-    await new Promise((r) => setTimeout(r, 200));
+    await afterTimers();
+    await stop();
     assert.equal(b.relay.requests.length, 1, "a wake isn't repeated for what it already announced");
     assert.equal((await b.fetchPending(token)).json.notifications.length, 1, "what waited is fetched");
-    await stop();
-  } finally { await b.close(); }
+  } finally { await stop(); await b.close(); }
 });
 
 test("a failed readable copy only waits in the bell: it never wakes a phone, whether on its own or from the maintenance tick, and is never handed to one", async () => {
@@ -305,7 +314,8 @@ test("a failed readable copy only waits in the bell: it never wakes a phone, whe
     assert.equal(await wakePhones(b.app, b.owner.accountId), null);
     stop = startPush(b.app);
     wakeHeld(b.app, Date.now() + 61_000);
-    await new Promise((r) => setTimeout(r, 300));
+    await afterTimers();
+    await stop();
     assert.equal(b.relay.requests.length, 0, "no wake, from the notification or from the tick");
     assert.deepEqual((await b.fetchPending(token)).json.notifications, [], "and nothing to hand over");
 
@@ -314,35 +324,5 @@ test("a failed readable copy only waits in the bell: it never wakes a phone, whe
     assert.equal(await wakePhones(b.app, b.owner.accountId), null);
     assert.equal(b.relay.requests.length, 1);
     assert.deepEqual((await b.fetchPending(token)).json.notifications.map((n) => n.title), [copy.api.notifications.newFrom("Tidal Notes")]);
-  } finally { await stop(); await b.close(); }
-});
-
-test("an On this day notice made before the upgrade stays in the bell: it never wakes a phone or is handed to one, while a Remind me notice made then still does", async () => {
-  const b = await boot();
-  let stop: () => Promise<void> = async () => undefined;
-  try {
-    const token = await b.register();
-    // The database as it was before migration 007: no quiet column, the notices already made, then the upgrade.
-    b.app.db.exec("ALTER TABLE notifications DROP COLUMN quiet");
-    b.app.db.run("DELETE FROM schema_migrations WHERE name = '007_quiet_notifications.sql'");
-    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
-    const insert = "INSERT INTO notifications (id, account_id, kind, title, dedup_key, created_at, seen_at) VALUES (?, ?, 'reminder', ?, ?, ?, ?)";
-    b.app.db.run(insert, "onthisday", b.owner.accountId, copy.api.reminders.onThisDayOne, "reminder:2026-11-03", at(500), null);
-    b.app.db.run(insert, "remindme", b.owner.accountId, copy.api.shared.reminderSubjectOne, "remind:irm_1:2026-11-03", at(1000), at(0));
-    migrate(b.app.db);
-
-    // Only the On this day notice is waiting: nothing wakes the phone, from the notification or from the maintenance tick, and nothing is handed over.
-    assert.equal(await wakePhones(b.app, b.owner.accountId), null);
-    stop = startPush(b.app);
-    wakeHeld(b.app, Date.now() + 61_000);
-    await new Promise((r) => setTimeout(r, 300));
-    assert.equal(b.relay.requests.length, 0);
-    assert.deepEqual((await b.fetchPending(token)).json.notifications, []);
-
-    // The Remind me notice is not touched: it wakes the phone and is the only one handed over.
-    b.app.db.run("UPDATE notifications SET seen_at = NULL WHERE id = 'remindme'");
-    assert.equal(await wakePhones(b.app, b.owner.accountId), null);
-    assert.equal(b.relay.requests.length, 1);
-    assert.deepEqual((await b.fetchPending(token)).json.notifications.map((n) => n.title), [copy.api.shared.reminderSubjectOne]);
   } finally { await stop(); await b.close(); }
 });

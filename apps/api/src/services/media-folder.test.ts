@@ -57,7 +57,7 @@ test("a link at the media folder's name is removed and what it points to is left
   assert.equal(readFileSync(path.join(elsewhere, "a.mp3"), "utf8"), "a file on another disk");
 });
 
-test("starting the API on an installation that saved media releases the ledger and removes the files, once", () => {
+test("starting the API on an installation that saved media removes the files, and a second start finds nothing left", () => {
   const dataDir = tmp("install");
   const files = oldMediaFolder(dataDir);
 
@@ -69,8 +69,15 @@ test("starting the API on an installation that saved media releases the ledger a
   } finally {
     app.db.close();
   }
-  const again = quiet(() => createApp(loadConfig({ PURSS_DATA_DIR: dataDir })));
+  // Started again, there is no folder left to remove, and it says nothing.
+  const logs: string[] = [];
+  const real = console.log;
+  console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
+  let again: ReturnType<typeof createApp>;
+  try { again = createApp(loadConfig({ PURSS_DATA_DIR: dataDir })); } finally { console.log = real; }
   try {
+    assert.equal(existsSync(path.join(dataDir, "media")), false);
+    assert.deepEqual(logs.filter((l) => /media/.test(l)), []);
   } finally {
     again.db.close();
   }

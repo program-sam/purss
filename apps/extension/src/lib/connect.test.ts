@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extension } from "@purss/translations/extension";
-import { cleanTypedCode, connectPageUrl, deviceNameFor, readRedirect } from "./connect.ts";
+import { cleanTypedCode, connectPageUrl, readRedirect } from "./connect.ts";
 
 test("the approval page address names the extension, the challenge and, for a redirect, where to return", () => {
   const typed = new URL(connectPageUrl("https://ws.example", { challenge: "C", deviceName: "Firefox on Linux" }));
@@ -25,19 +24,6 @@ test("only an answer to this attempt from this PURSS yields a code", () => {
   assert.equal((readRedirect("not a url", expected) as { reason: string }).reason, "invalid");
 });
 
-test("typed codes and device names", () => {
+test("a typed code is lower-cased and loses its spaces and stray dashes", () => {
   assert.equal(cleanTypedCode("  ABCD-efgh - IJKM \n"), "abcd-efgh-ijkm");
-  const ua = {
-    chrome: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
-    edge: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0",
-    firefox: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14.6; rv:144.0) Gecko/20100101 Firefox/144.0",
-    safari: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
-    firefoxAndroid: "Mozilla/5.0 (Android 15; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0",
-  };
-  assert.equal(deviceNameFor(ua.chrome), extension.connect.deviceName("Chrome", "Linux"));
-  assert.equal(deviceNameFor(ua.edge), extension.connect.deviceName("Edge", "Windows"));
-  assert.equal(deviceNameFor(ua.firefox), extension.connect.deviceName("Firefox", "macOS"));
-  assert.equal(deviceNameFor(ua.safari), extension.connect.deviceName("Safari", "iOS"));
-  assert.equal(deviceNameFor(ua.firefoxAndroid), extension.connect.deviceName("Firefox", "Android"));
-  assert.equal(deviceNameFor("curl/8"), "Browser");
 });

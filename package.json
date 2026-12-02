@@ -11,10 +11,10 @@
     "packages/*"
   ],
   "scripts": {
-    "check": "node scripts/check-workspace.ts && tsc -p tsconfig.json && oxlint --type-aware --deny-warnings",
-    "test": "node --test --test-concurrency=4 \"scripts/*.test.ts\" \"packages/*/src/**/*.test.ts\" \"apps/*/src/**/*.test.ts\"",
+    "check": "node scripts/test-preflight.ts && node scripts/check-workspace.ts && tsc -p tsconfig.json && oxlint --type-aware --deny-warnings",
+    "test": "node scripts/test-preflight.ts && node --test --test-concurrency=4 \"scripts/*.test.ts\" \"packages/*/src/**/*.test.ts\" \"apps/*/src/**/*.test.ts\"",
     "test:engine": "node --test --test-concurrency=1 \"tests/engine/*.test.ts\"",
-    "test:e2e": "npm run build && npm run build:extension && node tests/acceptance/run.ts && node tests/acceptance/offline.ts && node tests/acceptance/home.ts && node tests/acceptance/rtl.ts && node tests/acceptance/limits.ts && node tests/acceptance/connect.ts && node tests/acceptance/oauth.ts && node tests/acceptance/media.ts && node tests/acceptance/eink.ts && node tests/acceptance/email.ts && node tests/acceptance/send.ts && node tests/acceptance/google.ts && node tests/acceptance/extension.ts",
+    "test:e2e": "npm run build && npm run build:extension && node tests/acceptance/all.ts",
     "translations:native": "node scripts/native-translations.ts",
     "dev": "node scripts/dev.ts",
     "build": "npm run build -w @purss/web -w @purss/site",

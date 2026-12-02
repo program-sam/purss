@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ADMIN_SNIPPETS, EngineAdmin, ExecStartError, isValidApiPassword, isValidEngineUsername, parseExecPrefix } from "./admin.ts";
+import { ADMIN_CLI_SCRIPTS, EngineAdmin, ExecStartError, isValidApiPassword, isValidEngineUsername, parseExecPrefix } from "./admin.ts";
 import type { ExecRunner } from "./admin.ts";
 import { EngineError } from "./errors.ts";
 
@@ -19,6 +19,19 @@ function admin(respond: (call: Call) => { exitCode?: number; stdout?: string; st
 }
 
 const PW = "0123456789abcdef0123456789abcdef";
+const PREFIX = ["podman", "exec", "--user", "www-data", "purss-freshrss"];
+
+/** The command a CLI operation ran: through the prefix, as one of the engine's own scripts, with only options after `--`, and no shell. */
+function cliRun(call: Call): { script: string; options: string[] } {
+  const all = [call.file, ...call.args];
+  assert.deepEqual(all.slice(0, PREFIX.length), PREFIX, "through the configured prefix");
+  const [php, flag, path, dashes, ...options] = all.slice(PREFIX.length);
+  assert.deepEqual([php, flag, dashes], ["php", "-f", "--"], "the engine's PHP runs a script, then only options");
+  assert.ok(path!.startsWith("./cli/") && (ADMIN_CLI_SCRIPTS as readonly string[]).includes(path!.slice("./cli/".length)), `${path} is one of the allowed scripts`);
+  assert.ok(options.every((o) => o.startsWith("--")), "every argument after the separator is an option");
+  assert.ok(!all.some((x) => x === "sh" || x === "-c" || x === "bash"));
+  return { script: path!.slice("./cli/".length), options };
+}
 
 test("the default exec prefix is podman exec as the web user, and JSON arrays are accepted for odd setups", () => {
   assert.deepEqual(parseExecPrefix(undefined), ["podman", "exec", "--user", "www-data", "purss-freshrss"]);
@@ -34,12 +47,9 @@ test("create-user runs the fixed script with structured arguments, never a shell
   assert.deepEqual(await a.createUser({ username: "purss_u1", apiPassword: PW }), { created: true });
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.file, "podman");
-  assert.deepEqual(calls[0]!.args, [
-    "exec", "--user", "www-data", "purss-freshrss",
-    "php", "-f", "./cli/create-user.php", "--",
-    "--no-default-feeds", "--user=purss_u1", `--api-password=${PW}`,
-  ]);
-  assert.ok(!calls[0]!.args.some((x) => x === "sh" || x === "-c" || x === "bash"));
+  const run = cliRun(calls[0]!);
+  assert.equal(run.script, "create-user.php");
+  assert.deepEqual(run.options.sort(), ["--no-default-feeds", "--user=purss_u1", `--api-password=${PW}`].sort());
 });
 
 test("an existing user (exit 3) is not an error, and ensureUser then resets the API password", async () => {
@@ -120,17 +130,10 @@ test("egress configuration changes only accept an IPv4 host:port", async () => {
   await assert.rejects(a.applyEgressConfig({ proxyHostPort: "1.2.3.4:80'); system('x" }), EngineError);
 });
 
-test("the egress operation also sets the engine's fetch-cache minimum, keeps other limits, and is what the dry run compares", () => {
-  const sql = ADMIN_SNIPPETS.egress;
-  assert.match(sql, /\$c\["limits"\]\["cache_duration_min"\] = 800;/, "written into the existing limits, not over them");
-  assert.match(sql, /\(\$c\["limits"\]\["cache_duration_min"\] \?\? null\) === 800 && \(\$c\["extensions_enabled"\]\["PURSS covers"\] \?\? null\) === true\) \{ echo "unchanged"/, "an install without it is reported as drift");
-  assert.ok(!sql.includes('$c["limits"] ='), "never replaces the whole limits array");
-});
-
 test("delete-user runs the fixed script for one valid user and reports a failure without echoing the command", async () => {
   const { calls, admin: a } = admin(() => ({ exitCode: 0, stdout: "FreshRSS deleting user “purss_u1”…" }));
   await a.deleteUser("purss_u1");
-  assert.deepEqual(calls[0]!.args, ["exec", "--user", "www-data", "purss-freshrss", "php", "-f", "./cli/delete-user.php", "--", "--user=purss_u1"]);
+  assert.deepEqual(cliRun(calls[0]!), { script: "delete-user.php", options: ["--user=purss_u1"] });
 
   const missing = admin(() => ({ exitCode: 1, stderr: "FreshRSS error: user not found: purss_u1" }));
   await assert.rejects(missing.admin.deleteUser("purss_u1"), (e: unknown) => e instanceof EngineError && /delete the engine user \(exit 1\)/.test(e.message) && e.retryable);

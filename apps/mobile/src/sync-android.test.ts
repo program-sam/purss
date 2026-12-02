@@ -33,10 +33,14 @@ test("the FOSS sync removes the push project, dependency, and reflective registr
   }
 });
 
-test("a full sync keeps the Capacitor push dependency and registration", () => {
+test("the full-sync check accepts a tree with the push dependency and registration, and refuses one the FOSS sync stripped", () => {
   const root = generatedAndroid();
   try {
-    verifyFullAndroid(root);
+    assert.doesNotThrow(() => verifyFullAndroid(root));
+    prepareFossAndroid(root);
+    assert.throws(() => verifyFullAndroid(root), /Full sync must include the Capacitor push dependency/);
+    writeFileSync(path.join(root, "app/capacitor.build.gradle"), "dependencies {\n  implementation project(':capacitor-push-notifications')\n}\n");
+    assert.throws(() => verifyFullAndroid(root), /Full sync must register the Capacitor push plugin/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

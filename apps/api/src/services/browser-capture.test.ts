@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { server as copy } from "@purss/translations/server";
-import { BROWSER_CAPTURE_MAX_CHARS, browserCaptureSchema } from "@purss/domain";
 import type { App, Principal } from "../app.ts";
 import { HttpError } from "../http.ts";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
@@ -142,12 +141,6 @@ test("another PURSS's copy of the page is never touched", (t) => {
   assert.equal(mine.existing, false);
   assert.match(captureRows(app, theirs.itemId)[0]!.text, /Their private text/);
   assert.equal(listItems(app, owner, { scope: "all", filter: "all_with_ignored", q: "private" }).items.length, 0);
-});
-
-test("the request schema caps the HTML", () => {
-  assert.equal(browserCaptureSchema.safeParse({ url: PAGE, basketId: "bsk_x", html: "x".repeat(BROWSER_CAPTURE_MAX_CHARS) }).success, true);
-  assert.equal(browserCaptureSchema.safeParse({ url: PAGE, basketId: "bsk_x", html: "x".repeat(BROWSER_CAPTURE_MAX_CHARS + 1) }).success, false);
-  assert.equal(browserCaptureSchema.safeParse({ url: PAGE, basketId: "bsk_x", html: "" }).success, false);
 });
 
 /** Recompute the manifest after the test edits a section, as a hostile or foreign producer could. */

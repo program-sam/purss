@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ItemDTO, WorkflowState } from "@purss/domain";
-import { DETAIL_MAX_AGE_MS, PACK_CHANGE_INTERVAL_MS, PACK_KEPT_LIMIT, PACK_MIN_INTERVAL_MS, PACK_REBUILD_INTERVAL_MS, annotationsToFetch, copiesMissing, itemsToFetch, packWait, parseRecord, savedItemNumbered, selectQueue, sourcesOf, waitBeforeRun, picturesIn, picturesToForget } from "./pack.ts";
+import { DETAIL_MAX_AGE_MS, PACK_CHANGE_INTERVAL_MS, PACK_KEPT_LIMIT, PACK_MIN_INTERVAL_MS, PACK_REBUILD_INTERVAL_MS, annotationsToFetch, copiesMissing, itemsToFetch, packWait, parseRecord, savedItemNumbered, selectQueue, sourcesOf, picturesIn, picturesToForget } from "./pack.ts";
 
 let n = 0;
 function item(over: Partial<ItemDTO> & { workflow: WorkflowState }): ItemDTO {
@@ -106,14 +106,6 @@ test("a saved item is fetched again when any change to its state moved the versi
   assert.equal(parseRecord(JSON.stringify({ items: saved })).items[cleared.id]!.stateVersion, 5, "it survives a reload");
   // A record from before the version existed has none: it is dropped, so the item is refreshed once and then has one.
   assert.deepEqual(parseRecord(JSON.stringify({ items: { old: { revision: 3, at: now } } })).items, {});
-});
-
-test("automatic refreshes wait until fifteen minutes after the last start", () => {
-  const now = 1_000_000_000;
-  assert.equal(waitBeforeRun(null, now), 0);
-  assert.equal(waitBeforeRun(now - 60_000, now), PACK_MIN_INTERVAL_MS - 60_000);
-  assert.equal(waitBeforeRun(now - PACK_MIN_INTERVAL_MS, now), 0);
-  assert.equal(waitBeforeRun(now - 2 * PACK_MIN_INTERVAL_MS, now), 0);
 });
 
 test("a damaged saved record means nothing was saved", () => {

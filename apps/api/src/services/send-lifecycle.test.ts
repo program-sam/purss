@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
-import { newId } from "@purss/domain";
+import { SEND_CARDS_MAX, SEND_PEOPLE_MAX, newId } from "@purss/domain";
 import { bootSend, library, person, removeAccount } from "../send-testing.ts";
+import { batch, entry, makeSource } from "../testing.ts";
+import { applySyncBatch } from "./sync.ts";
 import type { SendBoot } from "../send-testing.ts";
 import { rowsMentioning } from "../deletion-testing.ts";
 import { prepareSend, recipientKey, sendHold, sendOff, setSendHold } from "./send-keys.ts";
@@ -90,9 +92,11 @@ test("deleting a recipient: cards, blocks and remembered addresses go; an addres
   assert.equal(count(b, "received_cards"), 1, "only the card he made for her remains, and it is hers");
 });
 
-const exported = async (app: App, p: Parameters<typeof streamExport>[1]) => {
+/** The export as text and as a document; `during` runs once, after the first chunk has gone out. */
+const exported = async (app: App, p: Parameters<typeof streamExport>[1], during?: () => void) => {
   const parts: string[] = [];
-  await streamExport(app, p, (c) => { parts.push(c); });
+  let first = true;
+  await streamExport(app, p, (c) => { parts.push(c); if (first && during) { first = false; during(); } });
   const text = parts.join("");
   return { text, doc: JSON.parse(text) };
 };
@@ -187,6 +191,75 @@ test("a hostile archive's cards are cleaned and their addresses checked again; r
   assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM send_people WHERE account_id = ?", off.accountId)!.n, 0);
 });
 
+const insertPerson = (b: SendBoot, accountId: string, n: number) => b.app.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES (?, ?, ?, ?)", `spl_${String(n).padStart(26, "0")}`, accountId, `friend${n}@example.org`, new Date(Date.now() - n * 1000).toISOString());
+const insertCard = (b: SendBoot, accountId: string, n: number) => b.app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES (?, ?, ?, 'item', ?, 'Ada', 'ada@example.org', ?, ?)",
+  `crd_${String(n).padStart(26, "0")}`, accountId, `snd_${String(n).padStart(26, "0")}`, JSON.stringify({ kind: "item", title: `Card ${n}`, summary: null, itemKind: "article", url: `https://example.org/p/${n}`, host: "example.org", source: null, followAddress: null, publishedAt: null }), new Date(Date.now() - n * 1000).toISOString(), new Date(Date.now() + 86400_000).toISOString());
+
+test("the export reads Send's sections inside its snapshot: nothing added or removed meanwhile shows in it", async (t) => {
+  const b = await bootSend();
+  t.after(b.close);
+  const ben = person(b.app, { name: "Ben", email: "ben@example.org" });
+  for (let n = 0; n < 5; n++) { insertPerson(b, ben.accountId, n); insertCard(b, ben.accountId, n); }
+  // A big item so the export has flushed a chunk (and the test's writer runs) before it reaches Send's sections.
+  makeSource(b.app, ben, "Big", "feed/big");
+  applySyncBatch(b.app, ben.engineUserId, batch([entry("feed/big", { title: "Big post", contentHtml: `<p>${"words ".repeat(40_000)}</p>` })]));
+  const doc = (await exported(b.app, ben, () => { insertPerson(b, ben.accountId, 100); insertCard(b, ben.accountId, 100); b.app.db.run("DELETE FROM send_people WHERE address = 'friend0@example.org'"); })).doc;
+  assert.deepEqual(doc.sendPeople.map((p: any) => p.address).sort(), [0, 1, 2, 3, 4].map((n) => `friend${n}@example.org`), "as the snapshot saw them");
+  assert.equal(doc.sendCards.length, 5);
+  assert.ok(b.app.db.get("SELECT 1 FROM send_people WHERE address = 'friend100@example.org'") && !b.app.db.get("SELECT 1 FROM send_people WHERE address = 'friend0@example.org'"), "the live list did change meanwhile");
+});
+
+test("export and import hold to the same bounds: all of a full set goes out and comes back, and what an import leaves out is counted", async (t) => {
+  const full = await bootSend();
+  t.after(full.close);
+  const zed = person(full.app, { name: "Zed", email: "zed@example.org" });
+  for (let n = 0; n < SEND_PEOPLE_MAX + 20; n++) insertPerson(full, zed.accountId, n);
+  for (let n = 0; n < SEND_CARDS_MAX; n++) insertCard(full, zed.accountId, n);
+  const big = (await exported(full.app, zed)).doc;
+  assert.deepEqual([big.sendPeople.length, big.sendCards.length], [SEND_PEOPLE_MAX, SEND_CARDS_MAX], "the export holds what the list holds, to the bound");
+  const into = await bootSend();
+  t.after(into.close);
+  const yan = person(into.app, { name: "Yan", email: "yan@example.org" });
+  const result = applyImport(into.app, yan, stageImport(into.app, yan, rebuild(big)).token);
+  assert.deepEqual([result.created.sendPeople, result.created.sendCards, result.leftOut], [SEND_PEOPLE_MAX, SEND_CARDS_MAX, { sendPeople: 0, sendCards: 0 }], "all of it comes back, none of it left out");
+  assert.equal(count(into, "received_cards WHERE account_id = ?", yan.accountId), SEND_CARDS_MAX);
+
+  // Nothing is dropped without being counted: what is not an address or a card, or has expired, or doesn't fit.
+  const card = (title: string, over: Record<string, unknown> = {}) => ({
+    card: { kind: "item", title, summary: null, itemKind: null, url: "https://example.org/x", host: "example.org", source: null, followAddress: null, publishedAt: null },
+    sender: { name: "Ada", address: "ada@example.org" }, note: null, receivedAt: nowIso(), expiresAt: new Date(Date.now() + 86400_000).toISOString(), handledAt: null, ...over,
+  });
+  const odd = rebuild({ ...(await exported(into.app, yan)).doc, sendPeople: [{ address: "fine@example.org", lastSentAt: nowIso() }, { address: "not an address", lastSentAt: nowIso() }],
+    sendCards: [card("Fine"), card("‮"), { ...card("Bad sender"), sender: { name: "A", address: "nope" } }, card("Old", { expiresAt: "2001-01-01T00:00:00.000Z" })] });
+  const fresh = person(into.app, { name: "Fresh", email: "fresh@example.org" });
+  const oddResult = applyImport(into.app, fresh, stageImport(into.app, fresh, odd).token);
+  assert.deepEqual([oddResult.created.sendPeople, oddResult.created.sendCards, oddResult.leftOut], [1, 1, { sendPeople: 1, sendCards: 3 }]);
+});
+
+test("past the card bound no card is made and the email still goes; an export that must leave cards out says so in its manifest", async (t) => {
+  const b = await bootSend();
+  t.after(b.close);
+  const ada = person(b.app, { name: "Ada" });
+  const ben = person(b.app, { name: "Ben", email: "ben@example.org" });
+  for (let n = 0; n < SEND_CARDS_MAX - 1; n++) insertCard(b, ben.accountId, n);
+  await b.send(ada, { targetId: library(b.app, ada).itemIds[0]!, address: "ben@example.org" });
+  await b.flush();
+  assert.equal(count(b, "received_cards WHERE account_id = ?", ben.accountId), SEND_CARDS_MAX, "the last card that fits is made");
+  await b.send(ada, { targetId: library(b.app, ada).itemIds[0]!, address: "ben@example.org" });
+  await b.flush();
+  assert.equal(count(b, "received_cards WHERE account_id = ?", ben.accountId), SEND_CARDS_MAX, "past it none is");
+  assert.equal(count(b, "notifications WHERE kind = 'sent' AND account_id = ?", ben.accountId), 1, "and no notification");
+  assert.deepEqual(b.box.sent.map((m) => m.to), ["ben@example.org", "ben@example.org"], "but both emails went");
+
+  // An export that has to leave some out (more rows than the bound, which dispatch and import never make) says so.
+  assert.equal((await exported(b.app, ben)).doc.manifest.leftOut, undefined, "nothing left out, nothing said");
+  insertCard(b, ben.accountId, 5000);
+  insertCard(b, ben.accountId, 5001);
+  const doc = (await exported(b.app, ben)).doc;
+  assert.equal(doc.sendCards.length, SEND_CARDS_MAX);
+  assert.deepEqual(doc.manifest.leftOut, { sendPeople: 0, sendCards: 2 });
+});
+
 test("Send's key: made at the first start, fingerprinted; a key that changes or goes missing puts Send on hold, and an administrator clears it", async (t) => {
   const b = await bootSend();
   t.after(b.close);
@@ -272,7 +345,7 @@ test("a restore drops what was waiting to go and puts Send on hold until an admi
   assert.equal(sendOff(app), "hold");
 });
 
-test("C10: a restore does everything to a staged copy, which becomes product.db in one rename, so an interrupted restore leaves nothing to start; and every old link stops", async (t) => {
+test("a restore does everything to a staged copy, which becomes product.db in one rename, so an interrupted restore leaves nothing to start; and every old link stops", async (t) => {
   const b = await bootSend();
   t.after(b.close);
   const ada = person(b.app, { name: "Ada" });
@@ -323,7 +396,7 @@ test("C10: a restore does everything to a staged copy, which becomes product.db 
   assert.equal(JSON.parse(restored.get<{ value: string }>("SELECT value FROM installation WHERE key = 'send_hold'")!.value).reason, "restore");
 });
 
-test("C11: clearing a hold on a changed key drops the waiting mail made under the old one and says so, and never an opt-out or a block; with the original key back it drops nothing, unless the hold is a restore", async (t) => {
+test("clearing a hold on a changed key drops the waiting mail made under the old one and says so, and never an opt-out or a block; with the original key back it drops nothing, unless the hold is a restore", async (t) => {
   const b = await bootSend();
   t.after(b.close);
   const admin = person(b.app, { admin: true, name: "Root" });

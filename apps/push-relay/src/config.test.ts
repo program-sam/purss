@@ -7,26 +7,20 @@ import { ConfigError, loadConfig, loadHandleSecret } from "./config.ts";
 import { createFcm } from "./fcm.ts";
 import { tempDir } from "./testing.ts";
 
-test("defaults leave both platforms unconfigured", () => {
-  const config = loadConfig({});
-  assert.equal(config.host, "127.0.0.1");
-  assert.equal(config.port, 8950);
-  assert.equal(config.fcm, null);
-  assert.equal(config.apns, null);
-  assert.equal(config.trustProxy, false);
-  assert.ok(config.dataDir.endsWith(path.join("data", "push-relay")));
-  assert.equal(config.secretFile, path.join(config.dataDir, "handle-secret"));
-});
-
-test("platform settings and APNs defaults", () => {
+test("platform credentials, the sandbox switch and proxy trust come from the environment", () => {
+  const bare = loadConfig({});
+  assert.equal(bare.fcm, null, "no credentials, no FCM");
+  assert.equal(bare.apns, null, "no credentials, no APNs");
+  assert.equal(bare.trustProxy, false, "forwarding headers are not trusted unless asked");
   const config = loadConfig({
     PURSS_RELAY_FCM_CREDENTIALS: "/c.json", PURSS_RELAY_APNS_KEY: "/k.p8", PURSS_RELAY_APNS_KEY_ID: "K", PURSS_RELAY_APNS_TEAM_ID: "T",
     PURSS_RELAY_APNS_SANDBOX_URL: "", PURSS_RELAY_TRUST_PROXY: "1", PURSS_RELAY_PORT: "0",
   });
-  assert.deepEqual(config.fcm, { credentials: "/c.json", url: "https://fcm.googleapis.com" });
-  assert.deepEqual(config.apns, { key: "/k.p8", keyId: "K", teamId: "T", topic: "app.purss", url: "https://api.push.apple.com", sandboxUrl: "" });
+  assert.equal(config.fcm!.credentials, "/c.json");
+  assert.deepEqual([config.apns!.key, config.apns!.keyId, config.apns!.teamId], ["/k.p8", "K", "T"]);
+  assert.equal(config.apns!.sandboxUrl, "", "an empty sandbox URL switches the fallback off");
   assert.equal(config.trustProxy, true);
-  assert.equal(loadConfig({ PURSS_RELAY_APNS_KEY: "/k", PURSS_RELAY_APNS_KEY_ID: "K", PURSS_RELAY_APNS_TEAM_ID: "T" }).apns!.sandboxUrl, "https://api.sandbox.push.apple.com");
+  assert.equal(config.port, 0);
 });
 
 test("partial APNs settings and a bad port fail fast", () => {

@@ -1,30 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { crc32, inflateRawSync } from "node:zlib";
+import { unzip } from "./unzip-testing.ts";
 import { zip } from "./zip.ts";
-
-/** Read a ZIP through its central directory, as unzip tools do. */
-function unzip(buf: Buffer): Map<string, Buffer> {
-  const end = buf.length - 22;
-  assert.equal(buf.readUInt32LE(end), 0x06054b50);
-  const count = buf.readUInt16LE(end + 10);
-  let p = buf.readUInt32LE(end + 16);
-  const out = new Map<string, Buffer>();
-  for (let i = 0; i < count; i++) {
-    assert.equal(buf.readUInt32LE(p), 0x02014b50);
-    const csize = buf.readUInt32LE(p + 20);
-    const nameLen = buf.readUInt16LE(p + 28);
-    const local = buf.readUInt32LE(p + 42);
-    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
-    assert.equal(buf.readUInt32LE(local), 0x04034b50);
-    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-    const data = inflateRawSync(buf.subarray(start, start + csize));
-    assert.equal(crc32(data), buf.readUInt32LE(p + 16), `${name} checksum`);
-    out.set(name, data);
-    p += 46 + nameLen;
-  }
-  return out;
-}
 
 test("a zip holds every file intact, in name order, and the same input gives the same bytes", () => {
   const files = [

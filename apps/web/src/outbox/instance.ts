@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
 const TIMEOUT_MS = 20_000;
 const signal = () => (typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(TIMEOUT_MS) : undefined);
 
-const sender: Sender = {
+export const sender: Sender = {
   workflow: (itemId, workflow, expectedRevision, playback) =>
     api<StateChangeResult>(`/api/items/${enc(itemId)}/state`, { method: "PATCH", body: {
       workflow, expectedRevision,

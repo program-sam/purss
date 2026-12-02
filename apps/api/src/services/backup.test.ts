@@ -206,33 +206,3 @@ test("the command-line scripts work end to end", async (t) => {
   assert.throws(() => run("backup.ts", ["--nonsense"]), (e: any) => /Unknown option/.test(String(e.stderr)));
   copyFileSync(path.join(target, "product.db"), path.join(tmp("x"), "product.db")); // the restored file is a plain, openable database
 });
-
-test("a backup holds the database and no media files; one made when the server still saved media restores without them", async (t) => {
-  const { app, p, cleanup } = source();
-  t.after(cleanup);
-  // A media folder left in the data directory is not part of a backup.
-  const folder = path.join(app.config.dataDir, "media", p.accountId);
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(path.join(folder, "med_0123456789abcdefghjkmnpqrs"), "leftover");
-  const before = usedBytes(app, p.accountId);
-
-  const { dir, manifest } = await createBackup({ dataDir: app.config.dataDir, outDir: tmp("out") });
-  assert.deepEqual(manifest.files.map((f) => f.name), ["product.db"], "only the database");
-  assert.equal("saved_media" in manifest.counts, false);
-
-  // An earlier version's backup lists each saved file by account and id. They are neither read nor restored,
-  // so a damaged or missing one doesn't stop the restore.
-  const old = manifestOf(dir);
-  const rel = `media/${p.accountId}/med_0123456789abcdefghjkmnpqrs`;
-  old.files.push({ name: rel, bytes: 8, sha256: createHash("sha256").update("leftover").digest("hex") });
-  writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(old));
-  const target = path.join(tmp("target"), "data");
-  const report = await restoreBackup({ backupDir: dir, dataDir: target });
-  assert.equal(existsSync(path.join(target, "media")), false, "no media folder comes back");
-  assert.equal("mediaFilesRestored" in report, false);
-  assert.deepEqual(report.usageDifferences, []);
-  const db = openDatabase(path.join(target, "product.db"));
-  try {
-    assert.equal(usedBytes({ db, config: loadConfig({ PURSS_DATA_DIR: target }), events: app.events, serviceToken: "" }, p.accountId), before);
-  } finally { db.close(); }
-});

@@ -35,6 +35,18 @@ async function fixture() {
   return { app, p, read, empty, typed, cleanup };
 }
 
+/** The addresses and titles of the links a list holds, as a person reading it would see them (HTML's escapes undone). */
+const unescapeHtml = (text: string) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+const htmlLinks = (html: string) => [...html.matchAll(/<a\b([^>]*)>(.*?)<\/a>/g)].map((m) => ({ tag: m[1]!, href: unescapeHtml(/\bhref="([^"]*)"/.exec(m[1]!)![1]!), text: unescapeHtml(m[2]!) }));
+const markdownLinks = (md: string) => [...md.matchAll(/^- \[(.+?)\]\((\S+?)\)(.*)$/gm)].map((m) => ({ text: m[1]!, href: m[2]!, rest: m[3]! }));
+/** What each kept link is, as its address and title, in no particular order. */
+const KEPT_LINKS = [
+  ["https://example.org/tides?a=1&b=2", "Tides & currents"],
+  ["https://example.org/sea%20(1)", "مقال عن البحر"],
+  ["https://example.org/essay", "An essay"],
+  ["https://example.org/x", "Hand-titled"],
+];
+
 test("the HTML list names every basket, links each kept item to its original and says what it is", async (t) => {
   const { app, p, cleanup } = await fixture();
   t.after(cleanup);
@@ -43,27 +55,33 @@ test("the HTML list names every basket, links each kept item to its original and
   assert.match(html, /<meta charset="utf-8">/);
   assert.ok(html.includes(`<h1>${keptLinksExport.heading}</h1>`));
   assert.ok(html.includes(`${keptLinksExport.exported("2026-11-05")} ${inHtml(keptLinksExport.note)}`));
-  assert.match(html, /<h2 dir="auto">To read &lt;later&gt;<\/h2>/, "basket names are escaped");
-  assert.match(html, new RegExp(String.raw`<a dir="auto" href="https://example\.org/tides\?a=1&amp;b=2" rel="noopener noreferrer">Tides &amp; currents</a> <span class="meta" dir="auto">Quiet Harbour, A\. Writer · ${PUBLISHED} · ${KEPT}</span>`));
-  assert.match(html, /<a dir="auto" href="https:\/\/example\.org\/sea%20\(1\)" rel="noopener noreferrer">مقال عن البحر<\/a>/, "Arabic titles keep their direction");
-  assert.match(html, new RegExp(String.raw`>An essay</a> <span class="meta" dir="auto">Example Times · ${KEPT}`));
-  assert.match(html, />Hand-titled<\/a>/);
+  assert.ok(html.includes("To read &lt;later&gt;") && !html.includes("To read <later>"), "basket names are escaped");
+
+  const links = htmlLinks(html);
+  assert.deepEqual(links.map((l) => [l.href, l.text]).sort(), KEPT_LINKS.map((l) => [...l]).sort());
+  for (const l of links) {
+    assert.match(l.tag, /\bdir="auto"/, `${l.text}: titles in any script keep their direction`);
+    assert.match(l.tag, /rel="noopener noreferrer"/, l.text);
+  }
+  const meta = (title: string) => /<span class="meta"[^>]*>(.*?)<\/span>/.exec(html.split("<li>").find((li) => li.includes(inHtml(title)))!)![1]!;
+  assert.ok(["Quiet Harbour", "A. Writer", PUBLISHED].every((part) => meta("Tides &").includes(part)) && new RegExp(KEPT).test(meta("Tides &")), "source, author, when it was published and when it was kept");
+  assert.ok(meta("An essay").includes("Example Times") && new RegExp(KEPT).test(meta("An essay")), "a typed link says its site");
   assert.ok(html.includes(`<h2 dir="auto">Empty one</h2>\n${keptLinksExport.nothingKeptHtml}`));
   assert.doesNotMatch(html, /Unkept|<script|javascript:/);
-  assert.equal((html.match(/<ul>/g) ?? []).length, 1);
+  assert.equal((html.match(/<ul>/g) ?? []).length, 1, "a basket with nothing kept has no list");
   assert.equal((html.match(/<\/ul>/g) ?? []).length, 1);
   assert.match(html, /<\/html>\n$/);
 });
 
 test("a title or address cannot break out of the page, and only web addresses become links", async (t) => {
-  const { app, p, read, cleanup } = await fixture();
+  const { app, p, cleanup } = await fixture();
   t.after(cleanup);
   const sneaky = app.db.get<{ id: string }>("SELECT id FROM items WHERE title = 'Hand-titled'")!.id;
   app.db.run("UPDATE items SET title = ?, url = ? WHERE id = ?", `"><script>alert(1)</script>`, "javascript:alert(1)", sneaky);
-  void read;
   const html = [...keptLinksChunks(app, p, "html", NOW)].join("");
   assert.doesNotMatch(html, /<script>|href="javascript/);
-  assert.match(html, /<span dir="auto">&quot;&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/span>/);
+  assert.ok(html.includes("&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"), "it is shown as text");
+  assert.ok(!htmlLinks(html).some((l) => l.href.startsWith("javascript:")));
 });
 
 test("the Markdown list has the same content, escaped for Markdown", async (t) => {
@@ -71,21 +89,23 @@ test("the Markdown list has the same content, escaped for Markdown", async (t) =
   t.after(cleanup);
   const md = [...keptLinksChunks(app, p, "md", NOW)].join("");
   assert.ok(md.startsWith(`# ${keptLinksExport.heading}\n\n${keptLinksExport.exported("2026-11-05")} `));
-  assert.match(md, /\n## To read \\<later\\>\n\n/);
-  assert.match(md, new RegExp(String.raw`- \[Tides & currents\]\(https://example\.org/tides\?a=1&b=2\) — Quiet Harbour, A\. Writer, ${escapeRegExp(keptLinksExport.published("2026-10-01"))}, ${escapeRegExp(keptLinksExport.kept("\u0000")).replace("\u0000", String.raw`\d{4}-\d{2}-\d{2}`)}\n`));
-  assert.match(md, /\(https:\/\/example\.org\/sea%20%281%29\)/, "spaces and parentheses cannot end the link early");
+  assert.ok(md.includes("\n## To read \\<later\\>\n\n"), "basket names are escaped");
+  const links = markdownLinks(md);
+  assert.deepEqual(links.map((l) => [l.href.replace("%281%29", "(1)"), l.text]).sort(), KEPT_LINKS.map((l) => [...l]).sort());
+  assert.ok(links.some((l) => l.href === "https://example.org/sea%20%281%29"), "spaces and parentheses cannot end the link early");
+  const tides = links.find((l) => l.text.startsWith("Tides"))!;
+  assert.ok(["Quiet Harbour", "A. Writer", keptLinksExport.published("2026-10-01")].every((part) => tides.rest.includes(part)) && new RegExp(escapeRegExp(keptLinksExport.kept("\u0000")).replace("\u0000", String.raw`\d{4}-\d{2}-\d{2}`)).test(tides.rest));
   assert.ok(md.includes(`\n## Empty one\n\n${keptLinksExport.nothingKeptMarkdown}`));
   assert.doesNotMatch(md, /Unkept/);
 });
 
 test("a long list is produced in pages without losing or repeating anything, and only the account's own baskets appear", async (t) => {
-  const { app, p, read, cleanup } = await fixture();
+  const { app, p, cleanup } = await fixture();
   t.after(cleanup);
   const small = [...keptLinksChunks(app, p, "html", NOW, 2)].join("");
   const whole = [...keptLinksChunks(app, p, "html", NOW)].join("");
   assert.equal(small, whole, "page size changes nothing");
   assert.equal((whole.match(/<li>/g) ?? []).length, 4);
-  void read;
   const other = makeOwner(app);
   createBasket(app, other, { name: "Someone else's secret basket", captureMode: "metadata" });
   assert.doesNotMatch([...keptLinksChunks(app, p, "html", NOW)].join(""), /secret basket/);

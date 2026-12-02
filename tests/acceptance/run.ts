@@ -6,35 +6,35 @@
 // asks to be deleted and keeps its account by signing in again with its password. Run: npm run test:e2e
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, type CDPSession, type Page } from "@playwright/test";
 import { app as copy } from "@purss/translations/app";
 import { server } from "@purss/translations/server";
 import { ui } from "@purss/translations/ui";
+import { esc, failureShot, freePorts, journey, repo, step, waitFor, workDir } from "./support.ts";
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const dataDir = mkdtempSync(path.join(os.tmpdir(), "purss-acceptance-"));
-const PORT = 18940;
+const dataDir = workDir("acceptance");
+const [PORT, INTERNAL_PORT, ENGINE_PORT, EGRESS_PROXY_PORT, EGRESS_GATEWAY_PORT, EGRESS_CONTROL_PORT] = await freePorts(6);
 const origin = `http://localhost:${PORT}`;
+// The container is named after the port so that two runs on one machine do not stop each other's engine.
+const ENGINE_CONTAINER = `purss-freshrss-acceptance-${PORT}`;
 const env: NodeJS.ProcessEnv = {
   ...process.env,
   PURSS_DATA_DIR: dataDir,
   PURSS_PORT: String(PORT),
-  PURSS_INTERNAL_PORT: "18948",
+  PURSS_INTERNAL_PORT: String(INTERNAL_PORT),
   PURSS_PUBLIC_ORIGIN: origin,
-  PURSS_INTERNAL_URL: "http://127.0.0.1:18948",
-  PURSS_ENGINE_CONTAINER: "purss-freshrss-acceptance",
-  PURSS_ENGINE_PORT: "18941",
-  PURSS_ENGINE_URL: "http://127.0.0.1:18941",
-  PURSS_ENGINE_EXEC: "podman exec --user www-data purss-freshrss-acceptance",
-  EGRESS_PROXY_PORT: "18946",
-  EGRESS_GATEWAY_PORT: "18947",
-  EGRESS_CONTROL_PORT: "18949",
-  PURSS_EGRESS_PROXY: "http://host.containers.internal:18946",
-  PURSS_EGRESS_CONTROL_URL: "http://127.0.0.1:18949/status",
+  PURSS_INTERNAL_URL: `http://127.0.0.1:${INTERNAL_PORT}`,
+  PURSS_ENGINE_CONTAINER: ENGINE_CONTAINER,
+  PURSS_ENGINE_PORT: String(ENGINE_PORT),
+  PURSS_ENGINE_URL: `http://127.0.0.1:${ENGINE_PORT}`,
+  PURSS_ENGINE_EXEC: `podman exec --user www-data ${ENGINE_CONTAINER}`,
+  EGRESS_PROXY_PORT: String(EGRESS_PROXY_PORT),
+  EGRESS_GATEWAY_PORT: String(EGRESS_GATEWAY_PORT),
+  EGRESS_CONTROL_PORT: String(EGRESS_CONTROL_PORT),
+  PURSS_EGRESS_PROXY: `http://host.containers.internal:${EGRESS_PROXY_PORT}`,
+  PURSS_EGRESS_CONTROL_URL: `http://127.0.0.1:${EGRESS_CONTROL_PORT}/status`,
   PURSS_SYNC_INTERVAL: "20",
 };
 const PASSWORD = "tidal flats at low water";
@@ -62,23 +62,11 @@ function engine(cmd: "up" | "down"): void {
   const r = spawnSync(process.execPath, ["scripts/engine.ts", cmd], { cwd: repo, env, stdio: "inherit" });
   assert.equal(r.status, 0, `engine ${cmd} failed`);
 }
-async function waitFor(what: string, fn: () => Promise<boolean>, ms: number): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
-const step = (s: string) => console.log(`✓ ${s}`);
-
 // The words the page shows come from the translation files, so rewording one never breaks this journey.
 const { workflow, views, filters } = copy.lib.constants;
 const add = copy.dialogs.addSource;
 const basketForm = copy.dialogs.baskets.form;
 const tabs = copy.dialogs.settings.dialog.tabs;
-/** Catalogue text as a regular expression source; a run of spaces matches any whitespace, as the page shows it. */
-const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 /** What a catalogue message says before and after its one value. */
 const around = (message: (value: string) => string) => message("\u0000").split("\u0000") as [string, string];
 const ADD_SOURCE = copy.words.addSource;
@@ -147,8 +135,7 @@ let currentPage: Page | null = null;
 
 /** On failure: a screenshot and the job/capture state, kept outside the data directory that teardown removes. */
 async function diagnose(): Promise<void> {
-  const shot = path.join(os.tmpdir(), "purss-acceptance-failure.png");
-  await currentPage?.screenshot({ path: shot, fullPage: true }).then(() => console.error(`Screenshot: ${shot}`), () => undefined);
+  await failureShot(currentPage, "acceptance");
   try {
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(path.join(dataDir, "product.db"), { readOnly: true });
@@ -219,7 +206,7 @@ async function main(): Promise<void> {
     await page.getByText("Reading", { exact: true }).first().click();
     for (const v of [views.cards, views.board, views.table, views.timeline, views.list]) {
       await page.getByRole("button", { name: v, exact: true }).first().click();
-      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: v, exact: true, pressed: true }).first().waitFor();
     }
     await page.locator("main").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("j");
@@ -429,12 +416,4 @@ async function main(): Promise<void> {
   }
 }
 
-try {
-  await main();
-  console.log("\nAcceptance journey passed.");
-} catch (err) {
-  console.error("\nAcceptance journey FAILED:", err instanceof Error ? err.message : err);
-  process.exitCode = 1;
-} finally {
-  await teardown();
-}
+await journey("Acceptance journey", main, teardown);

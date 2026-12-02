@@ -45,10 +45,13 @@ test("the policy built into the web page never narrows what the server's header 
   }
 });
 
-test("the server's header frames web pages only: the reader's video players and originals that allow it", async () => {
+test("the server's header runs only the page's own scripts and lets PURSS itself never be framed", async () => {
   const { CSP } = await import("./server.ts");
-  assert.deepEqual(/frame-src ([^;]+);/.exec(CSP)![1]!.split(" "), ["https:", "http:"]);
-  assert.match(CSP, /frame-ancestors 'none'/, "PURSS itself is never framed");
+  const directives = new Map(CSP.split(";").map((d) => d.trim().split(/\s+/)).map(([name, ...sources]) => [name!, sources]));
+  assert.deepEqual(directives.get("script-src"), ["'self'"], "no inline, remote or eval'd script");
+  assert.ok(!CSP.includes("'unsafe-eval'"), "nothing anywhere allows eval");
+  assert.deepEqual(directives.get("frame-ancestors"), ["'none'"]);
+  assert.deepEqual(directives.get("object-src"), ["'none'"]);
 });
 
 test("a large upload that stalls or trickles is given up, so it can't hold the one-at-a-time slot", async () => {
@@ -82,6 +85,19 @@ test("a large upload that stalls or trickles is given up, so it can't hold the o
   const small = upload();
   setTimeout(() => small.end("quick and small"), 50);
   assert.equal(await readBody(small, 1000, pace), "quick and small", "a small body that arrives is read");
+});
+
+test("a small body that stalls is given up, and what it held counts against its sender no more", async () => {
+  const { readBody, HttpError, BODIES_PER_ADDRESS_LIMIT, addressSender } = await import("./http.ts");
+  const upload = () => Object.assign(new PassThrough(), { method: "POST", headers: {} }) as unknown as IncomingMessage & PassThrough;
+  const sender = addressSender("198.51.100.77");
+  const stalled = upload();
+  stalled.write(Buffer.alloc(60 * 1024, 120));
+  await assert.rejects(readBody(stalled, 64 * 1024, { stallMs: 100, minRate: 1, rateAfterMs: 10_000 }, sender), (e: unknown) => e instanceof HttpError && e.code === "upload_stalled");
+  // The sender's whole share is free again: a body of exactly that size from the same address is read.
+  const full = upload();
+  full.end(Buffer.alloc(BODIES_PER_ADDRESS_LIMIT, 120));
+  assert.equal(((await readBody(full, 2 * BODIES_PER_ADDRESS_LIMIT, undefined, sender)) as string).length, BODIES_PER_ADDRESS_LIMIT);
 });
 
 test("public bodies being read add up to a limit, overall and per sender; the internal listener's don't count", async () => {
@@ -120,12 +136,4 @@ test("public bodies being read add up to a limit, overall and per sender; the in
   after.u.end();
   assert.equal(((await after.read) as string).length, piece.length, "room again once they finish");
   assert.equal(addressSender("::ffff:203.0.113.5").key, "address:203.0.113.5", "an IPv4 address written as IPv6 is the IPv4 address");
-});
-
-
-test("a small body that stalls is given up too, so slow requests can't hold memory", async () => {
-  const { readBody, HttpError } = await import("./http.ts");
-  const u = Object.assign(new PassThrough(), { method: "POST", headers: {} }) as unknown as IncomingMessage & PassThrough;
-  u.write("{\"email\":");
-  await assert.rejects(readBody(u, 64 * 1024, { stallMs: 100, minRate: 1000, rateAfterMs: 150 }), (e: unknown) => e instanceof HttpError && e.code === "upload_stalled");
 });

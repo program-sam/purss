@@ -115,9 +115,10 @@ export async function runSync(opts: SyncOptions): Promise<SyncSummary> {
     identityChanged,
   };
 
+  let reads = 0; // empty pages are read but not submitted, so they are counted here, not in summary.pages
   for (;;) {
     if (opts.signal?.aborted) return summary;
-    if (summary.pages >= maxPages) throw new EngineError("protocol", "The engine kept returning pages without reaching the end of its stream.", { retryable: false });
+    if (reads >= maxPages) throw new EngineError("protocol", "The engine kept returning pages without reaching the end of its stream.", { retryable: false });
 
     const page = await opts.client.streamContents({
       count: pageSize,
@@ -125,6 +126,7 @@ export async function runSync(opts: SyncOptions): Promise<SyncSummary> {
       continuation,
       newerThanSeconds: lowerBoundSeconds,
     });
+    reads += 1;
     if (page.continuation !== null && page.continuation === continuation) {
       throw new EngineError("protocol", "The engine returned the same continuation twice; refusing to loop.", { retryable: false });
     }

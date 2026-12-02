@@ -66,53 +66,36 @@ function fakeWindow(url: string, state: unknown = null): CaptureWindow & { navig
   return w as never;
 }
 
-test("the token is taken before any other code runs: the app is only loaded once the address has lost its fragment", async () => {
-  const win = fakeWindow(`/app/sent#${TOKEN}`);
+test("the token is taken before the app or the router can read the address, for a first link and a second, and is never left in the address or the history entry's state", () => {
+  const win = fakeWindow(`/app/sent#${TOKEN}`, { key: "k", __TSR_index: 0 });
   const holder = createTokenHolder();
   const seenByApp: string[] = [];
   installCapture(win, { sentPath: "/app/sent", holder, start: () => { seenByApp.push(win.location.hash); } });
   assert.deepEqual(seenByApp, [""], "the app's first code finds an address with no fragment");
   assert.equal(holder.get(), TOKEN, "and the token waits in memory");
   assert.deepEqual(win.replaced, ["/app/sent"]);
-});
+  assert.deepEqual(win.history.state, { key: "k", __TSR_index: 0 }, "nothing was added to the entry's state");
 
-test("a second link in the same tab is taken before the router's own listener reads the address", () => {
-  const win = fakeWindow(`/app/sent#${TOKEN}`);
-  const holder = createTokenHolder();
-  installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
   const routerSaw: string[] = [];
   win.listen("popstate", () => { routerSaw.push(win.location.hash); });
   win.listen("hashchange", () => { routerSaw.push(win.location.hash); });
   win.navigate(`#${OTHER}`);
   assert.deepEqual(routerSaw, ["", ""], "the router never reads the fragment");
   assert.equal(holder.get(), OTHER, "the new link's token is the one held");
-  assert.equal(win.location.hash, "");
-});
-
-test("another page's address is left alone, fragment and all", () => {
-  const win = fakeWindow("/app/c/col_1#part");
-  const holder = createTokenHolder();
-  installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
-  win.navigate("#other");
-  assert.deepEqual(win.replaced, []);
-  assert.equal(win.location.hash, "#other");
-  assert.equal(holder.get(), null);
-});
-
-test("the token is never in the history entry's state or the address: the state is left as it was, for a fresh link and for a second one", () => {
-  const win = fakeWindow(`/app/sent#${TOKEN}`, { key: "k", __TSR_index: 0 });
-  const holder = createTokenHolder();
-  installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
-  assert.equal(holder.get(), TOKEN);
-  assert.deepEqual(win.history.state, { key: "k", __TSR_index: 0 }, "nothing was added to the entry's state");
-  win.navigate(`#${OTHER}`);
-  assert.equal(holder.get(), OTHER);
   assert.deepEqual(win.history.state, { key: "k", __TSR_index: 0 });
   assert.equal(win.location.hash, "", "the address has no fragment");
   for (const where of [JSON.stringify(win.history.state), win.location.pathname + win.location.search + win.location.hash]) assert.ok(!where.includes(TOKEN) && !where.includes(OTHER), "no token in the state or the address");
 });
 
-test("a reload, or coming back to the page, finds no token: nothing is restored from the history, whatever its state holds", () => {
+test("without a link in the address nothing is held: another page's address is left alone, and a reload or Back finds no token whatever the history state holds", () => {
+  const other = fakeWindow("/app/c/col_1#part");
+  const otherHolder = createTokenHolder();
+  installCapture(other, { sentPath: "/app/sent", holder: otherHolder, start: () => undefined });
+  other.navigate("#other");
+  assert.deepEqual(other.replaced, []);
+  assert.equal(other.location.hash, "#other");
+  assert.equal(otherHolder.get(), null);
+
   // What an older build left in the entry's state is not read.
   const reloaded = fakeWindow("/app/sent", { key: "k", purssSentToken: TOKEN, purssSentSession: "acc_ann" });
   const holder = createTokenHolder();
@@ -126,7 +109,7 @@ test("a reload, or coming back to the page, finds no token: nothing is restored 
 
 const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("Back between two links opened in one tab (both are /app/sent), or Forward again, forgets the token and tells the page; a link opened the same turn is not undone by its own second event", async () => {
+test("going Back or Forward forgets the token and tells the page; a link opened the same turn is not undone by its own second event, and a popstate that brings a link keeps it", async () => {
   for (const order of [["popstate", "hashchange"], ["hashchange", "popstate"]] as const) {
     const win = fakeWindow(`/app/sent#${TOKEN}`, { key: "one" });
     const holder = createTokenHolder();
@@ -143,15 +126,13 @@ test("Back between two links opened in one tab (both are /app/sent), or Forward 
     win.goTo("/app/sent", { key: "two" });
     assert.equal(holder.get(), null, "Forward again finds no token either");
   }
-});
 
-test("going Back or Forward to another page forgets the token too, and a popstate that brings a link keeps it", async () => {
   const win = fakeWindow(`/app/sent#${TOKEN}`);
   const holder = createTokenHolder();
   installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
   await nextTurn();
   win.goTo("/app/home", { key: "h" });
-  assert.equal(holder.get(), null);
+  assert.equal(holder.get(), null, "another page forgets it too");
   win.goTo(`/app/sent#${OTHER}`, null);
   assert.equal(holder.get(), OTHER, "a traversal that arrives with a link (a history entry that still has one) is that link");
 });

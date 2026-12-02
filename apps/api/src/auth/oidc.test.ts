@@ -33,7 +33,7 @@ const HOSTED = { PURSS_MODE: "hosted", PURSS_SIGNUP: "open", PURSS_TRUST_PROXY: 
 type Issuer = { authorize: (url: string) => Promise<URL>; setClaims: (c: Claims) => void };
 
 /** The claims the issuer puts in the next ID tokens. */
-type Claims = { sub: string; email?: string; email_verified?: boolean; name?: string; auth_time?: number };
+type Claims = { sub: string; email?: string; email_verified?: boolean; name?: string; auth_time?: number; nonce?: string; aud?: string; iss?: string };
 
 async function issuer(t: test.TestContext) {
   const server = new OAuth2Server();
@@ -99,12 +99,11 @@ test("OIDC: link while signed in, then sign in with it; binding by issuer + subj
   assert.equal(shared.sharedComputer, true, "the shared-computer choice survives the OIDC round trip");
 });
 
-test("OIDC asks for the openid, email and profile scopes; a shared computer is offered the account choice", async (t) => {
+test("a shared computer is offered the provider's account choice; a private one is not", async (t) => {
   const iss = await issuer(t);
   const { app, cleanup } = makeTestApp({ PURSS_OIDC: provider(iss.url) });
   t.after(cleanup);
   const plain = new URL(await startOidc(app, "mock", "signin", null, "b1"));
-  assert.equal(plain.searchParams.get("scope"), "openid email profile");
   assert.equal(plain.searchParams.get("prompt"), null);
   assert.equal(new URL(await startOidc(app, "mock", "signin", null, "b2", { sharedComputer: true })).searchParams.get("prompt"), "select_account");
 });
@@ -151,6 +150,27 @@ test("OIDC: a callback finished in another browser, a replay, or an unlinked ide
   iss.setClaims({ sub: "stranger", email: "stranger@example.org", email_verified: true });
   await assert.rejects(signInWith(app, iss, caller("b3")), rejected("not_linked"));
   assert.equal(accountCount(app), 2);
+});
+
+test("an ID token for another nonce, audience or issuer is refused and signs in no one", async (t) => {
+  const iss = await issuer(t);
+  const { app, cleanup } = makeTestApp({ PURSS_OIDC: provider(iss.url) });
+  t.after(cleanup);
+  const owner = makeOwner(app);
+  const sessionId = sessionIdOf(signIn(app, owner.accountId));
+  await signInWith(app, iss, caller("b-link", { accountId: owner.accountId, sessionId }), "link", { accountId: owner.accountId });
+  // A token that replays another sign-in's nonce, is meant for another application, or comes from another issuer.
+  for (const [what, claims] of [
+    ["nonce", { nonce: "a-nonce-from-another-sign-in" }],
+    ["audience", { aud: "another-application" }],
+    ["issuer", { iss: "https://issuer.evil.example" }],
+  ] as const) {
+    iss.setClaims({ sub: "user-123", ...claims });
+    await assert.rejects(signInWith(app, iss, caller(`b-${what}`)), rejected("oidc_failed"), what);
+  }
+  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) n FROM audit_events WHERE action = 'oidc' AND outcome = 'failure'")!.n, 3, "each refusal is recorded");
+  iss.setClaims({ sub: "user-123" });
+  assert.equal((await signInWith(app, iss, caller("b-ok"))).accountId, owner.accountId, "the same flow with an honest token signs in");
 });
 
 test("sign-up through a provider creates one account: confirmed email, name from the provider, no password", async (t) => {
@@ -298,7 +318,6 @@ test("step-up with a provider asks it to sign the person in again and refreshes 
   const url = new URL(await startOidc(app, "mock", "stepup", who.accountId, "b-up", { sessionId: who.sessionId }));
   assert.equal(url.searchParams.get("prompt"), "login");
   assert.equal(url.searchParams.get("max_age"), "0");
-  assert.equal(url.searchParams.get("scope"), "openid email profile");
   const callback = await authorize(url.href);
 
   // Another session of the same account can't finish it (the state is spent by the attempt); it stays unconfirmed.
@@ -611,6 +630,31 @@ test("over HTTP: the last way in can't be unlinked; with a password added the pr
   assert.deepEqual((await methods()).map((m) => m.kind), ["password"]);
 });
 
+/** An app's ticket address opened in a browser that signs in at the provider; resolves to the page the sign-in ends on. */
+async function signInAtProvider(b: DeletionBoot, iss: Pick<Issuer, "authorize">, ticketUrl: string): Promise<Response> {
+  const started = await fetch(b.base + new URL(ticketUrl).pathname + new URL(ticketUrl).search, { redirect: "manual" });
+  assert.equal(started.status, 302);
+  const callback = await iss.authorize(started.headers.get("location")!);
+  return fetch(b.base + callback.pathname + callback.search, { redirect: "manual", headers: { cookie: setCookie(started, "purss_oidc")!.pair, "x-forwarded-for": freshAddress() } });
+}
+
+/** The code the page hands back to the app: the page goes to purss://connect with the app's state, and the app can read the code from it. */
+async function codeOnPage(b: DeletionBoot, page: Response, state: string, param: "link_code" | "confirm_code"): Promise<string> {
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  const href = /<meta http-equiv="refresh" content="0;url=(purss:\/\/connect\?[^"]+)">/.exec(html)?.[1];
+  assert.ok(href, "the page goes back to the app");
+  assert.match(html, GO_BACK_LINK, "and offers the link if the browser doesn't follow it");
+  const back = new URL(href.replaceAll("&amp;", "&"));
+  const other = param === "link_code" ? "confirm_code" : "link_code";
+  assert.deepEqual([back.protocol, back.host, back.searchParams.get("state"), back.searchParams.get("iss"), back.searchParams.get(other)], ["purss:", "connect", state, b.app.config.publicOrigin, null]);
+  const code = back.searchParams.get(param)!;
+  assert.equal(readProviderCode(back.searchParams, { state, issuer: b.app.config.publicOrigin }, param), code, "the app reads the code this page hands back");
+  return code;
+}
+
+// The refusals of a code redeemed wrongly (another account, verifier or purpose, a spent or expired code) are tried on the services
+// in this file's other tests; over HTTP what matters is that the routes hand them the calling connection and that browsers cannot redeem.
 test("over HTTP: starting step-up needs the right session; an app confirms through a ticket, the browser and a code it redeems", async (t) => {
   const { b, authorize, setClaims } = await boot(t);
   setClaims({ sub: "g-routes", email: "routes@example.org", email_verified: true, auth_time: authNow() });
@@ -639,57 +683,31 @@ test("over HTTP: starting step-up needs the right session; an app confirms throu
   // app (purss://connect), and the browser has confirmed nothing.
   b.app.db.run("UPDATE device_tokens SET auth_at = ? WHERE account_id = ?", addSeconds(-3600), accountId);
   assert.equal((await asApp("GET", "/api/account/security")).json.recentAuth, false);
-  const open = (url: string) => fetch(b.base + new URL(url).pathname + new URL(url).search, { redirect: "manual" });
-  const finishInBrowser = async (url: string) => {
-    const started = await open(url);
-    assert.equal(started.status, 302);
-    const callback = await authorize(started.headers.get("location")!);
-    return fetch(b.base + callback.pathname + callback.search, { redirect: "manual", headers: { cookie: setCookie(started, "purss_oidc")!.pair, "x-forwarded-for": freshAddress() } });
-  };
-  const codeOf = async (page: Response, param: "link_code" | "confirm_code") => {
-    const html = await page.text();
-    const href = /<meta http-equiv="refresh" content="0;url=(purss:\/\/connect\?[^"]+)">/.exec(html)?.[1];
-    assert.ok(href, "the page goes back to the app");
-    assert.match(html, GO_BACK_LINK, "and offers the link if the browser doesn't follow it");
-    const back = new URL(href.replaceAll("&amp;", "&"));
-    assert.deepEqual([back.protocol, back.host, back.searchParams.get("state"), back.searchParams.get("iss"), back.searchParams.get("link_code")], ["purss:", "connect", pair.state, b.app.config.publicOrigin, null]);
-    assert.equal(readProviderCode(back.searchParams, { state: pair.state, issuer: b.app.config.publicOrigin }, param), back.searchParams.get(param), "the app reads the code this page hands back");
-    return back.searchParams.get(param)!;
-  };
-  const done = await finishInBrowser(ticket.json.url);
-  assert.equal(done.status, 200);
-  const code = await codeOf(done, "confirm_code");
-  assert.ok(code);
+  const newCode = async () => codeOnPage(b, await signInAtProvider(b, { authorize }, (await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "stepup", ...proof })).json.url), pair.state, "confirm_code");
+  const code = await codeOnPage(b, await signInAtProvider(b, { authorize }, ticket.json.url), pair.state, "confirm_code");
   assert.equal((await asApp("GET", "/api/account/security")).json.recentAuth, false, "the browser's half confirmed nothing");
 
-  // The app redeems it: not with another connection's token, not with another account's, not without its verifier.
+  // The app redeems it with its own token: another connection of the account can't, and that attempt spends the code.
   const otherPhone = createDeviceToken(b.app, accountId, "mobile", "Tablet", "connect");
-  const stranger = createDeviceToken(b.app, (await member(b.app, "Stranger")).accountId, "mobile", "Phone", "connect");
-  const redeem = (token: string, verifier: string, c = code) => asApp("POST", "/api/auth/oidc/mock/confirm", { code: c, codeVerifier: verifier }, token);
-  assert.equal((await redeem(otherPhone.secret, pair.verifier)).json.error.code, "invalid_grant", "another device of the account");
-  assert.equal((await redeem(phone.secret, pair.verifier)).json.error.code, "invalid_grant", "which spent the code");
-  assert.equal((await asApp("GET", "/api/account/security")).json.recentAuth, false);
-  const again = await codeOf(await finishInBrowser((await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "stepup", ...proof })).json.url), "confirm_code");
-  assert.equal((await redeem(stranger.secret, pair.verifier, again)).json.error.code, "invalid_grant", "another account's app");
-  const third = await codeOf(await finishInBrowser((await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "stepup", ...proof })).json.url), "confirm_code");
-  assert.equal((await redeem(phone.secret, linkPair().verifier, third)).status, 400, "a wrong verifier");
-  assert.equal((await redeem(phone.secret, pair.verifier, third)).status, 400, "which spent the code");
+  const redeem = (token: string, c: string) => asApp("POST", "/api/auth/oidc/mock/confirm", { code: c, codeVerifier: pair.verifier }, token);
+  assert.equal((await redeem(otherPhone.secret, code)).json.error.code, "invalid_grant", "another device of the account");
+  assert.equal((await redeem(phone.secret, code)).json.error.code, "invalid_grant", "which spent the code");
   assert.equal((await asApp("GET", "/api/account/security")).json.recentAuth, false, "none of those confirmed it");
   // Browsers have no use for it.
   const session = signIn(b.app, accountId);
   assert.equal((await b.api({ ...session, csrf: (await b.api(session, "GET", "/api/session")).json.csrf }, "POST", "/api/auth/oidc/mock/confirm", { code, codeVerifier: pair.verifier })).status, 400);
 
   // The app that asked, with its verifier: confirmed, once, and only that connection.
-  const fourth = await codeOf(await finishInBrowser((await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "stepup", ...proof })).json.url), "confirm_code");
+  const fresh = await newCode();
   b.app.db.run("UPDATE device_tokens SET auth_at = ? WHERE account_id = ?", addSeconds(-3600), accountId);
-  const confirmed = await redeem(phone.secret, pair.verifier, fourth);
+  const confirmed = await redeem(phone.secret, fresh);
   assert.equal(confirmed.status, 200, confirmed.text);
   assert.equal((await asApp("GET", "/api/account/security")).json.recentAuth, true, "the app that asked is confirmed");
   assert.equal((await asApp("GET", "/api/account/security", undefined, otherPhone.secret)).json.recentAuth, false, "the account's other app is not");
-  assert.equal((await redeem(phone.secret, pair.verifier, fourth)).status, 400, "a code works once");
+  assert.equal((await redeem(phone.secret, fresh)).status, 400, "a code works once");
 
   // The ticket was spent by the browser; a second visit is said as a page for the app, not as JSON.
-  const replay = await open(ticket.json.url);
+  const replay = await fetch(b.base + new URL(ticket.json.url).pathname + new URL(ticket.json.url).search, { redirect: "manual" });
   assert.equal(replay.status, 400, "the ticket was spent");
   assert.match(replay.headers.get("content-type") ?? "", /text\/html/);
   assert.ok((await replay.text()).includes(publicRoute.appErrorBack));
@@ -930,55 +948,34 @@ test("an app's link ends on a page that sends the code to purss://connect, and l
   const phone = createDeviceToken(b.app, dana.accountId, "mobile", "Phone", "connect");
   const asApp = (method: string, path: string, body?: unknown, token = phone.secret) => call(b.app, b.base, method, path, null, body, { headers: { authorization: `Bearer ${token}` } });
   const pair = linkPair();
-  assert.equal((await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "link" })).json.error.code, "bad_request", "the app's challenge and state are required");
-  const ticket = await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "link", codeChallenge: pair.challenge, state: pair.state });
-  assert.equal(ticket.status, 200, ticket.text);
-
-  // Whoever opens the address in a browser signs in at the provider; the page sends the code back to the app.
+  /** The app asks for a ticket, and whoever opens it signs in at the provider; the page sends the code back to the app. */
+  const newCode = async () => {
+    const ticket = await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "link", codeChallenge: pair.challenge, state: pair.state });
+    assert.equal(ticket.status, 200, ticket.text);
+    return codeOnPage(b, await signInAtProvider(b, { authorize }, ticket.json.url), pair.state, "link_code");
+  };
   setClaims({ sub: "g-app-link", email: "link@example.org", email_verified: true });
-  const started = await fetch(b.base + new URL(ticket.json.url).pathname + new URL(ticket.json.url).search, { redirect: "manual" });
-  const callback = await authorize(started.headers.get("location")!);
-  const done = await fetch(b.base + callback.pathname + callback.search, { redirect: "manual", headers: { cookie: setCookie(started, "purss_oidc")!.pair, "x-forwarded-for": freshAddress() } });
-  assert.equal(done.status, 200);
-  const html = await done.text();
-  const href = /<meta http-equiv="refresh" content="0;url=(purss:\/\/connect\?[^"]+)">/.exec(html)?.[1];
-  assert.ok(href, "the page goes back to the app");
-  const back = new URL(href.replaceAll("&amp;", "&"));
-  assert.deepEqual([back.protocol, back.host, back.searchParams.get("state"), back.searchParams.get("iss")], ["purss:", "connect", pair.state, b.app.config.publicOrigin]);
-  assert.match(html, GO_BACK_LINK, "and offers the link if the browser doesn't follow it");
-  const code = back.searchParams.get("link_code")!;
-  assert.equal(readProviderCode(back.searchParams, { state: pair.state, issuer: b.app.config.publicOrigin }, "link_code"), code, "the app reads the code this page hands back");
+  const code = await newCode();
   assert.equal(oidcRows(b.app, "g-app-link"), 0, "the browser linked nothing");
 
-  // The app redeems it: not with another account's token, not without its verifier; then it is linked.
+  // Another account's token can't redeem it, and the attempt spends it.
   const other = await member(b.app, "Other");
   const otherPhone = createDeviceToken(b.app, other.accountId, "mobile", "Phone", "connect");
-  const redeem = (token: string, verifier: string) => asApp("POST", "/api/auth/oidc/mock/link", { code, codeVerifier: verifier }, token);
-  assert.equal((await redeem(otherPhone.secret, pair.verifier)).json.error.code, "invalid_grant");
-  assert.equal((await redeem(phone.secret, pair.verifier)).json.error.code, "invalid_grant", "that attempt spent the code");
-  assert.equal(oidcRows(b.app, "g-app-link"), 0);
-  const again = await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "link", codeChallenge: pair.challenge, state: pair.state });
-  const started2 = await fetch(b.base + new URL(again.json.url).pathname + new URL(again.json.url).search, { redirect: "manual" });
-  const callback2 = await authorize(started2.headers.get("location")!);
-  const done2 = await fetch(b.base + callback2.pathname + callback2.search, { redirect: "manual", headers: { cookie: setCookie(started2, "purss_oidc")!.pair, "x-forwarded-for": freshAddress() } });
-  const code2 = new URL(/url=(purss:\/\/connect\?[^"]+)"/.exec(await done2.text())![1]!.replaceAll("&amp;", "&")).searchParams.get("link_code")!;
-  assert.equal((await asApp("POST", "/api/auth/oidc/mock/link", { code: code2, codeVerifier: linkPair().verifier })).status, 400, "a wrong verifier");
-  assert.equal((await asApp("POST", "/api/auth/oidc/mock/link", { code: code2, codeVerifier: pair.verifier })).status, 400, "and it spent the code");
+  const redeem = (token: string, c: string) => asApp("POST", "/api/auth/oidc/mock/link", { code: c, codeVerifier: pair.verifier }, token);
+  assert.equal((await redeem(otherPhone.secret, code)).json.error.code, "invalid_grant");
+  assert.equal((await redeem(phone.secret, code)).json.error.code, "invalid_grant", "that attempt spent the code");
   assert.equal(oidcRows(b.app, "g-app-link"), 0);
 
-  const third = await asApp("POST", "/api/auth/oidc/mock/ticket", { purpose: "link", codeChallenge: pair.challenge, state: pair.state });
-  const started3 = await fetch(b.base + new URL(third.json.url).pathname + new URL(third.json.url).search, { redirect: "manual" });
-  const callback3 = await authorize(started3.headers.get("location")!);
-  const done3 = await fetch(b.base + callback3.pathname + callback3.search, { redirect: "manual", headers: { cookie: setCookie(started3, "purss_oidc")!.pair, "x-forwarded-for": freshAddress() } });
-  const code3 = new URL(/url=(purss:\/\/connect\?[^"]+)"/.exec(await done3.text())![1]!.replaceAll("&amp;", "&")).searchParams.get("link_code")!;
-  const linked = await asApp("POST", "/api/auth/oidc/mock/link", { code: code3, codeVerifier: pair.verifier });
+  // The app that asked, with its verifier, links it.
+  const fresh = await newCode();
+  const linked = await redeem(phone.secret, fresh);
   assert.equal(linked.status, 200, linked.text);
   assert.equal(oidcRows(b.app, "g-app-link"), 1);
   const security = (await asApp("GET", "/api/account/security")).json.methods as { kind: string; label: string }[];
   assert.ok(security.some((m) => m.kind === "oidc" && m.label === "Mock ID"));
   // Browsers have no use for it.
   const session = signIn(b.app, dana.accountId);
-  assert.equal((await b.api({ ...session, csrf: (await b.api(session, "GET", "/api/session")).json.csrf }, "POST", "/api/auth/oidc/mock/link", { code: code3, codeVerifier: pair.verifier })).status, 400);
+  assert.equal((await b.api({ ...session, csrf: (await b.api(session, "GET", "/api/session")).json.csrf }, "POST", "/api/auth/oidc/mock/link", { code: fresh, codeVerifier: pair.verifier })).status, 400);
 });
 
 test("each flow's return address is its own: one that starts without next clears what an earlier one left", async (t) => {

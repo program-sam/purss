@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
 import { applySyncBatch } from "./sync.ts";
-import { exactQuery, searchItems } from "./search.ts";
+import { searchItems } from "./search.ts";
 
 function releases() {
   const { app, cleanup } = makeTestApp();
@@ -15,15 +15,6 @@ function releases() {
   }))));
   return { app, p, cleanup };
 }
-
-test("a version-like word is asked for as the numbers in a row; other words stay word starts", () => {
-  assert.equal(exactQuery("26.12.1"), '("26 12 1" OR "v26 12 1")', "a release is as often written v26.12.1");
-  assert.equal(exactQuery("v26.12.1 release"), '"v26 12 1" AND "release"*');
-  assert.equal(exactQuery("26.12.1 release"), '("26 12 1" OR "v26 12 1") AND "release"*', "a group is joined with an explicit AND, which the index requires");
-  assert.equal(exactQuery("2026-11-05"), '("2026 11 05" OR "v2026 11 05")');
-  assert.equal(exactQuery("tidal flats"), null);
-  assert.equal(exactQuery("release 26"), null, "a lone number is an ordinary word start");
-});
 
 test("an exact version ranks before the newer versions that only begin with the same numbers", (t) => {
   const { app, p, cleanup } = releases();

@@ -226,12 +226,6 @@ test("deleting an item takes everything that belongs to it: pins, notes, playbac
   assert.deepEqual([r.objects, r.difference, r.trackedDifference], [0, 0, 0]);
 });
 
-/** The reading time an item is sent with describes the text the reader shows for it: a readable copy, else the version a basket kept, else the current version. */
-function assertReadingTimeIsOfShownText(app: App, p: Owner, itemId: string): void {
-  const detail = getItemDetail(app, p, itemId);
-  assert.equal(detail.readMinutes, readMinutes(toText(detail.contentHtml)), `${detail.title}: reading time of the text shown`);
-}
-
 /** A readable copy of an item's page, made the way the worker's answer makes one. */
 function saveReadableCopy(app: App, p: Owner, itemId: string, text: string, quality: "full" | "partial" = "full"): void {
   const url = app.db.get<{ url: string }>("SELECT url FROM items WHERE id = ?", itemId)!.url;
@@ -241,70 +235,74 @@ function saveReadableCopy(app: App, p: Owner, itemId: string, text: string, qual
   assert.equal(app.db.get<{ quality: string }>("SELECT quality FROM captures WHERE id = ?", cap.id)!.quality, quality);
 }
 const prose = (words: number) => Array.from({ length: words }, (_, i) => ["tide", "mud", "river", "estuary", "silt", "marsh"][i % 6]).join(" ");
+const browserPage = (words: number) => `<article><p>${prose(words)}</p></article>`;
+const minutesOf = (app: App, p: Owner, itemId: string) => getItemDetail(app, p, itemId).readMinutes;
+/** A finished copy as the database holds it, for the shapes the worker no longer makes. */
+const insertCopy = (app: App, accountId: string, itemId: string, copy: { kind?: "fulltext" | "browser"; text: string | null; html: string | null; quality?: "full" | null; at?: string }) =>
+  app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, text, html, quality, created_at, completed_at) VALUES (?, ?, ?, ?, 'done', ?, ?, ?, ?, ?)",
+    newId("cap"), accountId, itemId, copy.kind ?? "fulltext", copy.text, copy.html, copy.quality === undefined ? "full" : copy.quality, copy.at ?? nowIso(), copy.at ?? nowIso());
+/** What an export of one PURSS brings into a fresh one. */
+async function moveArchive(from: { app: App }, owner: Owner, to: { app: App }, into: Owner) {
+  const parts: string[] = [];
+  await streamExport(from.app, owner, (c) => { parts.push(c); });
+  return applyImport(to.app, into, stageImport(to.app, into, JSON.parse(parts.join(""))).token);
+}
 
-test("an edit gives an unkept item the reading time of its new text, and a kept item keeps that of the text the reader still shows", (t) => {
+test("an edit sets the reading time from the text the reader shows: the new text of an unkept item, the kept version of a kept one, the readable copy of a copied one", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
   const loose = entry("feed/1", { title: "Loose", contentHtml: "<p>Five short words here.</p>" });
   const pinned = entry("feed/1", { title: "Pinned", contentHtml: "<p>As first kept.</p>" });
-  applySyncBatch(app, p.engineUserId, batch([loose, pinned]));
-  const [looseId, pinnedId] = [itemOf(app, loose.url!), itemOf(app, pinned.url!)];
+  const copied = entry("feed/1", { title: "Copied", summaryHtml: "<p>A short summary.</p>", contentHtml: null });
+  applySyncBatch(app, p.engineUserId, batch([loose, pinned, copied]));
+  const [looseId, pinnedId, copiedId] = [itemOf(app, loose.url!), itemOf(app, pinned.url!), itemOf(app, copied.url!)];
   keepItem(app, p, pinnedId, createBasket(app, p, { name: "Reading", captureMode: "metadata" }).id);
-  assert.equal(applySyncBatch(app, p.engineUserId, batch([{ ...loose, contentHtml: longText(700) }, { ...pinned, contentHtml: longText(700) }])).updated, 2);
+  saveReadableCopy(app, p, copiedId, prose(2300));
+  assert.equal(minutesOf(app, p, copiedId), 10, "the copy is the article");
+  assert.equal(applySyncBatch(app, p.engineUserId, batch([{ ...loose, contentHtml: longText(700) }, { ...pinned, contentHtml: longText(700) }, { ...copied, contentHtml: longText(300) }])).updated, 3);
 
-  const looseDetail = getItemDetail(app, p, looseId);
-  assert.equal(looseDetail.readMinutes, 4, "700 words are four minutes");
-  assertReadingTimeIsOfShownText(app, p, looseId);
+  assert.equal(minutesOf(app, p, looseId), 4, "700 words are four minutes");
   const pinnedDetail = getItemDetail(app, p, pinnedId);
   assert.match(pinnedDetail.contentHtml!, /As first kept/, "the reader still shows the version that was kept");
   assert.equal(pinnedDetail.readMinutes, 1, "so the reading time is that version's, though the latest text is longer");
   assert.match(pinnedDetail.latestHtml!, /w699/);
-  assertReadingTimeIsOfShownText(app, p, pinnedId);
+  assert.equal(minutesOf(app, p, copiedId), 10, "the copy is what the reader shows, so an edit leaves its reading time");
 
   // Nothing is shown from a version nobody keeps: a second edit still gives the kept item the time of the text it shows.
   applySyncBatch(app, p.engineUserId, batch([{ ...pinned, contentHtml: longText(2000, "z") }]));
-  assertReadingTimeIsOfShownText(app, p, pinnedId);
-  assert.equal(getItemDetail(app, p, pinnedId).readMinutes, 1);
+  assert.equal(minutesOf(app, p, pinnedId), 1);
   assert.deepEqual([reconcile(app, p.accountId).difference, reconcile(app, p.accountId).trackedDifference], [0, 0]);
 });
 
-test("an edit leaves the reading time a readable copy gave the item, because the copy is what the reader shows", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const e = entry("feed/1", { title: "Copied", summaryHtml: "<p>A short summary.</p>", contentHtml: null });
-  applySyncBatch(app, p.engineUserId, batch([e]));
-  const id = itemOf(app, e.url!);
-  saveReadableCopy(app, p, id, prose(2300));
-  assert.equal(getItemDetail(app, p, id).readMinutes, 10, "the copy is the article");
-  assert.equal(applySyncBatch(app, p.engineUserId, batch([{ ...e, contentHtml: longText(300) }])).updated, 1);
-  assert.equal(getItemDetail(app, p, id).readMinutes, 10);
-  assertReadingTimeIsOfShownText(app, p, id);
-});
-
-test("an archive import gives an item with a complete readable copy the reading time of that copy, and one with only part of the page keeps the feed's", async (t) => {
+test("an archive import keeps the reading time the reader showed: a complete copy's, a kept version's, and the feed's for a copy of only part of the page or one with no markup", async (t) => {
   const a = makeTestApp();
   const b = makeTestApp();
   t.after(() => { a.cleanup(); b.cleanup(); });
   const pa = makeOwner(a.app);
   const pb = makeOwner(b.app);
   makeSource(a.app, pa, "Tide Letters", "feed/1");
-  const e = entry("feed/1", { title: "Copied", summaryHtml: "<p>A short summary.</p>", contentHtml: null });
+  const copied = entry("feed/1", { title: "Copied", summaryHtml: "<p>A short summary.</p>", contentHtml: null });
   const partial = entry("feed/1", { title: "Part of a page", contentHtml: longText(1000) });
-  applySyncBatch(a.app, pa.engineUserId, batch([e, partial]));
-  saveReadableCopy(a.app, pa, itemOf(a.app, e.url!), prose(2300));
+  const grown = entry("feed/1", { title: "Kept short, grown long", contentHtml: longText(20) });
+  const unmarked = entry("feed/1", { title: "Nothing to show", contentHtml: longText(300) });
+  applySyncBatch(a.app, pa.engineUserId, batch([copied, partial, grown, unmarked]));
+  saveReadableCopy(a.app, pa, itemOf(a.app, copied.url!), prose(2300));
   saveReadableCopy(a.app, pa, itemOf(a.app, partial.url!), prose(30), "partial");
-  assert.equal(getItemDetail(a.app, pa, itemOf(a.app, partial.url!)).readMinutes, 5, "a copy of only part of the page is not the article");
-  const parts: string[] = [];
-  await streamExport(a.app, pa, (c) => { parts.push(c); });
-  assert.equal(applyImport(b.app, pb, stageImport(b.app, pb, JSON.parse(parts.join(""))).token).created.captures, 2);
-  const imported = itemOf(b.app, e.url!);
-  assert.equal(getItemDetail(b.app, pb, imported).readMinutes, 10);
-  assertReadingTimeIsOfShownText(b.app, pb, imported);
-  assert.equal(getItemDetail(b.app, pb, itemOf(b.app, partial.url!)).readMinutes, 5, "nor does importing it make a part of a page the article");
-});
+  keepItem(a.app, pa, itemOf(a.app, grown.url!), createBasket(a.app, pa, { name: "Reading", captureMode: "metadata" }).id);
+  applySyncBatch(a.app, pa.engineUserId, batch([{ ...grown, contentHtml: longText(1400) }]));
+  insertCopy(a.app, pa.accountId, itemOf(a.app, unmarked.url!), { text: prose(900), html: null });
+  const before = [copied, partial, grown, unmarked].map((e) => minutesOf(a.app, pa, itemOf(a.app, e.url!)));
+  assert.deepEqual(before, [10, 5, 1, 2], "a copy of only part of the page is not the article, and one with no markup shows nothing");
 
-const browserPage = (words: number) => `<article><p>${prose(words)}</p></article>`;
-const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await moveArchive(a, pa, b, pb)).created.captures, 3, "the three readable copies come with it");
+  assert.deepEqual([copied, partial, grown, unmarked].map((e) => minutesOf(b.app, pb, itemOf(b.app, e.url!))), before);
+  const kept = getItemDetail(b.app, pb, itemOf(b.app, grown.url!));
+  assert.equal(kept.changedSinceKept, true);
+  assert.match(kept.contentHtml!, /w19/, "the kept version is what the reader shows");
+  const unmarkedId = itemOf(b.app, unmarked.url!);
+  assert.equal(b.app.db.get<{ html: string | null }>("SELECT html FROM captures WHERE item_id = ?", unmarkedId)!.html, null);
+  assert.match(getItemDetail(b.app, pb, unmarkedId).contentHtml!, /w299/, "the feed's text is what the reader shows");
+});
 
 test("the reading time follows the newest complete copy, a browser capture included, and an import keeps it", async (t) => {
   const a = makeTestApp();
@@ -313,34 +311,22 @@ test("the reading time follows the newest complete copy, a browser capture inclu
   const pa = makeOwner(a.app);
   const pb = makeOwner(b.app);
   makeSource(a.app, pa, "Tide Letters", "feed/1");
-  const e = entry("feed/1", { title: "Copied twice", contentHtml: longText(700) });
-  applySyncBatch(a.app, pa.engineUserId, batch([e]));
-  const id = itemOf(a.app, e.url!);
-  assert.equal(getItemDetail(a.app, pa, id).readMinutes, 4);
+  const copiedTwice = entry("feed/1", { title: "Copied twice", contentHtml: longText(700) });
+  const shortInFeed = entry("feed/1", { title: "Short in the feed", contentHtml: longText(20) });
+  applySyncBatch(a.app, pa.engineUserId, batch([copiedTwice, shortInFeed]));
+  const [id, shortId] = [itemOf(a.app, copiedTwice.url!), itemOf(a.app, shortInFeed.url!)];
+  const basket = createBasket(a.app, pa, { name: "Reading", captureMode: "metadata" }).id;
+  assert.deepEqual([minutesOf(a.app, pa, id), minutesOf(a.app, pa, shortId)], [4, 1]);
   saveReadableCopy(a.app, pa, id, prose(2300));
-  assert.equal(getItemDetail(a.app, pa, id).readMinutes, 10, "the server's copy is the article");
-  await pause();
-  keepWithBrowserCapture(a.app, pa, { url: e.url!, basketId: createBasket(a.app, pa, { name: "Reading", captureMode: "metadata" }).id, html: browserPage(700) });
-  assert.equal(getItemDetail(a.app, pa, id).readMinutes, 4, "the person's newer capture is what the reader shows now");
-  assertReadingTimeIsOfShownText(a.app, pa, id);
+  assert.equal(minutesOf(a.app, pa, id), 10, "the server's copy is the article");
+  a.app.db.run("UPDATE captures SET created_at = '2026-01-01T00:00:00.000Z', completed_at = '2026-01-01T00:00:00.000Z' WHERE item_id = ?", id);
+  keepWithBrowserCapture(a.app, pa, { url: copiedTwice.url!, basketId: basket, html: browserPage(700) });
+  assert.equal(minutesOf(a.app, pa, id), 4, "the person's newer capture is what the reader shows now");
+  keepWithBrowserCapture(a.app, pa, { url: shortInFeed.url!, basketId: basket, html: browserPage(700) });
+  assert.equal(minutesOf(a.app, pa, shortId), 4, "a page saved from the browser gives the item the reading time of that text");
 
-  const parts: string[] = [];
-  await streamExport(a.app, pa, (c) => { parts.push(c); });
-  assert.equal(applyImport(b.app, pb, stageImport(b.app, pb, JSON.parse(parts.join(""))).token).created.items, 1);
-  assert.equal(getItemDetail(b.app, pb, itemOf(b.app, e.url!)).readMinutes, 4);
-  assertReadingTimeIsOfShownText(b.app, pb, itemOf(b.app, e.url!));
-});
-
-test("a page saved from the browser gives the item the reading time of that text", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const e = entry("feed/1", { title: "Short in the feed", contentHtml: longText(20) });
-  applySyncBatch(app, p.engineUserId, batch([e]));
-  const id = itemOf(app, e.url!);
-  assert.equal(getItemDetail(app, p, id).readMinutes, 1);
-  keepWithBrowserCapture(app, p, { url: e.url!, basketId: createBasket(app, p, { name: "Reading", captureMode: "metadata" }).id, html: browserPage(700) });
-  assert.equal(getItemDetail(app, p, id).readMinutes, 4);
-  assertReadingTimeIsOfShownText(app, p, id);
+  assert.equal((await moveArchive(a, pa, b, pb)).created.items, 2);
+  assert.deepEqual([minutesOf(b.app, pb, itemOf(b.app, copiedTwice.url!)), minutesOf(b.app, pb, itemOf(b.app, shortInFeed.url!))], [4, 4]);
 });
 
 test("taking an item out of the baskets that kept its versions gives it the reading time of the text shown next", (t) => {
@@ -356,56 +342,40 @@ test("taking an item out of the baskets that kept its versions gives it the read
     applySyncBatch(app, p.engineUserId, batch([{ ...e, contentHtml: longText(700) }]));
     keepItem(app, p, id, second);
     applySyncBatch(app, p.engineUserId, batch([{ ...e, contentHtml: longText(1400) }]));
-    assert.equal(getItemDetail(app, p, id).readMinutes, 1, "the reader shows the version the first basket kept");
-    assertReadingTimeIsOfShownText(app, p, id);
+    assert.equal(minutesOf(app, p, id), 1, "the reader shows the version the first basket kept");
     return id;
   };
   const byUnkeeping = kept("Unkept twice");
   unkeepItem(app, p, byUnkeeping, first);
-  assert.equal(getItemDetail(app, p, byUnkeeping).readMinutes, 4, "now the second basket's version");
-  assertReadingTimeIsOfShownText(app, p, byUnkeeping);
+  assert.equal(minutesOf(app, p, byUnkeeping), 4, "now the second basket's version");
   unkeepItem(app, p, byUnkeeping, second);
-  assert.equal(getItemDetail(app, p, byUnkeeping).readMinutes, 7, "now the latest text");
-  assertReadingTimeIsOfShownText(app, p, byUnkeeping);
+  assert.equal(minutesOf(app, p, byUnkeeping), 7, "now the latest text");
 
   const byDeleting = kept("Basket deleted");
   deleteBasket(app, p, first, basketDeletePreview(app, p, first).confirmToken);
-  assert.equal(getItemDetail(app, p, byDeleting).readMinutes, 4);
-  assertReadingTimeIsOfShownText(app, p, byDeleting);
+  assert.equal(minutesOf(app, p, byDeleting), 4);
   assert.deepEqual([reconcile(app, p.accountId).difference, reconcile(app, p.accountId).trackedDifference], [0, 0]);
 });
 
-test("an import keeps the reading time of the version a basket kept, when an edit has since replaced it", async (t) => {
-  const a = makeTestApp();
-  const b = makeTestApp();
-  t.after(() => { a.cleanup(); b.cleanup(); });
-  const pa = makeOwner(a.app);
-  const pb = makeOwner(b.app);
-  makeSource(a.app, pa, "Tide Letters", "feed/1");
-  const e = entry("feed/1", { title: "Kept short, grown long", contentHtml: longText(20) });
-  applySyncBatch(a.app, pa.engineUserId, batch([e]));
-  keepItem(a.app, pa, itemOf(a.app, e.url!), createBasket(a.app, pa, { name: "Reading", captureMode: "metadata" }).id);
-  applySyncBatch(a.app, pa.engineUserId, batch([{ ...e, contentHtml: longText(1400) }]));
-  assert.equal(getItemDetail(a.app, pa, itemOf(a.app, e.url!)).readMinutes, 1);
-  const parts: string[] = [];
-  await streamExport(a.app, pa, (c) => { parts.push(c); });
-  applyImport(b.app, pb, stageImport(b.app, pb, JSON.parse(parts.join(""))).token);
-  const imported = getItemDetail(b.app, pb, itemOf(b.app, e.url!));
-  assert.equal(imported.changedSinceKept, true);
-  assert.equal(imported.readMinutes, 1, "the kept version is what the reader shows");
-  assertReadingTimeIsOfShownText(b.app, pb, imported.id);
-});
-
-test("a finished copy with nothing to show is not what the reader shows, so it gives no reading time", (t) => {
+test("a finished copy with nothing to show is not what the reader shows: the feed's text or the newest copy that has some is, and gives the reading time", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
-  const e = entry("feed/1", { title: "Empty copy", contentHtml: longText(700) });
-  applySyncBatch(app, p.engineUserId, batch([e]));
-  const id = itemOf(app, e.url!);
-  app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, text, html, quality, created_at, completed_at) VALUES (?, ?, ?, 'fulltext', 'done', ?, NULL, 'full', ?, ?)", newId("cap"), p.accountId, id, prose(2300), nowIso(), nowIso());
-  assert.equal(applySyncBatch(app, p.engineUserId, batch([{ ...e, contentHtml: longText(1500) }])).updated, 1);
-  assert.equal(getItemDetail(app, p, id).readMinutes, 7, "the feed's text is what is shown");
-  assertReadingTimeIsOfShownText(app, p, id);
+  const empty = entry("feed/1", { title: "Empty copy", contentHtml: longText(700) });
+  const two = entry("feed/1", { title: "Two copies", contentHtml: longText(300) });
+  applySyncBatch(app, p.engineUserId, batch([empty, two]));
+  const [emptyId, twoId] = [itemOf(app, empty.url!), itemOf(app, two.url!)];
+  insertCopy(app, p.accountId, emptyId, { text: prose(2300), html: null });
+  assert.equal(applySyncBatch(app, p.engineUserId, batch([{ ...empty, contentHtml: longText(1500) }])).updated, 1);
+  assert.equal(minutesOf(app, p, emptyId), 7, "the feed's text is what is shown");
+
+  saveReadableCopy(app, p, twoId, prose(2300));
+  assert.equal(minutesOf(app, p, twoId), 10);
+  insertCopy(app, p.accountId, twoId, { kind: "browser", text: prose(30), html: null, quality: null, at: "2099-01-01T00:00:00.000Z" });
+  const detail = getItemDetail(app, p, twoId);
+  assert.match(detail.contentHtml!, /tide mud river/, "the older copy is what the reader shows");
+  assert.equal(detail.contentRef!.kind, "capture");
+  assert.equal(applySyncBatch(app, p.engineUserId, batch([{ ...two, contentHtml: longText(310) }])).updated, 1);
+  assert.equal(minutesOf(app, p, twoId), 10, "so the reading time is the older copy's, not the feed's");
 });
 
 test("a readable copy with no plain text gives the reading time of its markup, before and after a move", async (t) => {
@@ -419,63 +389,17 @@ test("a readable copy with no plain text gives the reading time of its markup, b
   const emptyText = entry("feed/1", { title: "Empty text", contentHtml: longText(20) });
   applySyncBatch(a.app, pa.engineUserId, batch([e, emptyText]));
   const [id, emptyId] = [itemOf(a.app, e.url!), itemOf(a.app, emptyText.url!)];
-  const copy = (itemId: string, text: string | null) => a.app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, text, html, quality, created_at, completed_at) VALUES (?, ?, ?, 'fulltext', 'done', ?, ?, 'full', ?, ?)",
-    newId("cap"), pa.accountId, itemId, text, `<p>${prose(900)}</p>`, nowIso(), nowIso());
-  copy(id, null);
-  copy(emptyId, "");
+  insertCopy(a.app, pa.accountId, id, { text: null, html: `<p>${prose(900)}</p>` });
+  insertCopy(a.app, pa.accountId, emptyId, { text: "", html: `<p>${prose(900)}</p>` });
   // An edit sets the reading time again from what the reader shows.
   applySyncBatch(a.app, pa.engineUserId, batch([{ ...e, contentHtml: longText(25) }, { ...emptyText, contentHtml: longText(25) }]));
-  assert.deepEqual([getItemDetail(a.app, pa, id).readMinutes, getItemDetail(a.app, pa, emptyId).readMinutes], [4, 4], "900 words in the markup, whatever the plain text says");
-  assertReadingTimeIsOfShownText(a.app, pa, id);
-  assertReadingTimeIsOfShownText(a.app, pa, emptyId);
+  assert.deepEqual([minutesOf(a.app, pa, id), minutesOf(a.app, pa, emptyId)], [4, 4], "900 words in the markup, whatever the plain text says");
 
-  const parts: string[] = [];
-  await streamExport(a.app, pa, (c) => { parts.push(c); });
-  applyImport(b.app, pb, stageImport(b.app, pb, JSON.parse(parts.join(""))).token);
+  await moveArchive(a, pa, b, pb);
   const imported = itemOf(b.app, e.url!);
   assert.equal(b.app.db.get<{ text: string | null }>("SELECT text FROM captures WHERE item_id = ?", imported)!.text, null, "a copy with no plain text still has none");
-  assert.equal(getItemDetail(b.app, pb, imported).readMinutes, 4);
-  assertReadingTimeIsOfShownText(b.app, pb, imported);
+  assert.equal(minutesOf(b.app, pb, imported), 4);
   assert.equal(b.app.db.get<{ text: string | null }>("SELECT text FROM captures WHERE item_id = ?", itemOf(b.app, emptyText.url!))!.text, "", "nor does an empty one gain any");
-});
-
-test("an archive import keeps a finished copy with no markup without it, so it does not hide the feed's text", async (t) => {
-  const a = makeTestApp();
-  const b = makeTestApp();
-  t.after(() => { a.cleanup(); b.cleanup(); });
-  const pa = makeOwner(a.app);
-  const pb = makeOwner(b.app);
-  makeSource(a.app, pa, "Tide Letters", "feed/1");
-  const e = entry("feed/1", { title: "Nothing to show", contentHtml: longText(300) });
-  applySyncBatch(a.app, pa.engineUserId, batch([e]));
-  a.app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, text, html, quality, created_at, completed_at) VALUES (?, ?, ?, 'fulltext', 'done', ?, NULL, 'full', ?, ?)",
-    newId("cap"), pa.accountId, itemOf(a.app, e.url!), prose(900), nowIso(), nowIso());
-  const parts: string[] = [];
-  await streamExport(a.app, pa, (c) => { parts.push(c); });
-  applyImport(b.app, pb, stageImport(b.app, pb, JSON.parse(parts.join(""))).token);
-  const imported = itemOf(b.app, e.url!);
-  assert.equal(b.app.db.get<{ html: string | null }>("SELECT html FROM captures WHERE item_id = ?", imported)!.html, null);
-  assert.match(getItemDetail(b.app, pb, imported).contentHtml!, /w299/, "the feed's text is what the reader shows");
-  assert.equal(getItemDetail(b.app, pb, imported).readMinutes, 2);
-  assertReadingTimeIsOfShownText(b.app, pb, imported);
-});
-
-test("a finished copy with no markup is passed over for the newest one that has some", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const e = entry("feed/1", { title: "Two copies", contentHtml: longText(300) });
-  applySyncBatch(app, p.engineUserId, batch([e]));
-  const id = itemOf(app, e.url!);
-  saveReadableCopy(app, p, id, prose(2300));
-  assert.equal(getItemDetail(app, p, id).readMinutes, 10);
-  app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, text, html, created_at, completed_at) VALUES (?, ?, ?, 'browser', 'done', ?, NULL, ?, ?)",
-    newId("cap"), p.accountId, id, prose(30), "2099-01-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z");
-  const detail = getItemDetail(app, p, id);
-  assert.match(detail.contentHtml!, /tide mud river/, "the older copy is what the reader shows");
-  assert.equal(detail.contentRef!.kind, "capture");
-  assert.equal(applySyncBatch(app, p.engineUserId, batch([{ ...e, contentHtml: longText(310) }])).updated, 1);
-  assert.equal(getItemDetail(app, p, id).readMinutes, 10, "so the reading time is the older copy's, not the feed's");
-  assertReadingTimeIsOfShownText(app, p, id);
 });
 
 test("checking a readable copy made before copies were checked gives the reading time of what is shown when it is only part of the page", (t) => {
@@ -484,12 +408,11 @@ test("checking a readable copy made before copies were checked gives the reading
   const e = entry("feed/1", { title: "Old copy", contentHtml: longText(1000) });
   applySyncBatch(app, p.engineUserId, batch([e]));
   const id = itemOf(app, e.url!);
-  app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, text, html, created_at, completed_at) VALUES (?, ?, ?, 'fulltext', 'done', ?, ?, ?, ?)", newId("cap"), p.accountId, id, prose(30), `<p>${prose(30)}</p>`, nowIso(), nowIso());
+  insertCopy(app, p.accountId, id, { text: prose(30), html: `<p>${prose(30)}</p>`, quality: null });
   app.db.run("UPDATE items SET read_minutes = 1 WHERE id = ?", id);
-  assert.equal(getItemDetail(app, p, id).readMinutes, 1, "an unchecked copy is shown, and set the reading time");
+  assert.equal(minutesOf(app, p, id), 1, "an unchecked copy is shown, and set the reading time");
   assert.equal(stepCaptureCheck(app), true);
-  assert.equal(getItemDetail(app, p, id).readMinutes, 5, "found to be only part of the page, it gives way to the feed's text");
-  assertReadingTimeIsOfShownText(app, p, id);
+  assert.equal(minutesOf(app, p, id), 5, "found to be only part of the page, it gives way to the feed's text");
 });
 
 test("an edit that does not fit the storage allowance is deferred and leaves the item as it was", (t) => {

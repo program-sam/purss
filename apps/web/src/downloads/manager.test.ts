@@ -378,6 +378,22 @@ test("an automatic download that turns out bigger than declared stops once it ou
   assert.equal(t.m.get("itm_1")!.state, "done", "a download you ask for goes ahead");
 });
 
+test("an automatic download that fits while it is fetched but ends above the limit with its text is removed again; one asked for by hand stays", async () => {
+  const t = setup();
+  t.m.updateSettings({ limitBytes: 30 * MB });
+  const exactly = { ...detail("x").media!, url: `https://cdn.pub.example/full.mp3?size=${30 * MB}`, length: 30 * MB };
+  t.items.set("itm_1", detail("itm_1", { media: exactly }));
+  await t.m.download("itm_1", "auto");
+  assert.equal(t.files.received, 30 * MB, "the file fitted the room that was left, to the byte");
+  assert.equal(t.m.get("itm_1"), undefined, "with its text the total passed the limit, so it did not stay");
+  assert.equal(t.m.usage(), 0);
+  assert.ok(!t.files.names().some((n) => n.includes("itm_1")), "nothing of it is left on the device");
+  t.items.set("itm_2", detail("itm_2", { media: exactly }));
+  await t.m.download("itm_2");
+  assert.equal(t.m.get("itm_2")!.state, "done", "a download you ask for is not held to the limit");
+  assert.ok(t.m.usage() > 30 * MB);
+});
+
 test("a file declared larger than allowed isn't fetched, and one the server declares too large stops at once", async () => {
   const t = setup();
   t.items.set("itm_1", detail("itm_1", { media: { ...detail("x").media!, length: MAX_DOWNLOAD_BYTES + 1 } }));

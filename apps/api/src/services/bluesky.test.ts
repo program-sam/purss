@@ -74,7 +74,7 @@ test("the placeholder Bluesky's feed puts where a post has a quote or attachment
 });
 
 test("the picture of a post is asked of Bluesky once the post is here, and set only where the item has none", async (t) => {
-  const { app, p, src, cleanup } = setup();
+  const { app, p, cleanup } = setup();
   t.after(cleanup);
   applySyncBatch(app, p.engineUserId, batch([
     entry("feed/bsky", { url: post(1), title: "", summaryHtml: "A cartoon" }),
@@ -102,7 +102,6 @@ test("the picture of a post is asked of Bluesky once the post is here, and set o
   assert.equal(events.filter((m) => (m as { type: string }).type === "items").length, 1, "nothing new, nothing told");
   assert.ok(calls.every((c) => c.startsWith("https://public.api.bsky.app/xrpc/")));
   assert.ok(!calls.some((c) => c.includes("example.org")));
-  assert.equal(src.length > 0, true);
 });
 
 test("a post that quotes a post with pictures gets the quoted post's picture; its own pictures come first", async (t) => {

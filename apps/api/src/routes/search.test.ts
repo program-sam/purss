@@ -23,41 +23,32 @@ const search = async (b: Awaited<ReturnType<typeof boot>>, query: string) => {
   return r.json as SearchResult;
 };
 
-test("a search answers with the first 8 items and says there are more; asking for more returns them, to a ceiling of 100", async (t) => {
-  const b = await boot(120);
-  t.after(b.close);
-  const first = await search(b, "q=tide");
-  assert.equal(first.items.length, 8, "the search box starts with a few");
-  assert.equal(first.hasMore, true);
-  const more = await search(b, "q=tide&limit=24");
-  assert.equal(more.items.length, 24);
-  assert.equal(more.hasMore, true);
-  assert.deepEqual(more.items.slice(0, 8).map((i) => i.id), first.items.map((i) => i.id), "the first answer's items stay where they were");
-  const most = await search(b, "q=tide&limit=100000");
-  assert.equal(most.items.length, 100, "a huge limit is capped at 100, not refused");
-  assert.equal(most.hasMore, true, "and there are still more than that");
-  assert.equal(new Set(most.items.map((i) => i.id)).size, 100, "none twice");
-});
-
-test("when every match fits in what was asked for, there is nothing more", async (t) => {
-  const b = await boot(30);
-  t.after(b.close);
-  const all = await search(b, "q=tide&limit=100");
-  assert.equal(all.items.length, 30);
-  assert.equal(all.hasMore, false);
-  const exact = await search(b, "q=tide&limit=30");
-  assert.deepEqual([exact.items.length, exact.hasMore], [30, false], "asking for exactly as many as there are");
-  assert.deepEqual([(await search(b, "q=tide&limit=29")).items.length, (await search(b, "q=tide&limit=29")).hasMore], [29, true]);
-});
-
-test("what is asked for is kept within bounds, and a few matches say there are no more", async (t) => {
-  const b = await boot(3);
-  t.after(b.close);
-  assert.equal((await search(b, "q=tide")).hasMore, false);
-  assert.equal((await search(b, "q=tide&limit=0")).items.length, 3, "nonsense falls back to the first answer's size");
-  assert.equal((await search(b, "q=tide&limit=abc")).items.length, 3);
-  assert.equal((await search(b, "q=tide&limit=1")).items.length, 1);
-  assert.equal((await search(b, "q=tide&limit=1")).hasMore, true);
-  const none = await search(b, "q=");
-  assert.deepEqual([none.items.length, none.hasMore], [0, false]);
+test("a search answers with a few items and says whether there are more; asking for more returns them, to a ceiling, and nonsense falls back", async (t) => {
+  const cases: { matches: number; query: string; items: number; hasMore: boolean; note: string }[] = [
+    { matches: 120, query: "q=tide", items: 8, hasMore: true, note: "the search box starts with a few" },
+    { matches: 120, query: "q=tide&limit=24", items: 24, hasMore: true, note: "asking for more" },
+    { matches: 120, query: "q=tide&limit=100000", items: 100, hasMore: true, note: "a huge limit is capped, not refused, and there are still more" },
+    { matches: 30, query: "q=tide&limit=100", items: 30, hasMore: false, note: "every match fits" },
+    { matches: 30, query: "q=tide&limit=30", items: 30, hasMore: false, note: "exactly as many as there are" },
+    { matches: 30, query: "q=tide&limit=29", items: 29, hasMore: true, note: "one short" },
+    { matches: 3, query: "q=tide", items: 3, hasMore: false, note: "a few matches say there are no more" },
+    { matches: 3, query: "q=tide&limit=0", items: 3, hasMore: false, note: "nonsense falls back to the first answer's size" },
+    { matches: 3, query: "q=tide&limit=abc", items: 3, hasMore: false, note: "nonsense falls back to the first answer's size" },
+    { matches: 3, query: "q=tide&limit=1", items: 1, hasMore: true, note: "a limit below the matches" },
+    { matches: 3, query: "q=", items: 0, hasMore: false, note: "no words, no matches" },
+  ];
+  for (const matches of [...new Set(cases.map((c) => c.matches))]) {
+    const b = await boot(matches);
+    t.after(b.close);
+    for (const c of cases.filter((x) => x.matches === matches)) {
+      const answer = await search(b, c.query);
+      assert.deepEqual([answer.items.length, answer.hasMore], [c.items, c.hasMore], `${matches} matches, ${c.query}: ${c.note}`);
+    }
+    if (matches === 120) {
+      const first = await search(b, "q=tide");
+      const more = await search(b, "q=tide&limit=24");
+      assert.deepEqual(more.items.slice(0, 8).map((i) => i.id), first.items.map((i) => i.id), "the first answer's items stay where they were");
+      assert.equal(new Set((await search(b, "q=tide&limit=100000")).items.map((i) => i.id)).size, 100, "none twice");
+    }
+  }
 });

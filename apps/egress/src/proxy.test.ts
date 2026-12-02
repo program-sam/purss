@@ -7,15 +7,21 @@ import { startEgress } from "./server.ts";
 import { allowLoopback, connectVia, control, makeConfig, startEcho, startUpstream, viaProxy } from "./testing.ts";
 import type { ConfigOverrides } from "./testing.ts";
 
+/** A name that reaches DNS is not found: no test here may depend on, or leak to, the real internet. */
+const noDns = async (): Promise<string[]> => {
+  throw Object.assign(new Error("no such host"), { code: "ENOTFOUND" });
+};
+
 async function withEgress<T>(
   fn: (egress: Awaited<ReturnType<typeof startEgress>>, logs: LogEvent[]) => Promise<T>,
-  opts: { config?: ConfigOverrides; allow?: boolean; resolver?: (h: string) => Promise<string[]> } = {},
+  opts: { config?: ConfigOverrides; allow?: boolean | ((ip: string) => boolean); resolver?: (h: string) => Promise<string[]>; now?: () => number } = {},
 ): Promise<T> {
   const logs: LogEvent[] = [];
   const egress = await startEgress(makeConfig(opts.config), {
     log: (e) => logs.push(e),
-    testAllowAddress: opts.allow ? allowLoopback : undefined,
-    resolver: opts.resolver,
+    testAllowAddress: typeof opts.allow === "function" ? opts.allow : opts.allow ? allowLoopback : undefined,
+    resolver: opts.resolver ?? noDns,
+    ...(opts.now ? { now: opts.now } : {}),
   });
   try {
     return await fn(egress, logs);
@@ -76,8 +82,6 @@ test("destinations on private, loopback, link-local, metadata and reserved addre
     "http://metadata.google.internal/",
     "http://freshrss/",
     "http://printer.local/",
-    "http://example.com:25/",
-    "http://example.com:6379/",
   ];
   try {
     await withEgress(async (egress, logs) => {
@@ -284,7 +288,7 @@ test("CONNECT tunnels to validated destinations carry bytes both ways; others ar
       { allow: true, resolver: toLocal },
     );
     await withEgress(async (egress) => {
-      for (const authority of [`127.0.0.1:${echo.port}`, "169.254.169.254:443", "[::1]:443", "10.1.2.3:443", "localhost:443", "intranet:443", "example.com:25", "example.com:22", "example.com:6379"]) {
+      for (const authority of [`127.0.0.1:${echo.port}`, "169.254.169.254:443", "[::1]:443", "10.1.2.3:443", "localhost:443", "intranet:443"]) {
         const r = await connectVia(egress.ports.proxy, authority);
         assert.equal(r.status, 403, authority);
         r.socket.destroy();
@@ -293,9 +297,59 @@ test("CONNECT tunnels to validated destinations carry bytes both ways; others ar
       assert.equal(bad.status, 400);
       bad.socket.destroy();
       assert.equal(echo.connections, 1, "no further connections reached the local server");
-      assert.equal(egress.stats.snapshot().blockedLastHour, 10);
+      assert.equal(egress.stats.snapshot().blockedLastHour, 7);
     });
   } finally {
+    await echo.close();
+  }
+});
+
+test("ports that are not used for websites are refused by name, also where the address would be allowed", async () => {
+  // The name resolves to a loopback address the policy lets through, so only the port rule can refuse these: without it they would connect.
+  await withEgress(async (egress) => {
+    for (const port of [22, 25, 6379]) {
+      const get = await viaProxy(egress.ports.proxy, `http://feeds.test:${port}/`);
+      assert.equal(get.status, 403, `GET :${port}`);
+      assert.match(get.body.toString(), /that port is not used for websites/);
+      const tunnel = await connectVia(egress.ports.proxy, `feeds.test:${port}`);
+      assert.equal(tunnel.status, 403, `CONNECT :${port}`);
+      tunnel.socket.destroy();
+    }
+  }, { allow: true, resolver: toLocal });
+});
+
+/**
+ * An address the policy accepted when the name was resolved but not when the socket has connected: it lets 127.0.0.1 through until the
+ * proxy counts the request as allowed, which it does after deciding and before connecting. The connection is then judged on its own address.
+ */
+function acceptedOnlyUntilConnecting() {
+  let accepted = true;
+  return { allow: (ip: string) => accepted && ip === "127.0.0.1", now: () => { accepted = false; return Date.now(); } };
+}
+
+test("a connection to an address the policy does not accept is cut and counted, on the plain and the tunnel path", async () => {
+  const upstream = await startUpstream((_req, res) => res.end("should never be answered"));
+  const echo = await startEcho();
+  try {
+    const plainGate = acceptedOnlyUntilConnecting();
+    await withEgress(async (egress, logs) => {
+      const plain = await viaProxy(egress.ports.proxy, `http://feeds.test:${upstream.port}/`);
+      assert.notEqual(plain.status, 200);
+      assert.doesNotMatch(plain.body.toString(), /should never be answered/);
+      assert.deepEqual(logs.filter((l) => l.event === "proxy.deny").map((l) => `${l.method} ${l.reason}`), ["GET connected-address"]);
+      assert.equal(egress.stats.snapshot().blockedLastHour, 1);
+    }, { allow: plainGate.allow, now: plainGate.now, resolver: toLocal });
+
+    const tunnelGate = acceptedOnlyUntilConnecting();
+    await withEgress(async (egress, logs) => {
+      const tunnel = await connectVia(egress.ports.proxy, `tls.test:${echo.port}`);
+      assert.equal(tunnel.status, 403, "no tunnel is established");
+      tunnel.socket.destroy();
+      assert.deepEqual(logs.filter((l) => l.event === "proxy.deny").map((l) => `${l.method} ${l.reason}`), ["CONNECT connected-address"]);
+      assert.equal(egress.stats.snapshot().blockedLastHour, 1);
+    }, { allow: tunnelGate.allow, now: tunnelGate.now, resolver: toLocal });
+  } finally {
+    await upstream.close();
     await echo.close();
   }
 });
@@ -394,7 +448,7 @@ test("a slow but live upstream is not cut early, and a departing client stops th
 
 test("CONNECT accepts port 80 and bracketed IPv6 authorities syntactically; policy still applies", async () => {
   await withEgress(async (egress) => {
-    for (const authority of ["example.com:80", "[2606:4700:4700::1111]:25", "[::1]:80", "UPPER.example.com:1"]) {
+    for (const authority of ["example.com:80", "[fd00::1]:25", "[::1]:80", "UPPER.example.com:1"]) {
       const r = await connectVia(egress.ports.proxy, authority);
       assert.notEqual(r.status, 400, `${authority} is well-formed`);
       r.socket.destroy();
@@ -404,7 +458,7 @@ test("CONNECT accepts port 80 and bracketed IPv6 authorities syntactically; poli
       assert.equal(r.status, 400, bad);
       r.socket.destroy();
     }
-  });
+  }, { resolver: async () => ["10.0.0.9"] });
 });
 
 test("silent and stalled upstreams are cut by the timeouts", async () => {
@@ -528,6 +582,22 @@ test("the gateway listener is an administrator-fixed exception matched by exact 
     tunnel.socket.destroy();
   } finally {
     await egress.stop();
+  }
+});
+
+test("a CONNECT to an internal destination is refused by its own rule, even where the connection itself would be accepted", async () => {
+  const internal = await startEcho();
+  try {
+    await withEgress(async (egress, logs) => {
+      // The address the alias points at is let through here, so the check made on the connection can't be what refuses this.
+      const tunnel = await connectVia(egress.ports.proxy, `feed-gateway.internal:${internal.port}`);
+      assert.equal(tunnel.status, 403);
+      tunnel.socket.destroy();
+      assert.deepEqual(logs.filter((l) => l.event === "proxy.deny").map((l) => `${l.method} ${l.reason}`), ["CONNECT internal-tunnel"]);
+      assert.equal(internal.connections, 0, "nothing connected to the internal destination");
+    }, { allow: true, config: { internalDestinations: [{ host: "feed-gateway.internal", port: internal.port, connectHost: "127.0.0.1", connectPort: internal.port }] } });
+  } finally {
+    await internal.close();
   }
 });
 

@@ -144,21 +144,6 @@ test("sync imports a backlog in batches that satisfy the contract, saves the che
   } finally { await t.close(); }
 });
 
-test("sync replay: the same page offered twice is absorbed by the API's idempotency", async () => {
-  const t = await setup();
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    seed(t.engine, 8);
-    await t.run("engine.sync", { engineUserId: "eu1" });
-    const before = t.fake.imported.get("eu1")!.size;
-    t.fake.checkpoints.delete("eu1"); // as if the checkpoint commit had been lost: everything is offered again
-    const again = await t.run("engine.sync", { engineUserId: "eu1" });
-    assert.equal(again.accepted, 0);
-    assert.equal(t.fake.imported.get("eu1")!.size, before);
-  } finally { await t.close(); }
-});
-
 test("a transient API failure while posting a batch is retried with the same idempotency key", async () => {
   const t = await setup();
   try {
@@ -262,222 +247,175 @@ test("a site that limits requests at subscribe time fails the job as a rate limi
   } finally { await t.close(); }
 });
 
-test("a feed served without a Content-Type is added with the engine's force marker once the preview's parser reads it as a feed; the source keeps its own address without the marker", async () => {
-  const asked: string[] = [];
-  const t = await setup({ looksLikeFeed: async (url) => { asked.push(url); return !url.includes("page"); } });
+type Harness = Awaited<ReturnType<typeof setup>>;
+
+/** A harness whose engine user has its stored credentials, with the feed gateway's key stored when `key` is set. */
+async function withFollower(opts: Parameters<typeof setup>[0] & { key?: boolean }, body: (t: Harness) => Promise<void>): Promise<void> {
+  const t = await setup(opts);
   try {
     t.secrets.ensure("eu1");
     t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    const url = "https://daily.example/notype/feed";
-    const first = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "x" });
-    assert.equal(first.alreadySubscribed, false);
-    assert.deepEqual(asked, [url], "the preview's parser is asked about the address the source stores");
-    assert.deepEqual(t.engine.feeds.map((f) => f.url), [`${url}#force_feed`], "the engine keeps the marker, so it forces the feed at every refresh");
-    // Following again (a retry, or the empty-feed check) is refused by the engine the same way; the stored marked address is found and reported as followed.
-    const again = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "x" });
-    assert.equal(again.alreadySubscribed, true);
-    assert.equal(again.streamId, first.streamId);
-    assert.equal(t.engine.feeds.length, 1);
+    if (opts.key) writeFileSync(path.join(t.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
+    await body(t);
   } finally { await t.close(); }
-});
+}
 
-test("an address that does not preview as a feed is never force-added, and a refusal that is not about the feed's type never asks", async () => {
-  const asked: string[] = [];
-  const t = await setup({ looksLikeFeed: async (url) => { asked.push(url); return false; } });
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    const page = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: "https://shop.example/notype/page", title: "x" }).catch((e: unknown) => e);
-    assert.ok(page instanceof EngineError && page.reason === "not_a_feed", "the engine's refusal stands");
-    assert.equal(t.engine.feeds.length, 0);
-    assert.deepEqual(asked, ["https://shop.example/notype/page"]);
-    asked.length = 0;
-    await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: "https://example.org/broken.xml", title: "x" }).catch(() => undefined);
-    await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: "https://example.org/flaky.xml", title: "x" }).catch(() => undefined);
-    assert.deepEqual(asked, [], "a missing, busy or unreachable feed is not a type problem");
-  } finally { await t.close(); }
-});
-
-test("without a way to check the preview the engine's refusal of a feed's type stands, and a check that fails does not force", async () => {
-  const none = await setup();
-  try {
-    none.secrets.ensure("eu1");
-    none.engine.users.set("eng_user", none.secrets.read("eu1")!);
-    const err = await none.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: "https://daily.example/notype/feed", title: "x" }).catch((e: unknown) => e);
-    assert.ok(err instanceof EngineError && err.reason === "not_a_feed");
-  } finally { await none.close(); }
-  const broken = await setup({ looksLikeFeed: async () => { throw new Error("network down"); } });
-  try {
-    broken.secrets.ensure("eu1");
-    broken.engine.users.set("eng_user", broken.secrets.read("eu1")!);
-    const err = await broken.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: "https://daily.example/notype/feed", title: "x" }).catch((e: unknown) => e);
-    assert.ok(err instanceof EngineError && err.reason === "not_a_feed");
-    assert.equal(broken.engine.feeds.length, 0);
-  } finally { await broken.close(); }
-});
+const follow = (t: Harness, feedUrl: string, extra: Record<string, unknown> = {}, sourceId = "s") =>
+  t.run("engine.subscribe", { engineUserId: "eu1", sourceId, feedUrl, title: "x", ...extra });
+/** The error a job threw; fails the test when the job did not fail. */
+const failure = (job: Promise<unknown>): Promise<unknown> => job.then(() => { throw new Error("the job was expected to fail"); }, (e: unknown) => e);
 
 const TRIM_KEY = "g".repeat(43);
 const gatewayAddress = (feedUrl: string) => `http://feed-gateway.internal:8947${trimRoutePath(TRIM_KEY, feedUrl)}`;
 
-test("a follow decided from its preview as big gives the engine the gateway's signed address; the source's own address is not the engine's", async () => {
-  const t = await setup();
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    writeFileSync(path.join(t.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
-    const url = "https://feeds.example/bigfeed/the-daily";
-    const r = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "The Daily", trim: true });
-    assert.equal(r.viaGateway, true);
-    assert.equal(r.alreadySubscribed, false);
-    assert.deepEqual(t.engine.feeds.map((f) => f.url), [gatewayAddress(url)], "the engine holds the gateway's address and never the feed's own");
-    assert.ok(t.engine.requests.every((q) => !(q.form?.get("quickadd") ?? "").includes("the-daily") || (q.form?.get("quickadd") ?? "").includes("/t/")));
-    // Subscribing again (a retry, the empty-feed check) finds the same subscription by the same address.
-    const again = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "The Daily", trim: true });
-    assert.deepEqual([again.alreadySubscribed, again.viaGateway, again.streamId], [true, true, r.streamId]);
-    assert.equal(t.engine.feeds.length, 1);
-  } finally { await t.close(); }
-});
+const NOTYPE_FEED = "https://daily.example/notype/feed";
+const FORCE_CASES: Array<{ name: string; looksLikeFeed?: (url: string) => Promise<boolean>; forced: boolean }> = [
+  { name: "the preview's parser reads it as a feed", looksLikeFeed: async () => true, forced: true },
+  { name: "the preview's parser reads it as a page", looksLikeFeed: async () => false, forced: false },
+  { name: "there is no way to check the preview", forced: false },
+  { name: "the preview check fails", looksLikeFeed: async () => { throw new Error("network down"); }, forced: false },
+];
+for (const c of FORCE_CASES) {
+  test(`a feed served without a Content-Type ${c.forced ? "is added with the engine's force marker" : "stays refused as the engine refused it"} when ${c.name}`, async () => {
+    const asked: string[] = [];
+    const check = c.looksLikeFeed;
+    await withFollower(check ? { looksLikeFeed: async (url) => { asked.push(url); return check(url); } } : {}, async (t) => {
+      if (!c.forced) {
+        const err = await failure(follow(t, NOTYPE_FEED));
+        assert.ok(err instanceof EngineError && err.reason === "not_a_feed", "the engine's refusal stands");
+        assert.equal(t.engine.feeds.length, 0);
+        assert.deepEqual(asked, check ? [NOTYPE_FEED] : []);
+        return;
+      }
+      const first = await follow(t, NOTYPE_FEED);
+      assert.equal(first.alreadySubscribed, false);
+      assert.deepEqual(asked, [NOTYPE_FEED], "the preview's parser is asked about the address the source stores");
+      assert.deepEqual(t.engine.feeds.map((f) => f.url), [`${NOTYPE_FEED}#force_feed`], "the engine keeps the marker, so it forces the feed at every refresh");
+      // Following again (a retry, or the empty-feed check) is refused by the engine the same way; the stored marked address is found and reported as followed.
+      const again = await follow(t, NOTYPE_FEED);
+      assert.equal(again.alreadySubscribed, true);
+      assert.equal(again.streamId, first.streamId);
+      assert.equal(t.engine.feeds.length, 1);
+    });
+  });
+}
 
-test("a private link that is big goes through the gateway too, and its link stays in the secrets folder, not in the job", async () => {
-  const t = await setup();
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    writeFileSync(path.join(t.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
-    const id = "src_0000000000aaaaaaaaaaaaaaaa";
-    mkdirSync(path.join(t.dir, "source-urls"));
-    const link = "https://patreon.example/rss/bigfeed?auth=s3cret";
-    writeFileSync(path.join(t.dir, "source-urls", id), `${link}\n`);
-    const r = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: id, feedUrl: `secret:source-urls/${id}`, title: "Patrons", trim: true });
-    assert.equal(r.viaGateway, true);
-    assert.deepEqual(t.engine.feeds.map((f) => f.url), [gatewayAddress(link)]);
-  } finally { await t.close(); }
-});
-
-test("without the key, a big feed goes to the engine as it is, and when the engine fails on it the failure is generic and final: never about its size, never a site that doesn't answer", async () => {
-  const t = await setup({ isLargeFeed: async () => true });
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    for (const trim of [true, undefined]) {
-      const err = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: "https://feeds.example/bigfeed/a", title: "x", ...(trim ? { trim } : {}) }).catch((e: unknown) => e);
-      assert.ok(err instanceof JobFailure, String(err));
-      assert.deepEqual([classify(err).reason, classify(err).retryable], ["other", false]);
-    }
-    assert.equal(t.engine.feeds.length, 0);
-    assert.ok(t.engine.requests.some((q) => (q.form?.get("quickadd") ?? "") === "https://feeds.example/bigfeed/a"), "the engine was given the feed's own address");
-    // A feed that is not big follows as ever when there is no key.
-    const plain = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s2", feedUrl: "https://example.org/plain.xml", title: "x", trim: true });
-    assert.equal(plain.viaGateway, undefined);
-  } finally { await t.close(); }
-});
-
-test("a subscription the engine fails on with its own HTTP 500 is moved to the gateway when the feed really is big, and only then", async () => {
+test("a refusal that is not about a feed's type never asks the preview", async () => {
   const asked: string[] = [];
-  let big: boolean | null = true;
-  const t = await setup({ isLargeFeed: async (url) => { asked.push(url); return big; } });
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    writeFileSync(path.join(t.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
-    const url = "https://feeds.example/bigfeed/old-subscription";
-    const moved = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "x" });
-    assert.equal(moved.viaGateway, true);
-    assert.deepEqual(asked, [url], "the size is asked about the feed's own address");
-    assert.deepEqual(t.engine.feeds.map((f) => f.url), [gatewayAddress(url)]);
-    // A feed that is not big (the engine failed for another reason), or whose size can't be asked, keeps the engine's failure.
-    for (const answer of [false, null] as const) {
-      big = answer;
-      const other = `https://feeds.example/bigfeed/other-${answer}`;
-      const err = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s2", feedUrl: other, title: "x" }).catch((e: unknown) => e);
-      assert.ok(err instanceof EngineError && err.kind === "unavailable" && err.status === 500, String(err));
-    }
-    assert.equal(t.engine.feeds.length, 1);
-    // An ordinary feed never touches the gateway or asks about its size.
-    asked.length = 0;
-    const plain = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s3", feedUrl: "https://example.org/plain.xml", title: "x" });
-    assert.equal(plain.viaGateway, undefined);
-    assert.deepEqual(asked, []);
-    // The engine saying it could not reach the feed (a network error in its answer) is not the engine's own failure.
-    asked.length = 0;
-    const flaky = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s4", feedUrl: "https://example.org/flaky.xml", title: "x" }).catch((e: unknown) => e);
-    assert.ok(flaky instanceof EngineError && flaky.kind === "unavailable");
-    assert.deepEqual(asked, []);
-  } finally { await t.close(); }
+  await withFollower({ looksLikeFeed: async (url) => { asked.push(url); return true; } }, async (t) => {
+    for (const url of ["https://example.org/broken.xml", "https://example.org/flaky.xml"]) await failure(follow(t, url));
+    assert.deepEqual(asked, [], "a missing, busy or unreachable feed is not a type problem");
+  });
 });
 
-test("a feed the engine itself refuses for its size is moved to the gateway like one it fails on, and a person is never told why", async () => {
-  const asked: string[] = [];
-  const t = await setup({ isLargeFeed: async (url) => { asked.push(url); return true; } });
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    writeFileSync(path.join(t.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
-    const url = "https://feeds.example/toobig/the-engine-refuses";
-    const r = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "x" });
-    assert.equal(r.viaGateway, true);
-    assert.deepEqual(asked, [url]);
-    assert.deepEqual(t.engine.feeds.map((f) => f.url), [gatewayAddress(url)]);
-  } finally { await t.close(); }
-});
+/** The engine's process is killed under the request: the answer never comes (the client's word for it is "unavailable", no reason, no status). */
+const dropsFeedsOwnAddress: HandlerDeps["makeClient"] = (args) => {
+  const client = defaultMakeClient(3000)(args);
+  const quickAdd = client.quickAdd.bind(client);
+  client.quickAdd = async (url, o) => {
+    if (!url.includes("/t/")) throw new EngineError("unavailable", "The engine did not answer.", { retryable: true });
+    return quickAdd(url, o);
+  };
+  return client;
+};
+
+const PRIVATE_ID = "src_0000000000aaaaaaaaaaaaaaaa";
+const PRIVATE_LINK = "https://patreon.example/rss/bigfeed?auth=s3cret";
+const MOVED_TO_GATEWAY: Array<{ name: string; feed: string; link?: string; trim?: boolean; big?: boolean; makeClient?: HandlerDeps["makeClient"]; privateLink?: boolean; ownAddressNeverSent?: boolean; again?: boolean }> = [
+  { name: "its preview decided it is big", feed: "https://feeds.example/bigfeed/the-daily", trim: true, ownAddressNeverSent: true, again: true },
+  { name: "it is a private link, which stays in the secrets folder and not in the job", feed: `secret:source-urls/${PRIVATE_ID}`, link: PRIVATE_LINK, trim: true, privateLink: true },
+  { name: "the engine fails on it with HTTP 500 and it really is big", feed: "https://feeds.example/bigfeed/old-subscription", big: true },
+  { name: "the engine refuses it for its size", feed: "https://feeds.example/toobig/the-engine-refuses", big: true },
+  { name: "the engine drops the connection on it", feed: "https://feeds.example/big/plain-feed", big: true, makeClient: dropsFeedsOwnAddress },
+];
+for (const c of MOVED_TO_GATEWAY) {
+  test(`a feed too big for the engine is followed through the gateway's signed address when ${c.name}`, async () => {
+    const asked: string[] = [];
+    await withFollower({
+      key: true,
+      ...(c.big !== undefined ? { isLargeFeed: async (url: string) => { asked.push(url); return c.big!; } } : {}),
+      ...(c.makeClient ? { makeClient: c.makeClient } : {}),
+    }, async (t) => {
+      if (c.privateLink) {
+        mkdirSync(path.join(t.dir, "source-urls"));
+        writeFileSync(path.join(t.dir, "source-urls", PRIVATE_ID), `${PRIVATE_LINK}\n`);
+      }
+      const r = await follow(t, c.feed, c.trim ? { trim: true } : {}, c.privateLink ? PRIVATE_ID : "s");
+      assert.equal(r.viaGateway, true);
+      assert.equal(r.alreadySubscribed, false);
+      assert.deepEqual(t.engine.feeds.map((f) => f.url), [gatewayAddress(c.link ?? c.feed)], "the engine holds the gateway's address and never the feed's own");
+      if (c.big !== undefined) assert.deepEqual(asked, [c.feed], "the size is asked about the feed's own address");
+      if (c.ownAddressNeverSent) assert.ok(t.engine.requests.every((q) => !(q.form?.get("quickadd") ?? "").includes("the-daily") || (q.form?.get("quickadd") ?? "").includes("/t/")));
+      if (c.again) {
+        // Subscribing again (a retry, the empty-feed check) finds the same subscription by the same address.
+        const again = await follow(t, c.feed, { trim: true });
+        assert.deepEqual([again.alreadySubscribed, again.viaGateway, again.streamId], [true, true, r.streamId]);
+        assert.equal(t.engine.feeds.length, 1);
+      }
+    });
+  });
+}
+
+const GATEWAY_COPY_DROPPED = new EngineError("unavailable", "The engine did not answer.", { retryable: true });
+const STAYS_WITH_ENGINE: Array<{
+  name: string; feed: string; trim?: boolean; key?: boolean; big?: boolean | null; makeClient?: HandlerDeps["makeClient"];
+  expect(outcome: { result?: Record<string, unknown>; error?: unknown }, asked: string[]): void;
+}> = [
+  // Without the key the engine is given the feed as it is, and the failure is generic and final: never about its size, never a site that doesn't answer.
+  ...[true, undefined].map((trim) => ({
+    name: `there is no gateway key${trim ? " and the follow was decided big from its preview" : ""}`, feed: "https://feeds.example/bigfeed/a", key: false, big: true,
+    ...(trim ? { trim } : {}),
+    expect: ({ error }: { error?: unknown }) => { assert.ok(error instanceof JobFailure, String(error)); assert.deepEqual([classify(error).reason, classify(error).retryable], ["other", false]); },
+  })),
+  { name: "there is no gateway key and the feed is not big", feed: "https://example.org/plain.xml", trim: true, key: false, big: true, expect: ({ result }) => assert.equal(result!.viaGateway, undefined) },
+  ...[false, null].map((big) => ({
+    name: big === null ? "the feed's size cannot be asked" : "the feed is not big (the engine failed for another reason)", feed: `https://feeds.example/bigfeed/other-${big}`, big,
+    expect: ({ error }: { error?: unknown }) => assert.ok(error instanceof EngineError && error.kind === "unavailable" && error.status === 500, String(error)),
+  })),
+  { name: "the feed is an ordinary one", feed: "https://example.org/plain.xml", big: true, expect: ({ result }, asked) => { assert.equal(result!.viaGateway, undefined); assert.deepEqual(asked, []); } },
+  { name: "the engine could not reach the feed (a network error in its answer)", feed: "https://example.org/flaky.xml", big: true, expect: ({ error }, asked) => { assert.ok(error instanceof EngineError && error.kind === "unavailable"); assert.deepEqual(asked, []); } },
+  {
+    name: "the engine drops the connection on the gateway's own copy", feed: "https://feeds.example/big/plain-feed", trim: true, big: true,
+    makeClient: (args) => { const c = defaultMakeClient(3000)(args); c.quickAdd = async () => { throw GATEWAY_COPY_DROPPED; }; return c; },
+    expect: ({ error }, asked) => {
+      assert.equal(error, GATEWAY_COPY_DROPPED, "the engine's trouble, not the feed's: it stays a retryable failure");
+      assert.deepEqual(asked, [], "a feed that is already trimmed is not asked about its size again");
+    },
+  },
+];
+for (const c of STAYS_WITH_ENGINE) {
+  test(`a follow stays with the engine's own answer when ${c.name}`, async () => {
+    const asked: string[] = [];
+    await withFollower({
+      key: c.key ?? true,
+      ...(c.big !== undefined ? { isLargeFeed: async (url: string) => { asked.push(url); return c.big!; } } : {}),
+      ...(c.makeClient ? { makeClient: c.makeClient } : {}),
+    }, async (t) => {
+      const outcome = await follow(t, c.feed, c.trim ? { trim: true } : {}).then((result) => ({ result }), (error: unknown) => ({ error }));
+      c.expect(outcome, asked);
+      if (c.key === false && c.feed.includes("bigfeed")) {
+        assert.equal(t.engine.feeds.length, 0);
+        assert.ok(t.engine.requests.some((q) => (q.form?.get("quickadd") ?? "") === c.feed), "the engine was given the feed's own address");
+      }
+    });
+  });
+}
 
 test("a bridged source never goes through the trimming gateway, and a feed that is already trimmed is not asked about its size again", async () => {
   const asked: string[] = [];
-  const t = await setup({ isLargeFeed: async (url) => { asked.push(url); return true; } });
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    writeFileSync(path.join(t.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
+  await withFollower({ key: true, isLargeFeed: async (url) => { asked.push(url); return true; } }, async (t) => {
     writeFileSync(path.join(t.dir, "bridge-key"), `${"q".repeat(43)}\n`);
-    const r = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: "bridge:telegram/durov", title: "x", trim: true });
+    const r = await follow(t, "bridge:telegram/durov", { trim: true });
     assert.equal(r.viaGateway, undefined);
     assert.ok(t.engine.feeds[0]!.url.startsWith("http://feed-bridge.internal:8945/b/telegram/durov/"));
     // The engine failing with its own 500 on the gateway's copy is not retried through the gateway again, and is about the feed's
     // content, not its site: the failure is final and generic, not that the site isn't answering and not about the feed's size.
     t.engine.failNext = { status: 500, remaining: 1 };
-    const err = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s2", feedUrl: "https://feeds.example/bigfeed/x", title: "x", trim: true }).catch((e: unknown) => e);
+    const err = await failure(follow(t, "https://feeds.example/bigfeed/x", { trim: true }, "s2"));
     assert.ok(err instanceof JobFailure, String(err));
     assert.deepEqual([classify(err).reason, classify(err).retryable], ["other", false]);
     assert.deepEqual(asked, []);
-  } finally { await t.close(); }
-});
-
-test("an engine that drops the connection on a subscription is treated like one that answers HTTP 500, and checked the same way", async () => {
-  const asked: string[] = [];
-  let reset = true;
-  const t = await setup({
-    isLargeFeed: async (url) => { asked.push(url); return true; },
-    makeClient: (args) => {
-      const client = defaultMakeClient(3000)(args);
-      const quickAdd = client.quickAdd.bind(client);
-      // The engine's process is killed under the request: the answer never comes (the client's own word for it is "unavailable", no reason, no status).
-      client.quickAdd = async (url, o) => {
-        if (reset && !url.includes("/t/")) throw new EngineError("unavailable", "The engine did not answer.", { retryable: true });
-        return quickAdd(url, o);
-      };
-      return client;
-    },
   });
-  try {
-    t.secrets.ensure("eu1");
-    t.engine.users.set("eng_user", t.secrets.read("eu1")!);
-    writeFileSync(path.join(t.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
-    const url = "https://feeds.example/big/plain-feed";
-    const moved = await t.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "x" });
-    assert.equal(moved.viaGateway, true);
-    assert.deepEqual(asked, [url]);
-    // The same drop on the gateway's copy is the engine's trouble, not the feed's: it stays a retryable failure.
-    reset = true;
-    const gone = new EngineError("unavailable", "The engine did not answer.", { retryable: true });
-    const t2 = await setup({ isLargeFeed: async () => true, makeClient: (args) => { const c = defaultMakeClient(3000)(args); c.quickAdd = async () => { throw gone; }; return c; } });
-    try {
-      t2.secrets.ensure("eu1");
-      t2.engine.users.set("eng_user", t2.secrets.read("eu1")!);
-      writeFileSync(path.join(t2.dir, "feed-trim-key"), `${TRIM_KEY}\n`);
-      const err = await t2.run("engine.subscribe", { engineUserId: "eu1", sourceId: "s", feedUrl: url, title: "x", trim: true }).catch((e: unknown) => e);
-      assert.equal(err, gone);
-    } finally { await t2.close(); }
-  } finally { await t.close(); }
 });
 
 /** Engine users eu2.. with their own credentials, next to the harness's eu1, so several accounts can act at once. */

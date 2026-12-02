@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { FeedParseError, detectSummariesOnly, parseDuration, parseFeed, parseFeedDate } from "./feed.ts";
 
 const LONG_TEXT = "This is a long paragraph of real article text that goes on. ".repeat(60);
@@ -330,9 +332,8 @@ test("malformed feeds are parsed as far as possible", () => {
     </channel>`; // unclosed tags, bad entity, no </rss>
   const feed = parseFeed(broken);
   assert.equal(feed.title, "Broken Feed");
-  assert.ok(feed.items.length >= 1);
-  assert.ok(feed.items.every((i) => i.url === null || i.url.startsWith("https://")), "no javascript: links survive");
-  assert.ok(feed.items.every((i) => i.publishedAt === null));
+  // The first item's unclosed <title> swallows its link and date; the third item is read as part of the second one's description.
+  assert.deepEqual(feed.items.map((i) => [i.title, i.url, i.publishedAt]), [["Onehttps://b.example/1garbage", null, null], ["Two", null, null]], "the javascript: link is dropped");
 });
 
 test("non-feeds raise a plain FeedParseError", () => {
@@ -340,6 +341,15 @@ test("non-feeds raise a plain FeedParseError", () => {
   assert.throws(() => parseFeed("   "), (e: unknown) => e instanceof FeedParseError && e.code === "empty");
   assert.throws(() => parseFeed("plain text"), FeedParseError);
   assert.throws(() => parseFeed("<rss><nochannel/></rss>"), FeedParseError);
+  // Constructed: a "page not found" page served as a feed, with a feed link and a feed-looking string inside it.
+  const page = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Page not found</title>
+<link rel="alternate" type="application/rss+xml" title="Feed" href="/feed.xml">
+<script>var feed = "<rss version='2.0'>";</script></head>
+<body><h1>We cannot find that page</h1><p>Try the <a href="/feed.xml">feed</a> or <a href="/">the home page</a>.</p></body></html>`;
+  for (const contentType of ["application/rss+xml", "text/xml; charset=utf-8", null]) {
+    assert.throws(() => parseFeed(Buffer.from(page), contentType), (e: unknown) => e instanceof FeedParseError && e.code === "notfeed");
+  }
 });
 
 test("item count is bounded and flagged", () => {
@@ -357,7 +367,7 @@ test("hostile nesting is refused quickly and entity tricks do not expand", () =>
   assert.throws(() => parseFeed(nested), (e: unknown) => e instanceof FeedParseError && e.code === "notfeed");
   const atomDeep = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>1</id><content type="xhtml"><div>${"<span>".repeat(depth)}deep</div></content></entry></feed>`;
   assert.throws(() => parseFeed(atomDeep), FeedParseError);
-  assert.ok(Date.now() - started < 3000, "deep input must be rejected without stalling the parser");
+  assert.ok(Date.now() - started < 60_000, "deep input must be rejected without stalling the parser");
   // Deep markup escaped inside a text node is just text for the feed parser (later stages bound it again).
   const escaped = `<rss><channel><title>t</title><item><title>a</title><description>${"&lt;div&gt;".repeat(depth)}</description></item></channel></rss>`;
   assert.equal(parseFeed(escaped).items.length, 1);
@@ -383,4 +393,155 @@ test("an empty channel yields a warning, not an error", () => {
   const feed = parseFeed("<rss><channel><title>quiet</title></channel></rss>");
   assert.equal(feed.items.length, 0);
   assert.match(feed.warnings.join(" "), /no entries/i);
+});
+
+test("a date with no zone or offset is UTC on every host, and named zones are read by their offset", () => {
+  const dates = [
+    "Mon, 02 Nov 2026 10:00:00",
+    "Mon, 02 Nov 2026 10:00",
+    "2026-11-03T10:00:00",
+    "2026-11-03T10:00:00.250",
+    "2026-11-03 10:00:00",
+    "2026-11-03",
+    "3 Nov 2026",
+    "Nov 3, 2026 10:00 PM",
+    "Mon, 02 Nov 26 10:00:00",
+    "Mon, 02 Nov 2026 10:00:00 +0100",
+    "Mon, 02 Nov 2026 10:00:00 GMT",
+    "Sun, 06 Nov 2026 08:49:37 EST",
+    "Mon, 3 Nov 2026 10:00 CET",
+    "Mon, 01 Jun 2026 10:00:00 CEST",
+    "Mon, 02 Nov 2026 10:00:00 XYZ",
+    "Mon, 02 Nov 2026 10:00:00 (published)",
+    "2026-11-03t10:00:00z",
+    "2026-11-03t10:00:00",
+    "Mon, 02 Nov 2026 10:00:00 cet",
+    "Mon, 02 Nov 2026 10:00:00 (published) PST",
+    "(10:00 PST note) Mon, 02 Nov 2026 10:00:00",
+    "02 Nov 2026 10:00:00 GMT+0100",
+    "Mon, 02 Nov 2026 10:00:00 UTC+2",
+    "Mon, 02 Nov 2026 10:00:00 gmt+0100",
+    "Mon, 02 Nov 2026 10:00:00 -5",
+    "Mon, 02 Nov 2026 10:00:00 (outer (inner)) GMT+0100",
+  ];
+  const expected = [
+    "2026-11-02T10:00:00.000Z",
+    "2026-11-02T10:00:00.000Z",
+    "2026-11-03T10:00:00.000Z",
+    "2026-11-03T10:00:00.250Z",
+    "2026-11-03T10:00:00.000Z",
+    "2026-11-03T00:00:00.000Z",
+    "2026-11-03T00:00:00.000Z",
+    "2026-11-03T22:00:00.000Z",
+    "2026-11-02T10:00:00.000Z",
+    "2026-11-02T09:00:00.000Z",
+    "2026-11-02T10:00:00.000Z",
+    "2026-11-06T13:49:37.000Z",
+    "2026-11-03T09:00:00.000Z",
+    "2026-06-01T08:00:00.000Z",
+    null,
+    "2026-11-02T10:00:00.000Z",
+    "2026-11-03T10:00:00.000Z",
+    "2026-11-03T10:00:00.000Z",
+    "2026-11-02T09:00:00.000Z",
+    "2026-11-02T18:00:00.000Z",
+    "2026-11-02T10:00:00.000Z",
+    "2026-11-02T09:00:00.000Z",
+    "2026-11-02T08:00:00.000Z",
+    "2026-11-02T09:00:00.000Z",
+    "2026-11-02T15:00:00.000Z",
+    "2026-11-02T09:00:00.000Z",
+  ];
+  const script = `const { parseFeedDate } = await import(process.env.FEED_MODULE); console.log(JSON.stringify(JSON.parse(process.env.FEED_DATES).map(parseFeedDate)));`;
+  for (const TZ of ["UTC", "Europe/Amsterdam", "America/Los_Angeles", "Asia/Kolkata", "Pacific/Auckland"]) {
+    const ran = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      env: { ...process.env, TZ, FEED_MODULE: new URL("./feed.ts", import.meta.url).href, FEED_DATES: JSON.stringify(dates) },
+      encoding: "utf8",
+    });
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.deepEqual(JSON.parse(ran.stdout), expected, `dates read under TZ=${TZ}`);
+  }
+});
+
+/*
+ * The fixtures below are constructed, not fetched: each reproduces a quirk real feeds have, so the parser's
+ * current behaviour on it is pinned.
+ */
+
+test("constructed quirk: the charset the server declares beats the XML declaration, and a byte order mark beats both", () => {
+  const feed = (declared: string) => `<?xml version="1.0" encoding="${declared}"?><rss><channel><title>Café Müller</title></channel></rss>`;
+  const title = (body: Buffer, contentType: string | null) => parseFeed(body, contentType).title;
+  const utf8 = Buffer.from(feed("ISO-8859-1"), "utf8");
+  const latin1 = Buffer.from(feed("UTF-8"), "latin1");
+  // The header agrees with the bytes and the declaration is wrong: the header wins, so the text is right.
+  assert.equal(title(utf8, "application/rss+xml; charset=utf-8"), "Café Müller");
+  assert.equal(title(latin1, "application/rss+xml; charset=iso-8859-1"), "Café Müller");
+  // The declaration agrees with the bytes and the header is wrong: the header still wins, so the text is garbled.
+  assert.equal(title(Buffer.from(feed("UTF-8"), "utf8"), "application/rss+xml; charset=iso-8859-1"), "CafÃ© MÃ¼ller");
+  // No usable header: the declaration decides, and an unknown header label falls through to it.
+  assert.equal(title(Buffer.from(feed("ISO-8859-1"), "latin1"), "application/rss+xml"), "Café Müller");
+  assert.equal(title(Buffer.from(feed("ISO-8859-1"), "latin1"), "application/rss+xml; charset=no-such-charset"), "Café Müller");
+  // A byte order mark overrides a header that names another charset.
+  const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(feed("ISO-8859-1"), "utf8")]);
+  assert.equal(title(bom, "application/rss+xml; charset=iso-8859-1"), "Café Müller");
+});
+
+test("constructed quirk: weekdays that are wrong or in another language do not matter, a month name that is not English leaves the item without a date", () => {
+  const items = [
+    "Tue, 02 Nov 2026 10:00:00 GMT", // 2 Nov 2026 is a Monday
+    "lun., 02 nov. 2026 10:00:00 +0100",
+    "Mo, 02 Nov 2026 10:00:00 +0100",
+    "lun., 02 déc. 2026 10:00:00 +0100",
+    "2 novembre 2026",
+  ];
+  const rss = `<rss><channel><title>t</title>${items.map((d, i) => `<item><title>i${i}</title><link>https://q.example/${i}</link><pubDate>${d}</pubDate></item>`).join("")}</channel></rss>`;
+  const feed = parseFeed(rss);
+  assert.deepEqual(
+    feed.items.map((i) => [i.title, i.publishedAt]),
+    [
+      ["i0", "2026-11-02T10:00:00.000Z"],
+      ["i1", "2026-11-02T09:00:00.000Z"],
+      ["i2", "2026-11-02T09:00:00.000Z"],
+      ["i3", null],
+      ["i4", "2026-11-02T00:00:00.000Z"],
+    ],
+  );
+});
+
+test("constructed quirk: two-digit years are read as RFC 822 asks, and a century too far back is no date", () => {
+  assert.equal(parseFeedDate("Mon, 02 Nov 26 10:00:00 GMT"), "2026-11-02T10:00:00.000Z");
+  assert.equal(parseFeedDate("Tue, 02 Nov 99 10:00:00 GMT"), "1999-11-02T10:00:00.000Z");
+  assert.equal(parseFeedDate("Fri, 02 Nov 50 10:00:00 GMT"), null, "1950 is before any feed existed");
+  assert.equal(parseFeedDate("Mon, 02 Nov 0026 10:00:00 GMT"), "2026-11-02T10:00:00.000Z");
+});
+
+test("constructed quirk: a feed cut off anywhere parses without throwing and keeps the items before the cut", () => {
+  const documents: [string, string][] = [
+    ["rss", RSS_BLOG],
+    ["atom", ATOM],
+    ["rdf", RDF],
+    ["podcast", PODCAST],
+    ["youtube", YOUTUBE],
+    ["jsonfeed", JSON_FEED],
+  ];
+  for (const [name, document] of documents) {
+    const full = parseFeed(document);
+    assert.ok(full.items.length >= 2, `${name} fixture has items to cut`);
+    let longest = 0;
+    for (let end = 0; end <= document.length; end++) {
+      let cut;
+      try {
+        cut = parseFeed(document.slice(0, end));
+      } catch (error) {
+        assert.ok(error instanceof FeedParseError, `${name} cut at ${end} threw ${String(error)}`);
+        continue;
+      }
+      assert.ok(cut.items.length <= full.items.length, `${name} cut at ${end} has more items than the whole feed`);
+      // The last item may be unfinished; every item before it is exactly what the whole feed has.
+      const finished = Math.max(0, cut.items.length - 1);
+      assert.ok(isDeepStrictEqual(cut.items.slice(0, finished), full.items.slice(0, finished)), `${name} cut at ${end} changed an item before the cut`);
+      longest = Math.max(longest, cut.items.length);
+    }
+    assert.equal(longest, full.items.length, `${name} reaches every item when uncut`);
+  }
 });

@@ -8,7 +8,7 @@ import { normalizeInput } from "./input.ts";
 import { safeFetch } from "./safe-fetch.ts";
 import type { SafeFetchOptions, SafeFetchResult } from "./safe-fetch.ts";
 import { blueskyTitle, classifySocialInput } from "./social.ts";
-import { allowLoopback, fakeFailure, fakeResponse, send, startServer } from "./testing.ts";
+import { allowLoopback, fakeFailure, fakeResponse, send, startServer, okDraft } from "./testing.ts";
 
 const copy = server.sources.connectors;
 
@@ -50,10 +50,6 @@ const bskyRedirect = (requested: string): SafeFetchResult => {
   if (r.ok) r.response.requestedUrl = requested;
   return r;
 };
-function ok(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
-}
 function failed(d: DiscoveryDraft) {
   assert.ok(!d.ok, JSON.stringify(d));
   return d;
@@ -95,7 +91,7 @@ test("a bare @name still explains what to paste, now naming social handles too",
 
 test("a Mastodon handle: WebFinger, then the profile page, then the feed it advertises, labelled with honest limits", async () => {
   const { fetch, calls } = stub(mastodonRoutes());
-  const d = ok(await lookupLink("@Mastodon@mastodon.social", { fetch, now: NOW }));
+  const d = okDraft(await lookupLink("@Mastodon@mastodon.social", { fetch, now: NOW }));
   assert.deepEqual(calls.map((c) => c.url), [WF_URL, "https://mastodon.social/@Mastodon", "https://mastodon.social/@Mastodon.rss"]);
   assert.match(String(calls[0]!.opts?.accept), /^application\/jrd\+json/);
   assert.ok((calls[0]!.opts?.maxBytes ?? Infinity) <= 64 * 1024, "WebFinger answers are small");
@@ -116,7 +112,7 @@ test("a Mastodon handle: WebFinger, then the profile page, then the feed it adve
 
 test("a Mastodon profile address pasted directly is recognised from the page, without probing the server's paths", async () => {
   const { fetch, calls } = stub(mastodonRoutes());
-  const d = ok(await lookupLink("https://mastodon.social/@Mastodon", { fetch, now: NOW }));
+  const d = okDraft(await lookupLink("https://mastodon.social/@Mastodon", { fetch, now: NOW }));
   assert.deepEqual(calls.map((c) => c.url), ["https://mastodon.social/@Mastodon", "https://mastodon.social/@Mastodon.rss"]);
   assert.equal(d.candidates[0]!.origin, copy.social.mastodonAccount);
   assert.equal(d.candidates[0]!.note, copy.social.mastodonNote);
@@ -127,7 +123,7 @@ test("another fediverse server is labelled generically, with only the limits eve
   const routes = mastodonRoutes();
   routes["https://mastodon.social/@Mastodon.rss"] = fakeResponse("https://mastodon.social/@Mastodon.rss", rss, "application/rss+xml");
   const { fetch } = stub(routes);
-  const c = ok(await lookupLink("@Mastodon@mastodon.social", { fetch, now: NOW })).candidates[0]!;
+  const c = okDraft(await lookupLink("@Mastodon@mastodon.social", { fetch, now: NOW })).candidates[0]!;
   assert.equal(c.origin, copy.social.fediverseAccount);
   assert.equal(c.note, copy.social.fediverseNote);
   assert.notEqual(c.note, copy.social.mastodonNote, "it makes none of Mastodon's promises about what is left out");
@@ -192,7 +188,7 @@ test("an ordinary site that also speaks ActivityPub is still searched for its fe
       [page]: fakeResponse(page, html, "text/html"),
       "https://tidepool.example/feed": fakeResponse("https://tidepool.example/feed", rss, "application/rss+xml"),
     });
-    const d = ok(await lookupLink(page, { fetch, now: NOW }));
+    const d = okDraft(await lookupLink(page, { fetch, now: NOW }));
     assert.equal(d.candidates[0]!.feedUrl, "https://tidepool.example/feed", page);
   }
 });
@@ -224,7 +220,7 @@ test("the fediverse path runs through safeFetch: a handle's domain redirecting t
     ...opts, testAllowAddress: allowLoopback, resolver: async (host) => (host.endsWith(".example") ? ["127.0.0.1"] : []),
   });
   try {
-    const d = ok(await lookupLink("@ann@social.example", { fetch: local, now: NOW }));
+    const d = okDraft(await lookupLink("@ann@social.example", { fetch: local, now: NOW }));
     assert.equal(d.candidates[0]!.title, "Ann");
     assert.equal(d.candidates[0]!.feedUrl, `http://server.example:${server.port}/@ann.rss`);
     assert.equal(d.candidates[0]!.origin, copy.social.mastodonAccount);
@@ -238,7 +234,7 @@ test("the fediverse path runs through safeFetch: a handle's domain redirecting t
 test("a Bluesky handle resolves through bsky.app to the DID feed, which outlives handle changes", async () => {
   for (const input of ["@bsky.app", "https://bsky.app/profile/bsky.app", "bsky.app/profile/bsky.app/rss"]) {
     const { fetch, calls } = stub({ "https://bsky.app/profile/bsky.app/rss": bskyRedirect });
-    const d = ok(await lookupLink(input, { fetch, now: NOW }));
+    const d = okDraft(await lookupLink(input, { fetch, now: NOW }));
     assert.deepEqual(calls.map((c) => c.url), ["https://bsky.app/profile/bsky.app/rss"], input);
     const c = d.candidates[0]!;
     assert.equal(c.feedUrl, BSKY_FEED, input);
@@ -254,15 +250,15 @@ test("a Bluesky handle resolves through bsky.app to the DID feed, which outlives
   }
   // A DID needs no redirect; a *.bsky.social host is a handle, not a website.
   let s = stub({ [BSKY_FEED]: fakeResponse(BSKY_FEED, BLUESKY_RSS, "application/xml") });
-  assert.equal(ok(await lookupLink(`https://bsky.app/profile/${BSKY_DID}`, { fetch: s.fetch, now: NOW })).candidates[0]!.feedUrl, BSKY_FEED);
+  assert.equal(okDraft(await lookupLink(`https://bsky.app/profile/${BSKY_DID}`, { fetch: s.fetch, now: NOW })).candidates[0]!.feedUrl, BSKY_FEED);
   s = stub({ "https://bsky.app/profile/name.bsky.social/rss": bskyRedirect });
-  ok(await lookupLink("name.bsky.social", { fetch: s.fetch, now: NOW }));
+  okDraft(await lookupLink("name.bsky.social", { fetch: s.fetch, now: NOW }));
   assert.deepEqual(s.calls.map((c) => c.url), ["https://bsky.app/profile/name.bsky.social/rss"]);
 });
 
 test("a Bluesky post offers its author to confirm; custom feeds and lists say why they can't be followed", async () => {
   const { fetch } = stub({ "https://bsky.app/profile/bsky.app/rss": bskyRedirect });
-  const c = ok(await lookupLink("https://bsky.app/profile/bsky.app/post/3mzhhvhjfwk22", { fetch, now: NOW })).candidates[0]!;
+  const c = okDraft(await lookupLink("https://bsky.app/profile/bsky.app/post/3mzhhvhjfwk22", { fetch, now: NOW })).candidates[0]!;
   assert.equal(c.via, copy.labels.relatedAccountConfirm);
   const none = stub({});
   const f = failed(await lookupLink("https://bsky.app/profile/bsky.app/feed/whats-hot", { fetch: none.fetch, now: NOW }));

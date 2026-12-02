@@ -44,7 +44,7 @@ test("reads are kept for offline use like the web's worker does, and a downloade
   await worker.message({ type: "state", accountId: "acc_1", enabled: true });
   await t.fetch("/api/session", {});
   await t.fetch("/api/items/itm_1", {});
-  await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setImmediate(r));
   goOffline();
   const copy = await t.fetch("/api/items/itm_1", {});
   assert.deepEqual(await copy.json(), { path: "/api/items/itm_1" });
@@ -62,7 +62,7 @@ test("the event stream carries the token, and a disconnected device is told", as
   const worker = { handle: async () => new Response("") };
   const t = createAppTransport({ origin: ORIGIN, token: "purss_dev_secret", worker, downloaded: null, fetch, onLost: () => { lost++; } });
   const stop = t.events(() => undefined);
-  await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setImmediate(r));
   stop();
   assert.equal(seen.length, 1, "no reconnecting after a refusal");
   assert.equal(seen[0]!.url, `${ORIGIN}/api/events`);
@@ -109,7 +109,7 @@ test("a picture stays on the device: after the app starts again it shows without
   const online = start(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/webp" } }));
   await online.worker.message({ type: "state", accountId: "acc_1", enabled: true });
   URL.revokeObjectURL(await online.t.picture(icon));
-  await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual(await backend.urls("purss-pictures:acc_1"), [`${ORIGIN}${icon}`]);
 
   const offline = start(async () => { throw new TypeError("Failed to fetch"); });

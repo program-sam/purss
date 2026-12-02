@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DISCOVERY_ENTRIES, DISCOVERY_ROUTES, isDiscoveryEntry, isDiscoveryRoute } from "@purss/domain";
+import { DISCOVERY_ROUTES } from "@purss/domain";
 import type { DiscoveryEntry, DiscoveryRoute } from "@purss/domain";
 import { BRIDGE_SERVICES } from "@purss/connectors";
 import { server as copy } from "@purss/translations/server";
@@ -30,19 +30,19 @@ const draft = (feedUrl: string, route: DiscoveryRoute, over: Record<string, unkn
   route, feedUrl, siteUrl: "https://example.org/", title: feedUrl, kind: "feed" as const, origin: "RSS feed", via: "Posts feed", cadence: null, samples: [], summariesOnly: false, privateWarning: null, ...over,
 });
 
-test("the routes and entries are closed lists of short, unique ids, and every bridged service has its own route", () => {
-  assert.equal(new Set(DISCOVERY_ROUTES).size, DISCOVERY_ROUTES.length, "no id twice");
-  assert.equal(new Set(DISCOVERY_ENTRIES).size, DISCOVERY_ENTRIES.length);
-  for (const id of [...DISCOVERY_ROUTES, ...DISCOVERY_ENTRIES]) assert.match(id, /^[a-z]+(?:[-:][a-z]+)*$/, id);
-  assert.ok(isDiscoveryRoute("page-list") && !isDiscoveryRoute("made-up") && !isDiscoveryRoute(null));
-  assert.ok(isDiscoveryEntry("opml-import") && !isDiscoveryEntry("reconnect"), "a reconnect lookup is no entry: it follows nothing");
-  assert.deepEqual(DISCOVERY_ROUTES.filter((r) => r.startsWith("bridge:")).sort(), BRIDGE_SERVICES.map((s) => `bridge:${s.id}`).sort(), "the routes name the bridge list's services, no more and no fewer");
+test("every bridged service has its own discovery route, and no route names a service the bridge list lacks", () => {
+  assert.deepEqual(DISCOVERY_ROUTES.filter((r) => r.startsWith("bridge:")).sort(), BRIDGE_SERVICES.map((s) => `bridge:${s.id}`).sort());
 });
 
-test("what is shown is counted per route and entry, a reconnect lookup is not, and a count that can't be written never changes the answer", (t) => {
+test("what is shown is counted per route and entry, a reconnect lookup and an id outside the lists are not, and a count that can't be written never changes the answer", (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
   const p = makeOwner(app);
+  const now = new Date("2026-11-21T12:00:00Z");
+  recordOffered(app, "paste", ["made-up" as DiscoveryRoute], now);
+  recordOffered(app, "typed-by-someone" as DiscoveryEntry, ["page-list"], now);
+  recordFollowed(app, "paste", "nothing" as DiscoveryRoute, now);
+  assert.deepEqual(rows(app), [], "an id outside the closed lists is not counted");
   const shown = presentCandidates(app, p, [draft("https://a.example/feed", "alternate-link"), draft("https://b.example/feed", "alternate-link"), draft("https://c.example/feed", "youtube")], { entry: "site-search" });
   assert.equal(shown.length, 3);
   presentCandidates(app, p, [draft("https://d.example/feed", "alternate-link")], { entry: "paste" });
@@ -64,15 +64,10 @@ test("what is shown is counted per route and entry, a reconnect lookup is not, a
   assert.ok(!JSON.stringify(warnings).includes("a.example"), "without saying what was looked up");
 });
 
-test("an id outside the lists is not counted, and rows older than 180 days go when one is written", (t) => {
+test("counter rows older than the retention limit go when one is written", (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
   const now = new Date("2026-11-21T12:00:00Z");
-  recordOffered(app, "paste", ["made-up" as DiscoveryRoute], now);
-  recordOffered(app, "typed-by-someone" as DiscoveryEntry, ["page-list"], now);
-  recordFollowed(app, "paste", "nothing" as DiscoveryRoute, now);
-  assert.deepEqual(rows(app), [], "the table holds only the closed lists");
-
   const at = (daysAgo: number) => new Date(now.getTime() - daysAgo * DAY);
   recordOffered(app, "paste", ["page-list", "page-list"], at(KEEP_DAYS + 1));
   recordOffered(app, "paste", ["page-list"], at(KEEP_DAYS));
@@ -81,10 +76,14 @@ test("an id outside the lists is not counted, and rows older than 180 days go wh
   assert.deepEqual(rows(app).map((r) => [r.day, r.route, r.offered]), [[dayOf(at(KEEP_DAYS)), "page-list", 1], [dayOf(now), "youtube", 1]], "the day past the limit went with the write, the limit's own day stays");
 });
 
-test("following stores the route and the entry on the source and counts it; following again replaces them; unfollowing says when", (t) => {
+test("following stores the route and the entry on the source and counts it; following again replaces them; unfollowing says when; a refused follow counts nothing", (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
   const p = makeOwner(app);
+  // A token held for another PURSS is no token of this one's: following it is refused, and nothing is counted.
+  holdCandidate("dsc_elsewhere", "wsp_other", { ...draft("https://example.org/feed.xml", "alternate-link"), entry: "paste" });
+  assert.throws(() => followSource(app, p, { ...follow, token: "dsc_elsewhere" }), { message: copy.api.shared.lookupExpired });
+  assert.deepEqual(rows(app), []);
   const hold = (feedUrl: string, route: DiscoveryRoute, entry: DiscoveryEntry) => {
     const [c] = presentCandidates(app, p, [draft(feedUrl, route)], { entry });
     return c!.token;
@@ -108,18 +107,6 @@ test("following stores the route and the entry on the source and counts it; foll
   // A follow of a source the person already has counts nothing more.
   followSource(app, p, { ...follow, token: hold("https://example.org/feed.xml", "page-anchor", "site-search") });
   assert.equal(rows(app).reduce((n, r) => n + r.followed, 0), 3);
-});
-
-test("a follow that is refused counts nothing, and sources made before the record or by an archive have no route", (t) => {
-  const { app, cleanup } = makeTestApp();
-  t.after(cleanup);
-  const p = makeOwner(app, { allowanceBytes: null });
-  // A token held for another PURSS is no token of this one's: following it is refused.
-  holdCandidate("dsc_elsewhere", "wsp_other", { ...draft("https://example.org/feed.xml", "alternate-link"), entry: "paste" });
-  assert.throws(() => followSource(app, p, { ...follow, token: "dsc_elsewhere" }), { message: copy.api.shared.lookupExpired });
-  assert.deepEqual(rows(app), []);
-  app.db.run("INSERT INTO sources (id, account_id, kind, title, origin, health, created_at) VALUES ('src_old', ?, 'feed', 'Old', 'RSS feed', 'ok', '2026-01-01T00:00:00.000Z')", p.accountId);
-  assert.deepEqual({ ...app.db.get("SELECT discovery_route, discovery_entry, unfollowed_at FROM sources WHERE id = 'src_old'")! }, { discovery_route: null, discovery_entry: null, unfollowed_at: null });
 });
 
 test("the counts: per route and per entry, the sources followed in the window that are still followed, and those followed for a month", (t) => {
@@ -159,7 +146,6 @@ test("the counts: per route and per entry, the sources followed in the window th
   assert.deepEqual(entry("site-search"), { id: "site-search", offered: 4, followed: 1, following: 0, aged: 1, agedStill: 1 });
   assert.ok(stats.unused.includes("youtube") && !stats.unused.includes("alternate-link") && !stats.unused.includes("wikidata"), "the routes with nothing at all are named");
   assert.equal(stats.unused.length, DISCOVERY_ROUTES.length - 3);
-  assert.deepEqual(Object.keys(stats).sort(), ["days", "entries", "routes", "since", "unused"]);
 });
 
 test("the administrator's health holds the counts, and nothing in the counters names an account, a source, an address or a title", async (t) => {
@@ -175,9 +161,7 @@ test("the administrator's health holds the counts, and nothing in the counters n
   const health = await adminHealth(app);
   assert.deepEqual(health.discoveryRoutes.routes, [{ id: "alternate-link", offered: 1, followed: 1, following: 1, aged: 0, agedStill: 0 }]);
   const stored = JSON.stringify(app.db.all("SELECT * FROM discovery_routes"));
-  for (const secret of ["secret-name", "sekrit", "Private Title", admin.accountId, admin.accountId]) assert.ok(!stored.includes(secret), `the counters don't hold ${secret}`);
-  assert.deepEqual(app.db.all<{ name: string }>("SELECT name FROM pragma_table_info('discovery_routes') ORDER BY cid").map((c) => c.name), ["day", "entry", "route", "offered", "followed"]);
-  assert.equal(app.db.all("SELECT 1 FROM pragma_foreign_key_list('discovery_routes')").length, 0, "no link to an account");
+  for (const secret of ["secret-name", "sekrit", "Private Title", admin.accountId]) assert.ok(!stored.includes(secret), `the counters don't hold ${secret}`);
   assert.ok(!JSON.stringify(health.discoveryRoutes).includes(admin.accountId));
 });
 

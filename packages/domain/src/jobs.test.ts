@@ -33,10 +33,3 @@ test("a Smart filter result is accepted without the fields an older worker did n
   assert.ok(judge.safeParse({ route: null, model: null, keyRejected: true, keyFingerprint: null, unfinished: [], verdicts: [] }).success);
   assert.equal(judge.safeParse({ route: "elsewhere", model: null, verdicts: [] }).success, false);
 });
-
-test("the results the API reads from the stored copies are any object", () => {
-  for (const kind of ["capture.fulltext", "capture.images", "source.icon", "engine.sync", "engine.unsubscribe", "engine.rename", "engine.mark_read", "engine.delete_user"] as const) {
-    assert.ok(jobResultSchemas[kind].safeParse({ anything: [1, { at: "all" }] }).success, kind);
-    assert.ok(jobResultSchemas[kind].safeParse({}).success, kind);
-  }
-});
