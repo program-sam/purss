@@ -183,7 +183,8 @@ changes the file, runs `node --test` on the test, and puts the file back, also w
 *survived*: the test no longer guards what it was written for. A probe whose `find` text is no longer in its file exactly once is
 *out of date*: rewrite it along with the code. Each test file is first run on the unchanged code; one that fails there (a broken
 checkout, a missing dependency) leaves its probes *not judged* rather than counting a failure as a catch, and so does a mutation that
-stops the test file from loading, hangs it or ends it by a signal. Any of the three makes the
+stops the test file from loading, hangs the whole file or ends it by a signal. Each test has ten seconds of its own, so a mutation
+that leaves one caller waiting fails that test, which counts as a catch. Any of the three makes the
 script exit non-zero, and the output names the probe.
 
 A new test that guards a rule (a scoping filter, a refusal, a limit) adds its probe to `mutation-probes.json`, so the guard is shown
