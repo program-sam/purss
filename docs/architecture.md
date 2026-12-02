@@ -323,6 +323,13 @@ The search index records which version it is being rebuilt for and how far it go
 never mistaken for a finished one of another version. `GET /api/activity` summarises the job queue, the sync checkpoint and recent
 arrivals for the sidebar's activity line. `services/notifications.ts` is the one place that decides who is told what
 and when; `digestFor` counts a digest for a window; `runDigest` puts it in the bell and, when allowed, emails it.
+`runProblemCheck` makes one notification for the sources it finds newly failing in a run ("3 sources stopped working",
+naming the first five, no source of its own, opening Home's *Needs attention*) and a notification of their own for a lone
+source, keeping the once-per-failure and 24-hour bookkeeping on each source. "On this day" (`services/reminders.ts`) makes
+its one daily notification only when the person chose it (`include.onThisDay`, off by default); Home's reminders don't depend on it.
+`notifications.quiet` (migration `007_quiet_notifications.sql`) marks a notification that only waits in the bell: failed
+readable copies are made quiet, and a quiet notification is left out of what a phone is woken for and handed (`services/push.ts`) and of
+the browser and desktop alerts (`NotificationDTO.quiet`, `shell/BrowserNotifier.ts`).
 
 **The item store.** `services/item-store.ts` is the one module that makes, revises and removes an item, whichever
 way it arrives: an engine sync, a reconciled entry, an installation news post, a link kept by hand or an archive
@@ -591,7 +598,7 @@ behaviour is in [apps/mobile](../apps/mobile/README.md).
 **Notifications on the phone.** The mobile app, once the person turns them on, registers its push address with the
 project's push relay (`apps/push-relay`, deployed on its own), gives PURSS only the relay's handle
 (`push_devices`, per device token) and gets a narrow fetch credential for its native code. When a
-notification is made or grows, the API (`services/push.ts`), outside quiet hours and unless notifications
+notification is made or grows (never one marked quiet, `notifications.quiet`), the API (`services/push.ts`), outside quiet hours and unless notifications
 are off, asks the relay through `safeFetch` to wake the phone; the push carries no text, and the phone
 fetches the texts with `POST /api/push/pending`. The relay is described in [apps/push-relay](../apps/push-relay/README.md).
 

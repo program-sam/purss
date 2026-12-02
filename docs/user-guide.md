@@ -920,10 +920,14 @@ The bell lists what you chose to be told about. *Settings → Notifications and 
 - **Quiet hours:** browser alerts are held back; everything still waits in the bell.
 
 *Never* stops digests, but not sources set to *Notify me*, reminders or problem notices: their unseen items
-still count in the bell. Notifications are deleted after 90 days (and only the newest 500 are kept),
+still count in the bell. Sources found failing in the same check make one notification, "3 sources
+stopped working", which names the first five and opens Home, where *Needs attention* lists them; one
+source has a notification of its own. **On this day** notes (see [Reminders](#reminders)) are told only when
+you tick them. A notification that readable copies couldn't be made only waits in the bell: it never shows
+a browser or computer alert and never wakes your phone. Notifications are deleted after 90 days (and only the newest 500 are kept),
 and a source's notifications go when you unfollow it. Browser alerts show only while PURSS is open in
 a tab. In the mobile app, *Settings → This device → Notifications on this phone* (where the build has
-it) shows these as system notifications even with the app closed: they follow your notification
+it) shows these as system notifications even with the app closed (not those that only wait in the bell): they follow your notification
 settings and quiet hours, and the phone asks your installation for the text before showing it.
 Email carries the digest (unless you turn it off), your [reminders](#reminders) when you ask for that,
 and your account's own messages; source alerts, failing sources and failed text saves stay in the bell.
