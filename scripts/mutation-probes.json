@@ -790,5 +790,11 @@
   "find": "if (scope === this.scope) saving += count;",
   "replace": "saving += count;",
   "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/api/src/secrets.ts",
+  "find": "  if ([iv, tag, body].some((b, i) => b.toString(\"base64url\") !== parts[i])) return null;\n",
+  "replace": "",
+  "test": "apps/api/src/secrets.test.ts"
  }
 ]
