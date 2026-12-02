@@ -17,6 +17,7 @@ import { listSources } from "./sources.ts";
 import { setPreferences } from "./preferences.ts";
 import { setRelayFetchForTests, startPush, wakeHeld, wakePhones } from "./push.ts";
 import { insertItem } from "./item-store.ts";
+import { migrate } from "../db/database.ts";
 
 const HANDLE = `rh_${"A".repeat(43)}`;
 const OTHER_HANDLE = `rh_${"B".repeat(43)}`;
@@ -313,5 +314,35 @@ test("a failed readable copy only waits in the bell: it never wakes a phone, whe
     assert.equal(await wakePhones(b.app, b.owner.accountId), null);
     assert.equal(b.relay.requests.length, 1);
     assert.deepEqual((await b.fetchPending(token)).json.notifications.map((n) => n.title), [copy.api.notifications.newFrom("Tidal Notes")]);
+  } finally { await stop(); await b.close(); }
+});
+
+test("an On this day notice made before the upgrade stays in the bell: it never wakes a phone or is handed to one, while a Remind me notice made then still does", async () => {
+  const b = await boot();
+  let stop: () => Promise<void> = async () => undefined;
+  try {
+    const token = await b.register();
+    // The database as it was before migration 007: no quiet column, the notices already made, then the upgrade.
+    b.app.db.exec("ALTER TABLE notifications DROP COLUMN quiet");
+    b.app.db.run("DELETE FROM schema_migrations WHERE name = '007_quiet_notifications.sql'");
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const insert = "INSERT INTO notifications (id, account_id, kind, title, dedup_key, created_at, seen_at) VALUES (?, ?, 'reminder', ?, ?, ?, ?)";
+    b.app.db.run(insert, "onthisday", b.owner.accountId, copy.api.reminders.onThisDayOne, "reminder:2026-11-03", at(500), null);
+    b.app.db.run(insert, "remindme", b.owner.accountId, copy.api.shared.reminderSubjectOne, "remind:irm_1:2026-11-03", at(1000), at(0));
+    migrate(b.app.db);
+
+    // Only the On this day notice is waiting: nothing wakes the phone, from the notification or from the maintenance tick, and nothing is handed over.
+    assert.equal(await wakePhones(b.app, b.owner.accountId), null);
+    stop = startPush(b.app);
+    wakeHeld(b.app, Date.now() + 61_000);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(b.relay.requests.length, 0);
+    assert.deepEqual((await b.fetchPending(token)).json.notifications, []);
+
+    // The Remind me notice is not touched: it wakes the phone and is the only one handed over.
+    b.app.db.run("UPDATE notifications SET seen_at = NULL WHERE id = 'remindme'");
+    assert.equal(await wakePhones(b.app, b.owner.accountId), null);
+    assert.equal(b.relay.requests.length, 1);
+    assert.deepEqual((await b.fetchPending(token)).json.notifications.map((n) => n.title), [copy.api.shared.reminderSubjectOne]);
   } finally { await stop(); await b.close(); }
 });
