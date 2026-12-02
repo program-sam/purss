@@ -17,6 +17,7 @@ import type { ListSearch } from "./nav.ts";
 import { HomePage } from "./pages/Home.tsx";
 import { ListingPage } from "./pages/Listing.tsx";
 import { purssPages } from "./plugins.ts";
+import { useSessionEpoch } from "./state/session-change.ts";
 import { Shell } from "./shell/Shell.tsx";
 
 // Pages few visits need load when first opened, so PURSS starts with less code.
@@ -149,8 +150,13 @@ const tokenSearch = (s: Record<string, unknown>) => compact({ token: str(s.token
 const verifyEmailRoute = createRoute({ getParentRoute: () => rootRoute, path: "/verify-email", component: VerifyEmailPage, validateSearch: tokenSearch });
 const resetPasswordRoute = createRoute({ getParentRoute: () => rootRoute, path: "/reset-password", component: ResetPasswordPage, validateSearch: tokenSearch });
 
+/** The signed-in frame, started afresh whenever another tab changed the account (state/session-change.ts), so nothing of the previous account stays in it. */
+function KeyedShell() {
+  return <Shell key={useSessionEpoch()} />;
+}
+
 const purssRoute = createRoute({
-  getParentRoute: () => rootRoute, id: "purss", component: Shell,
+  getParentRoute: () => rootRoute, id: "purss", component: KeyedShell,
   beforeLoad: async ({ context, location }) => {
     const s = await sessionOf(context.queryClient);
     // A link into PURSS (a basket, or a deep link from the extension or a bookmarklet) survives signing in.
