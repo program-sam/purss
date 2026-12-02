@@ -42,8 +42,13 @@ export function seal(secret: string, text: string): string {
 
 /** The text sealed with this key; null when it was sealed with another key or changed. */
 export function unseal(secret: string, sealed: string): string | null {
-  const [iv, tag, body] = sealed.split(".").map((p) => Buffer.from(p, "base64url"));
+  const parts = sealed.split(".");
+  if (parts.length !== 3) return null;
+  const [iv, tag, body] = parts.map((p) => Buffer.from(p, "base64url"));
   if (!iv || !tag || !body) return null;
+  // One spelling only, the one `seal` writes: base64url's last character can carry unused bits, so a changed character could
+  // otherwise decode to the same bytes and a link altered by hand would still be the link that was sent.
+  if ([iv, tag, body].some((b, i) => b.toString("base64url") !== parts[i])) return null;
   try {
     const d = createDecipheriv("aes-256-gcm", createHash("sha256").update(secret).digest(), iv);
     d.setAuthTag(tag);

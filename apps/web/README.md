@@ -223,7 +223,16 @@ Several items at once (`batch.ts`) are one queued change each, kept with that it
 writes to the item, and the outbox's own sends, move waiting changes to the new revision); on a conflict the item is
 read once: if its workflow already equals the target the change counts as done, otherwise it is dropped and the person
 is told. No client timestamps and no comparison with the workflow the change started from. When the signed-in account
-changes the previous queue is set aside untouched; only forgetting the device (`clearAll`) removes the entries of accounts that are not signed in. Only the tab holding the `purss-outbox-send` Web Lock sends.
+changes the previous queue is set aside untouched; only forgetting the device (`clearAll`) removes the entries of accounts that are not signed in. Only the tab holding the `purss-outbox-send` Web Lock sends. Signing out asks when changes are waiting or still on their way to the device (`unsentCount`), waits for that lock either way, and
+acts only for the account that asked: if another account is signed in by the time the lock is held, nothing is sent or removed.
+Both first wait (up to the two seconds a device read may take) for this page's changes still on their way to the device, so they
+are among what is sent or removed; a change that one of them has sent or removed meanwhile is not taken up again when its write ends.
+*Send them first* (`sendNow`) reads the device once the lock is held and runs one pass over what is there (as the device has it:
+another tab may have moved a change on to a newer revision) and this page's own changes still on their way to the device; those on the device skip their wait after a fault,
+a change only this page remembered, which another tab has since sent or discarded, is not sent, and nothing about the waits is
+written; a refusal of a change this page did not make is told as a late answer. *Discard* stops this page from starting any more of the account's changes at once, then removes the account's queue from the device, changes queued by other tabs included, and answers whoever still
+waits for one of them. Both also hold this page's own sending
+(`asSender`), so it starts no pass of its own meanwhile, with or without Web Locks.
 
 The PNG icons are rendered from `public/icon.svg` (the same artwork as the favicon): 192 and 512 for
 any use, a 512 maskable with the artwork inside the safe zone, and a 180 Apple touch icon. To change

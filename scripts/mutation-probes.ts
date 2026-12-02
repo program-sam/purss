@@ -27,6 +27,7 @@ const onlyAt = process.argv.indexOf("--only");
 const only = onlyAt > 0 ? process.argv[onlyAt + 1] : undefined;
 const chosen = only ? probes.filter((p) => p.source.includes(only) || p.test.includes(only)) : probes;
 const TEST_TIMEOUT_MS = 300_000;
+const PER_TEST_TIMEOUT_MS = 10_000;
 
 let restore: (() => void) | null = null;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -38,7 +39,8 @@ function dirty(file: string): boolean {
   return status.status !== 0 || status.stdout.trim() !== "";
 }
 
-const runTest = (test: string) => spawnSync(process.execPath, ["--test", test], { cwd: repo, encoding: "utf8", timeout: TEST_TIMEOUT_MS });
+// Each test has a time limit of its own, so a mutation that leaves a caller waiting for ever fails that test instead of hanging the file.
+const runTest = (test: string) => spawnSync(process.execPath, ["--test", `--test-timeout=${PER_TEST_TIMEOUT_MS}`, test], { cwd: repo, encoding: "utf8", timeout: TEST_TIMEOUT_MS });
 
 const unjudged: Probe[] = [];
 const baselineFailed = new Set<string>();

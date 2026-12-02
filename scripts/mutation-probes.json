@@ -318,12 +318,6 @@
   "test": "apps/web/src/outbox/outbox.test.ts"
  },
  {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": ".filter((e) => !this.gone.has(e.id))",
-  "replace": ".filter(() => true)",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
   "source": "apps/web/src/outbox/store.ts",
   "find": ".index(\"scope\").getAll(scope)",
   "replace": ".index(\"scope\").getAll()",
@@ -706,5 +700,101 @@
   "find": "out = out.replace(/\\([^()]*\\)/g, \" \");",
   "replace": "out = out;",
   "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "this.running = run.then(() => undefined, () => undefined);",
+  "replace": "void run;",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "      if (this.scope !== scope) return 0;\n      let onDevice: Entry[] = [];\n      try { onDevice = await this.loadStore(scope); } catch { /* what this page holds is still removed */ }\n      if (this.scope !== scope) return 0;\n",
+  "replace": "      let onDevice: Entry[] = [];\n      try { onDevice = await this.loadStore(scope); } catch { /* what this page holds is still removed */ }\n",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "const doomed = [...this.mem, ...onDevice.filter((e) => !this.mem.some((m) => m.id === e.id))];",
+  "replace": "const doomed = [...this.mem]; void onDevice;",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (items.some((id) => blocked.has(id))) { items.forEach((id) => blocked.add(id)); continue; }",
+  "replace": "if (items.some((id) => blocked.has(id))) continue;",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "(outcome !== \"stalled\" || this.scope !== scope)",
+  "replace": "outcome !== \"stalled\"",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (this.again && (outcome !== \"stalled\" || this.scope !== scope)) void this.drain();",
+  "replace": "if (this.again) void this.drain();",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (entry.notBefore > this.now() && !waitsSkipped.has(entry.id)) {",
+  "replace": "if (entry.notBefore > this.now()) {",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "// another tab's too\n      this.mem = [];\n      for (const e of doomed) { this.defer(e);",
+  "replace": "// another tab's too\n      this.mem = [];\n      for (const e of doomed) { this.callers.delete(e.id);",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "const count = await this.locked(() => this.asSender(async () => {",
+  "replace": "const count = await ((run: () => Promise<number>) => run())(() => this.asSender(async () => {",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "this.mem.push(...entries.filter((e) => !this.gone.has(e.id)));",
+  "replace": "this.mem.push(...entries);",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "{ if (!this.callers.has(e.id)) this.told.add(e.id); this.seq = Math.max(this.seq, e.seq); } // so a refusal",
+  "replace": "{ this.seq = Math.max(this.seq, e.seq); } // so a refusal",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/api/client.ts",
+  "find": "opts.signal ? Promise.race([refreshCsrf(), untilAborted(opts.signal)]) : refreshCsrf()",
+  "replace": "refreshCsrf()",
+  "test": "apps/web/src/api/client.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "const ownOnTheirWay = this.mem.filter((e) => !ids.has(e.id) && this.callers.has(e.id));\n      this.mem = [...onDevice, ...ownOnTheirWay]",
+  "replace": "const ownOnTheirWay = this.mem.filter((e) => ids.has(e.id) || this.callers.has(e.id));\n      this.mem = [...ownOnTheirWay, ...onDevice.filter((e) => !ownOnTheirWay.some((k) => k.id === e.id))]",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "      if (this.discarding === scope) return \"stalled\"; // signing out discards them\n",
+  "replace": "",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (scope === this.scope) saving += count;",
+  "replace": "saving += count;",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "apps/api/src/secrets.ts",
+  "find": "  if ([iv, tag, body].some((b, i) => b.toString(\"base64url\") !== parts[i])) return null;\n",
+  "replace": "",
+  "test": "apps/api/src/secrets.test.ts"
  }
 ]
