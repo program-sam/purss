@@ -1307,6 +1307,69 @@ async function main(): Promise<void> {
       assert.equal(problems.join("; "), "");
     });
 
+    await scenario("K1: a copy of the session saved on this device doesn't confirm it: after a switch, Back asks for no preview on its say, and a live answer later refuses the entry", async () => {
+      const problems: string[] = [];
+      const previews: number[] = [];
+      const { ctx, tabA, tabB } = await inContextOf("ben");
+      tabA.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
+      // Ben's answer, as the copy this device saved of it holds it.
+      const benSession = await getJson(tabA, "/api/session");
+      await tabA.goto(`${origin}/app/sent#${token}`);
+      await tabA.getByText(ENGLISH_NOTE).waitFor();
+      await tabA.getByRole("button", { name: t.page.keep, exact: true }).click();
+      await dialogNamed(tabA, copy.words.keepThisPage).waitFor();
+      const asked = previews.length;
+      // PURSS is slow to answer, so the saved copy of the old session is what the page is given; the live answer comes later.
+      let phase: "copy" | "hold" = "copy";
+      let copies = 0;
+      let holds = 0;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      await tabA.route("**/api/session", async (route) => {
+        if (route.request().method() !== "GET") { await route.continue(); return; }
+        if (phase === "copy") { copies++; await route.fulfill({ status: 200, contentType: "application/json", headers: { "x-purss-offline": new Date().toISOString() }, body: JSON.stringify(benSession) }); return; }
+        holds++;
+        await gate;
+        await route.continue();
+      });
+      try {
+        await switchTo(ctx, tabB, "ann");
+        await dialogNamed(tabA, copy.words.keepThisPage).waitFor({ state: "hidden", timeout: 10_000 });
+        await waitFor("the saved copy to be served", () => copies > 0);
+        phase = "hold";
+        await tabA.goBack();
+        await waitFor("the page to ask again for the live answer", () => holds > 0);
+        await tabA.waitForTimeout(1500);
+        if (previews.length !== asked) problems.push("the preview was asked for on the say of a saved copy of the old session");
+        if ((await tabA.getByText(ENGLISH_NOTE).count()) !== 0) problems.push("the old account's card was shown on the say of the saved copy");
+        release();
+        await tabA.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
+        if (previews.length !== asked) problems.push("the preview was asked for after all");
+      } finally { release(); await tabA.unroute("**/api/session"); }
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
+    await scenario("K2: after a refresh that failed, the next live session answer confirms the session, and a new link previews with no reload", async () => {
+      const problems: string[] = [];
+      const { ctx, tabA, tabB } = await inContextOf("ben");
+      await tabA.goto(`${origin}/app/sent#${token}`);
+      await tabA.getByText(ENGLISH_NOTE).waitFor();
+      let failing = true;
+      await tabA.route("**/api/session", (route) => (route.request().method() === "GET" && failing ? route.abort() : route.continue()));
+      try {
+        await switchTo(ctx, tabB, "ann");
+        await tabA.getByText(ENGLISH_NOTE).waitFor({ state: "detached", timeout: 10_000 });
+        await tabA.getByText(t.page.noLink).waitFor();
+        failing = false;
+        // A second link, in this tab, with no reload.
+        await tabA.evaluate((next) => { location.hash = `#${next}`; }, token2);
+        await tabA.getByText(ARABIC_NOTE).waitFor({ timeout: 10_000 }).catch(() => problems.push("the new link did not preview: the session stayed unconfirmed after the refresh failed"));
+      } finally { failing = false; await tabA.unroute("**/api/session"); }
+      await ctx.close();
+      assert.equal(problems.join("; "), "");
+    });
+
     await scenario("F6: the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
       await stopApi();
       {

@@ -1,7 +1,8 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { infiniteQueryOptions, queryOptions, replaceEqualDeep } from "@tanstack/react-query";
 import type { BasketDTO, Bootstrap, CollectionStatsResponse, SourceDTO, ItemDTO, ItemDetail, ItemPage, NotificationDTO, ReminderDTO, SearchResult, SessionInfo, SourceStatsResponse } from "@purss/domain";
-import { ApiError, get, setCsrf } from "./client.ts";
+import { ApiError, api, get, setCsrf } from "./client.ts";
+import { fetchSession } from "./session-fetch.ts";
 import { isNewerCopy, withNewerState } from "../lib/items.ts";
 import { sessionSync } from "../lib/session-sync.ts";
 import { outbox } from "../outbox/instance.ts";
@@ -24,15 +25,14 @@ export const keys = {
 
 export const sessionQuery = queryOptions({
   queryKey: keys.session,
-  queryFn: async () => {
-    const s = await get<SessionInfo>("/api/session");
-    setCsrf(s.csrf);
+  queryFn: ({ signal }) => fetchSession(signal, {
+    ask: (abort, onHeaders) => api<SessionInfo>("/api/session", { signal: abort, onHeaders }),
+    setCsrf,
     // Whoever is signed in owns the outbox queue; a different account sets the previous one's aside.
-    outbox.setAccount(s.state === "signed_in" ? s.account?.id ?? null : null);
+    setOutboxAccount: (account) => outbox.setAccount(account),
     // The other tabs of this browser are told who is signed in here, so one that shows someone else drops that account's data.
-    sessionSync.seen(s.state === "signed_in" ? s.account?.id ?? null : null);
-    return s;
-  },
+    announce: (account) => sessionSync.seen(account),
+  }),
   staleTime: 5 * 60_000,
 });
 

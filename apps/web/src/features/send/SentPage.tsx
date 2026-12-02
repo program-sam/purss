@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { SendPreviewDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Icon } from "@purss/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../../api/hooks.ts";
+import { keys } from "../../api/queries.ts";
 import { ApiError } from "../../api/client.ts";
 import { inApp } from "../../app-base.ts";
 import { useNav } from "../../nav.ts";
@@ -36,6 +38,10 @@ export function SentPage() {
   const [held, setHeld] = useState(heldSentToken);
   useEffect(() => subscribeSentToken(() => setHeld((now) => { const next = heldSentToken(); return sameHeld(now, next) ? now : next; })), []);
   const verdict = judgeToken(held, session);
+  // A link is waiting on a session answer that isn't confirmed (the refresh after the change of account failed, or only a saved copy came): ask again, once for each link.
+  const qc = useQueryClient();
+  const waitingFor = held && answer && !confirmed ? held.token : null;
+  useEffect(() => { if (waitingFor) void qc.refetchQueries({ queryKey: keys.session }).catch(() => undefined); }, [waitingFor, qc]);
   // An entry saved by another session is refused, and what it held is forgotten.
   useEffect(() => { if (verdict === "refuse") forgetSentToken(); }, [verdict]);
   const token = verdict === "use" ? held!.token : null;
