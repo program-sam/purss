@@ -62,6 +62,8 @@ const BEN = "ben@example.test";
 const CAROL = "carol@example.test";
 const CLEO = "cleo@example.test";
 const DAVE = "dave@example.test";
+const OPAL = "opal@example.test";
+const ERIN = "erin@example.test";
 const ARABIC_TITLE = "مرحبا بالعالم: ملاحظات المد والجزر";
 const ARABIC_NOTE = "هذه المقالة تستحق القراءة";
 const ENGLISH_NOTE = "The second part is the one to read.";
@@ -100,6 +102,8 @@ function prepare(env: NodeJS.ProcessEnv): Seed {
     const ann = person(app, { name: "Ann Archer", email: ANN });
     const ben = person(app, { name: "Ben Baker", email: BEN });
     const cleo = person(app, { name: "Cleo Cole", email: CLEO });
+    // A second administrator, to sign in as in another tab while the first one has an administration dialog open.
+    person(app, { name: "Opal Operator", email: OPAL, admin: true });
     const lib = library(app, ann, { title: "Sediment Letters", posts: 2 });
     app.db.run("UPDATE sources SET site_url = 'https://sediment.example.org/' WHERE id = ?", lib.sourceId);
     const secret = library(app, ann, { title: "Secret Garden", private: true, posts: 1 });
@@ -643,6 +647,9 @@ async function main(): Promise<void> {
       const signInLink = p.getByRole("link", { name: t.page.signInToKeep });
       assert.equal(await signInLink.getAttribute("href"), "/app/signin", "the sign-in link carries nothing of the card");
       await p.getByText(t.page.signedOutHint).waitFor();
+      const followSource = p.getByRole("link", { name: t.page.signInToFollowSource });
+      assert.equal(await followSource.getAttribute("href"), "/app/signin", "signed out, an item's second action, following its source, is there too, through the same plain sign-in link");
+      await p.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
       await shoot(p, "17b-sent-page-signed-out");
       await out.close();
 
@@ -698,6 +705,68 @@ async function main(): Promise<void> {
       await settingsA.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
       await settingsA.getByText(t.settings.addresses).waitFor();
       assert.equal(await settingsA.getByText(CAROL).count(), 0, "Ben's Settings hold none of Ann's addresses");
+      await ctx.close();
+    });
+
+    await scenario("F1: the bell of the account that was signed in is never on the page of the tab that heard of the change, not while it is fetched again and not when that fails", async () => {
+      const ctx = await quietContext();
+      const tabA = await ctx.newPage();
+      opened.push(tabA);
+      await signIn(tabA, BEN);
+      await tabA.getByRole("button", { name: /^Notifications/ }).click();
+      const marker = serverCopy.send.notification.title;
+      await tabA.getByRole("dialog", { name: copy.words.notifications }).getByText(marker).first().waitFor();
+      // From here on, any time the marker is on the page is recorded; the bell can't be fetched again for the new account.
+      await tabA.evaluate((text) => {
+        const log: number[] = [];
+        (window as unknown as { __leak: number[] }).__leak = log;
+        new MutationObserver(() => { if (document.body.innerText.includes(text)) log.push(Date.now()); }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      }, marker);
+      await ctx.route("**/api/notifications", (route) => route.abort());
+      const tabB = await ctx.newPage();
+      opened.push(tabB);
+      await tabB.goto(`${origin}/app/`);
+      await tabB.getByRole("button", { name: new RegExp(esc(copy.words.addSource)) }).first().waitFor();
+      await tabB.evaluate(async () => {
+        const session = await (await fetch("/api/session")).json();
+        await fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: "{}" });
+      });
+      await signIn(tabB, ANN);
+      await tabA.getByText("Ann Archer").first().waitFor({ timeout: 10_000 });
+      await tabA.getByRole("button", { name: /^Notifications/ }).click();
+      await tabA.getByRole("dialog", { name: copy.words.notifications }).waitFor();
+      await tabA.waitForTimeout(800);
+      assert.deepEqual(await tabA.evaluate(() => (window as unknown as { __leak: number[] }).__leak), [], "Ben's notification about a card was never on the page after the change, even though the bell could not be fetched");
+      assert.equal(await tabA.getByText(marker).count(), 0);
+      await ctx.close();
+    });
+
+    await scenario("F1: another account signing in in a second tab, with no sign-out in between, closes the administration's report dialog in the first, before the new session shows", async () => {
+      const ctx = await quietContext();
+      const tabA = await ctx.newPage();
+      opened.push(tabA);
+      await signIn(tabA, OPERATOR);
+      await tabA.goto(`${origin}/app/admin`);
+      await tabA.getByRole("button", { name: copy.admin.adminPage.tabs.reports, exact: true }).click();
+      await tabA.getByRole("button", { name: copy.words.recent, exact: true }).click();
+      await tabA.locator(".fx-row", { hasText: t.admin.reports.kind }).first().getByRole("button", { name: t.admin.reports.view }).click();
+      const dialog = dialogNamed(tabA, t.admin.reports.dialogTitle);
+      await dialog.waitFor();
+      // The report dialog is local state of the page, not an overlay, and the first tab never sees a signed-out state: the other tab signs in over the session.
+      const tabB = await ctx.newPage();
+      opened.push(tabB);
+      await tabB.goto(`${origin}/app/`);
+      await tabB.getByRole("button", { name: new RegExp(esc(copy.words.addSource)) }).first().waitFor();
+      await tabB.evaluate(async (who) => {
+        const session = await (await fetch("/api/session")).json();
+        const answer = await fetch("/api/auth/password", { method: "POST", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: JSON.stringify({ email: who.email, password: who.password, sharedComputer: false }) });
+        if (!answer.ok) throw new Error(`sign-in over the session answered ${answer.status}`);
+      }, { email: OPAL, password: TEST_PASSWORD });
+      await tabB.goto(`${origin}/app/`);
+      await tabB.getByText("Opal Operator").first().waitFor();
+      await dialog.waitFor({ state: "hidden", timeout: 10_000 });
+      await tabA.getByText("Opal Operator").first().waitFor({ timeout: 10_000 });
+      assert.equal(await dialogNamed(tabA, t.admin.reports.dialogTitle).count(), 0, "the first administrator's report is not on the second one's page");
       await ctx.close();
     });
 
@@ -759,6 +828,31 @@ async function main(): Promise<void> {
       assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).count(), 0, "nothing is said before the server has answered");
       await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).waitFor();
       await forgetCarol.waitFor({ state: "hidden" });
+      await ann.page.unroute(people);
+      await ann.page.keyboard.press("Escape");
+    });
+
+    await scenario("G1: Forget is announced when the DELETE answers, and only this account's remembered addresses are asked for again", async () => {
+      await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+      await openSend(ann.page);
+      await sendTo(ann.page, ERIN, null);
+      await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+      await openSend(ann.page);
+      const dlg = dialogNamed(ann.page, t.dialog.title);
+      await dlg.getByText(t.combo.manage, { exact: true }).click();
+      const forgetErin = dlg.getByRole("button", { name: t.combo.forgetOne(ERIN) });
+      await forgetErin.waitFor();
+      const people = "**/api/sends/people";
+      // The list of addresses is slow to come back: what is said about the DELETE must not wait for it.
+      await ann.page.route(people, async (route) => { if (route.request().method() === "GET") await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
+      const asked: string[] = [];
+      const note = (r: { method(): string; url(): string }) => { const u = new URL(r.url()); if (r.method() === "GET" && u.pathname.startsWith("/api/sends/")) asked.push(u.pathname); };
+      ann.page.on("request", note);
+      await forgetErin.click();
+      await dlg.locator('[role="status"]', { hasText: t.combo.forgot(ERIN) }).waitFor({ timeout: 1500 });
+      await ann.page.waitForTimeout(3500);
+      ann.page.off("request", note);
+      assert.deepEqual([...new Set(asked)], ["/api/sends/people"], "afterwards only the remembered addresses are asked for again, not the status or what would be sent");
       await ann.page.unroute(people);
       await ann.page.keyboard.press("Escape");
     });
