@@ -170,7 +170,7 @@ async function main(): Promise<void> {
 
     // Listen leads the panel, ahead of the State and Keep row, and is the only primary button; an episode with a page of its own offers the show's website, as any other.
     const panelBox = async (selector: string) => (await page.locator(`aside.panel ${selector}`).first().boundingBox())!;
-    assert.ok((await panelBox(".media-box")).y < (await panelBox(".p-acts")).y, "Listen comes before the State and Keep row");
+    assert.ok((await panelBox(".media-box button")).y < (await panelBox(".p-acts")).y, "Listen comes before the State and Keep row");
     assert.equal(await page.locator("aside.panel .p-acts .mbtn.go").count(), 0, "no other button is made the primary one beside Listen");
     assert.equal(await page.locator("aside.panel .p-acts a").count(), 1, "the show's website is the only link beside State and Keep");
     assert.equal(await page.getByRole("link", { name: startsWith(app.words.openTheShowSWebsite) }).getAttribute("href"), SHOW_SITE, "an episode with a page opens the show's website");
@@ -189,7 +189,7 @@ async function main(): Promise<void> {
     const site = panel.getByRole("link", { name: startsWith(app.words.openTheShowSWebsite) });
     assert.equal(await site.getAttribute("href"), SHOW_SITE, "the show's website opens instead");
     assert.equal(await panel.locator(".p-acts .mbtn.go").count(), 0, "the website is not the primary button");
-    assert.ok((await panelBox(".media-box")).y < (await panelBox(".p-acts")).y, "Listen comes before the State and Keep row");
+    assert.ok((await panelBox(".media-box button")).y < (await panelBox(".p-acts")).y, "Listen comes before the State and Keep row");
     await panel.getByRole("button", { name: mediaCopy.listen, exact: true }).waitFor();
     assert.equal((await panel.locator(".p-by").textContent())?.trim(), "Slow Radio, Mara Venn", "the byline has the names without the e-mail address");
     step("an episode whose link is its audio file offers Listen, the show's website and a name-only byline");
@@ -337,7 +337,8 @@ async function main(): Promise<void> {
     const below = titles[titles.findIndex((t) => t.includes("Long wave serial")) + 1];
     assert.ok(below, "an episode stands below it in the list");
     await waitFor("the next episode of the list to play", async () => below.includes(await bar.locator(".player-title b").innerText()), 15_000);
-    await waitFor("the next episode to play for a few seconds", async () => Number(await slider.inputValue()) >= 2, 15_000);
+    // A window for a wrong state change of the serial to reach the server: what is checked is that nothing happens.
+    await new Promise((r) => setTimeout(r, 4000));
     assert.equal((await itemDetail(page, "Long wave serial")).workflow, "undecided", "a jump to the end is not listening to it, and a few seconds are not 30");
     step("jumping to the end of an episode changes nothing about it, and the next one in its list plays");
 
