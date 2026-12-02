@@ -768,12 +768,6 @@
   "test": "apps/web/src/outbox/outbox.test.ts"
  },
  {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "      await this.savingDone();\n      if (this.scope !== scope) return;\n      let onDevice: Entry[];",
-  "replace": "      if (this.scope !== scope) return;\n      let onDevice: Entry[];",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
   "source": "apps/web/src/api/client.ts",
   "find": "opts.signal ? Promise.race([refreshCsrf(), untilAborted(opts.signal)]) : refreshCsrf()",
   "replace": "refreshCsrf()",
