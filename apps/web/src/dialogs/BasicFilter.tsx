@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { app } from "@purss/translations/app";
 import { AI_FILTER_PREVIEW_POSTS, BASIC_FILTER_CONDITIONS_MAX, BASIC_FILTER_VALUE_MAX, categoryName } from "@purss/domain";
@@ -124,14 +125,17 @@ function ConditionList({ side, rule, values, draft, onDraft, onRule }: { side: S
         <SelectInput aria-label={t.field} value={draft.field} onChange={(e) => onDraft({ ...draft, field: e.target.value as BasicFilterField, text: "" })}>
           {fields.map((f) => <option key={f} value={f}>{t.fields[f]}</option>)}
         </SelectInput>
-        <TextInput id={`bf-${side}`} aria-label={`${label}: ${t.fields[draft.field]}`} value={draft.text} maxLength={BASIC_FILTER_VALUE_MAX} autoComplete="off" dir="auto"
-          placeholder={picked ? t.findOrAdd : t.wordOrPhrase} onChange={(e) => onDraft({ ...draft, text: e.target.value })}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }} />
+        {picked
+          ? <ValuePicker key={draft.field} id={`bf-${side}`} label={`${label}: ${t.fields[draft.field]}`} listLabel={t.fields[draft.field]} values={given} typed={draft.text} side={side}
+              onType={(text) => onDraft({ ...draft, text })} onAdd={() => add()}
+              stateOf={(v) => (["keep", "drop"] as const).find((s) => rule[s].some((c) => sameCondition(c, conditionOf(draft, v)))) ?? null}
+              onPick={(v, on) => (on ? onRule(withoutCondition(rule, conditionOf(draft, v))) : add(v))} />
+          : <TextInput id={`bf-${side}`} aria-label={`${label}: ${t.fields[draft.field]}`} value={draft.text} maxLength={BASIC_FILTER_VALUE_MAX} autoComplete="off" dir="auto"
+              placeholder={t.wordOrPhrase} onChange={(e) => onDraft({ ...draft, text: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }} />}
         <Button disabled={!draft.text.trim()} onClick={() => add()}>{app.words.add}</Button>
       </div>
-      {picked
-        ? <ValueList key={draft.field} label={t.fields[draft.field]} values={given} typed={draft.text} stateOf={(v) => (["keep", "drop"] as const).find((s) => rule[s].some((c) => sameCondition(c, conditionOf(draft, v)))) ?? null} side={side}
-            onPick={(v, on) => (on ? onRule(withoutCondition(rule, conditionOf(draft, v))) : add(v))} />
+      {picked ? null
         : <div className="bf-ticks">
             <Check checked={draft.wholeWords} onChange={(wholeWords) => onDraft({ ...draft, wholeWords })}>{t.wholeWords}</Check>
             <Check checked={draft.matchCase} onChange={(matchCase) => onDraft({ ...draft, matchCase })}>{t.matchCase}</Check>
@@ -140,21 +144,82 @@ function ConditionList({ side, rule, values, draft, onDraft, onRule }: { side: S
   );
 }
 
-/** Rows drawn at first and added each time the list is scrolled to its end: every value is there, however many there are. */
+/** Rows drawn at first and added each time the list is scrolled or moved to its end: every value is there, however many there are. */
 const ROWS = 200;
 
-function ValueList({ label, values, typed, side, stateOf, onPick }: { label: string; values: readonly FilterValue[]; typed: string; side: Side; stateOf: (name: string) => Side | null; onPick: (name: string, on: boolean) => void }) {
+/**
+ * The author or category field: a combobox whose list of values drops down under it while it has focus, so the dialog stays short.
+ * Pressing a value adds it to this side, or takes it out if it is already there, and the list stays open for more. Typing narrows
+ * the list and offers to add what was typed. Up and Down move through the list, Enter presses the highlighted row (or adds what was
+ * typed), and Esc closes the list before the dialog.
+ */
+function ValuePicker({ id, label, listLabel, values, typed, side, stateOf, onPick, onType, onAdd }: {
+  id: string; label: string; listLabel: string; values: readonly FilterValue[]; typed: string; side: Side;
+  stateOf: (name: string) => Side | null; onPick: (name: string, on: boolean) => void; onType: (text: string) => void; onAdd: () => void;
+}) {
+  const uid = useId();
+  const listId = `${uid}-list`, optionId = (i: number) => `${uid}-o${i}`;
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(-1);
   const [rows, setRows] = useState(ROWS);
+  const listRef = useRef<HTMLUListElement>(null);
   const { found, exact } = findValues(values, typed);
+  const adding = typed.trim() && !exact ? typed.trim() : "";
+  const shown = found.slice(0, rows);
+  const count = (adding ? 1 : 0) + shown.length;
+  const showing = open && count > 0;
+  const at = showing && cursor < count ? cursor : -1;
+
+  // Esc closes the list first, and only then the dialog around it. The dialog listens at the document, so this listens before it, at the window.
+  useEffect(() => {
+    if (!showing) return;
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); setCursor(-1); } };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [showing]);
+  // A list that opens near the foot of the dialog is scrolled into view, and so is the highlighted row as it moves.
+  useEffect(() => { if (showing) listRef.current?.scrollIntoView({ block: "nearest" }); }, [showing]);
+  useEffect(() => { if (at >= 0) document.getElementById(`${uid}-o${at}`)?.scrollIntoView({ block: "nearest" }); }, [uid, at]);
+
+  const press = (i: number) => {
+    if (adding && i === 0) { onAdd(); setCursor(-1); return; }
+    const v = shown[i - (adding ? 1 : 0)];
+    if (v) onPick(v.name, stateOf(v.name) === side);
+  };
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!showing) { setOpen(true); setCursor(e.key === "ArrowDown" ? 0 : count - 1); return; }
+      const next = e.key === "ArrowDown" ? Math.min(at + 1, count - 1) : Math.max(at - 1, 0);
+      if (next >= count - 1 && rows < found.length) setRows(rows + ROWS);
+      setCursor(next);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (at >= 0) press(at); else onAdd();
+    }
+  }
+
   return (
-    <ul className="bf-values" aria-label={label} onScroll={(e) => { const el = e.currentTarget; if (rows < found.length && el.scrollTop + el.clientHeight > el.scrollHeight - 400) setRows(rows + ROWS); }}>
-      {typed.trim() && !exact ? <li><button type="button" onClick={() => onPick(typed, false)}><span dir="auto">{t.addValue(typed.trim())}</span></button></li> : null}
-      {found.slice(0, rows).map((v) => {
-        const on = stateOf(v.name);
-        return <li key={v.name}><button type="button" aria-pressed={on === side} onClick={() => onPick(v.name, on === side)}>
-          <span dir="auto">{v.name}</span>{on ? <em>{on === "keep" ? app.words.keep : app.words.drop}</em> : null}<small>{v.count}</small>
-        </button></li>;
-      })}
-    </ul>
+    <div className="bf-combo">
+      <input id={id} className="in bf-combo-in" type="text" role="combobox" aria-label={label} value={typed} maxLength={BASIC_FILTER_VALUE_MAX} autoComplete="off" dir="auto"
+        placeholder={t.findOrAdd} aria-expanded={showing} aria-controls={showing ? listId : undefined} aria-autocomplete="list" aria-haspopup="listbox"
+        aria-activedescendant={at >= 0 ? optionId(at) : undefined}
+        onChange={(e) => { onType(e.target.value); setOpen(true); setCursor(-1); setRows(ROWS); }} onKeyDown={onKeyDown}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => { setOpen(false); setCursor(-1); }} />
+      {showing ? (
+        <ul ref={listRef} id={listId} role="listbox" aria-multiselectable="true" aria-label={listLabel} className="bf-values" onMouseDown={(e) => e.preventDefault()}
+          onScroll={(e) => { const el = e.currentTarget; if (rows < found.length && el.scrollTop + el.clientHeight > el.scrollHeight - 400) setRows(rows + ROWS); }}>
+          {adding ? <li id={optionId(0)} role="option" aria-selected={false} className={at === 0 ? "on" : undefined} onClick={() => press(0)}><span dir="auto">{t.addValue(adding)}</span></li> : null}
+          {shown.map((v, j) => {
+            const i = j + (adding ? 1 : 0);
+            const on = stateOf(v.name);
+            return <li key={v.name} id={optionId(i)} role="option" aria-selected={on === side} className={at === i ? "on" : undefined} onClick={() => press(i)}>
+              <span dir="auto">{v.name}</span>{on ? <em>{on === "keep" ? app.words.keep : app.words.drop}</em> : null}<small>{v.count}</small>
+            </li>;
+          })}
+        </ul>
+      ) : null}
+    </div>
   );
 }
