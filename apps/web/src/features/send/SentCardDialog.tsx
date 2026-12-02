@@ -66,7 +66,6 @@ function KeepStep({ card, onDone, onBack }: { card: ReceivedCardDTO; onDone: () 
         </SelectInput>
         {choice === NEW ? <TextInput aria-label={t.basketName} placeholder={app.words.nameYourBasket} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /> : null}
       </Field>
-      <p className="fine">{t.keepHint}</p>
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <div className="fx-acts-row"><Button variant="primary" disabled={busy} onClick={() => void keep()}>{app.words.keep}</Button><Button onClick={onBack}>{app.words.cancel}</Button></div>
     </div>
@@ -77,7 +76,6 @@ function BlockStep({ card, busy, error, onConfirm, onBack }: { card: ReceivedCar
   return (
     <div className="rc-step" role="group" aria-labelledby="rc-block-h">
       <h3 id="rc-block-h">{t.blockForm.title(card.sender.name)}</h3>
-      <p className="fine">{t.blockForm.body}</p>
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <div className="fx-acts-row"><Button variant="danger" disabled={busy} onClick={onConfirm}>{t.blockForm.confirm}</Button><Button onClick={onBack}>{app.words.cancel}</Button></div>
     </div>
@@ -100,7 +98,6 @@ function ReportStep({ busy, error, onSubmit, onBack }: { busy: boolean; error: s
       <Field label={t.reportForm.details} htmlFor="rc-details">
         <textarea id="rc-details" className="in fx-textarea" rows={3} maxLength={1000} value={details} onChange={(e) => setDetails(e.target.value)} />
       </Field>
-      <p className="fine">{t.reportForm.detailsHint}</p>
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <div className="fx-acts-row"><Button variant="primary" disabled={busy || !reason} onClick={() => reason && onSubmit(reason, details.trim())}>{t.reportForm.submit}</Button><Button onClick={onBack}>{app.words.cancel}</Button></div>
     </div>

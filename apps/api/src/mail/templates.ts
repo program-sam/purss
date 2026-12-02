@@ -278,7 +278,7 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
 
   const text = [
     `${t.from}: ${t.fromLine(name, m.sender.address)}`,
-    ...(note ? [`${t.noteLabel}:\n“${note}”`] : []),
+    ...(note ? [`“${note}”`] : []),
     [title, ...(source ? [`${t.sourceLabel} ${source}`] : []), kindLabel, ...(summary ? [summary] : []), ...(host ? [t.opens(host)] : [])].join("\n"),
     `${t.openInApp(NAME)}:\n${link}`,
     ...(original ? [`${t.openOriginal}:\n${original}`] : []),
@@ -305,9 +305,8 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:14px;border:1px solid #d5e1ef;font-family:${FONT}">
 <tr><td style="padding:20px 32px;background:${BRAND};border-radius:13px 13px 0 0"><span style="font-size:20px;font-weight:700;letter-spacing:2px;color:#ffffff">${NAME}</span> <span style="font-size:14px;color:#d6e6f8">${escape(t.eyebrow)}</span></td></tr>
 <tr><td style="padding:28px 32px 8px">
-<p style="margin:0 0 4px;font-size:13px;line-height:1.4;color:${MUTED}">${escape(t.from)}</p>
 <p style="margin:0 0 ${note ? "16" : "24"}px;font-size:16px;line-height:1.5;color:${INK}"><b>${escape(name)}</b> <span style="color:${MUTED}">${escape(m.sender.address)}</span></p>
-${note ? `<p style="margin:0 0 4px;font-size:13px;line-height:1.4;color:${MUTED}">${escape(t.noteLabel)}</p><p style="margin:0 0 24px;padding:2px 0 2px 12px;border-left:3px solid ${BRAND};font-size:16px;line-height:1.55;color:${INK}">${escape(note)}</p>` : ""}
+${note ? `<p style="margin:0 0 24px;padding:2px 0 2px 12px;border-left:3px solid ${BRAND};font-size:16px;line-height:1.55;color:${INK}">${escape(note)}</p>` : ""}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #d5e1ef;border-radius:12px"><tr><td style="padding:16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="60" valign="top">${tile}</td><td valign="middle" style="font-size:14px;line-height:1.4;color:${MUTED}">${sourceLine}<br>${escape(kindLabel)}</td></tr></table>
 <h1 style="margin:14px 0 8px;font-size:20px;line-height:1.3;font-weight:700;color:${INK}">${escape(title)}</h1>
