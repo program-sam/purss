@@ -51,8 +51,9 @@ export function searchItems(app: App, p: Principal, query: string, limit = SEARC
 export function noteSnippets(app: App, p: Principal, itemIds: string[], query: string): Record<string, string> {
   const terms = searchTerms(query).map((t) => indexedWord(t));
   if (!itemIds.length || !terms.length) return {};
+  // `+account_id`: the items are found through annotations_item, not the account's every annotation (see keptDisplays).
   const rows = app.db.all<{ item_id: string; body: string }>(
-    `SELECT item_id, body FROM annotations WHERE account_id = ? AND deleted_at IS NULL AND body IS NOT NULL AND item_id IN (${itemIds.map(() => "?").join(",")})
+    `SELECT item_id, body FROM annotations WHERE +account_id = ? AND deleted_at IS NULL AND body IS NOT NULL AND item_id IN (${itemIds.map(() => "?").join(",")})
       ORDER BY created_at, id`, p.accountId, ...itemIds);
   const out: Record<string, string> = {};
   for (const r of rows) {

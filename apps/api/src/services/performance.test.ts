@@ -17,6 +17,7 @@ import { listItems } from "./items.ts";
 import { viewTuning } from "./item-view.ts";
 import { insertItem } from "./item-store.ts";
 import { keepItem } from "./state.ts";
+import { putAnnotation } from "./annotations.ts";
 
 /*
  * Size defects only show above a few thousand items: a lookup without an index costs nothing on a test database and a minute
@@ -226,6 +227,48 @@ test("the queue page and Home's rows find what was put aside or started by its s
   assert.ok(sinceNew.length > 0, "Home worked out what is New since the last visit");
   for (const q of sinceNew) assert.ok(readings(w.app, q).some((r) => r.table === "item_state" && r.partial), `read from the partial index of New rows:\n${planLines(w.app, q).join("\n")}`);
   assert.deepEqual(wholeReads(w.app, [...queue.seen, ...home.seen]), []);
+});
+
+// ---------- the notes a page shows ----------
+
+/** The statements that read the person's notes for a set of items: a kept item's first note line (kept-display.ts) and a search's note snippets (search.ts). */
+const notesLookups = (seen: Seen[]) => seen.filter((q) => /\bFROM annotations\b/.test(q.sql) && /\bbody IS NOT NULL\b/.test(q.sql) && /\bitem_id IN \(/.test(q.sql));
+
+/** The notes of a page's items are found by item, through the index of an item's annotations; reading the index of the account's annotations instead visits every note and highlight the person has made, for each page. */
+function assertNotesFoundByItem(app: App, queries: Seen[], what: string): void {
+  assert.ok(queries.length > 0, `${what}: the notes were looked up`);
+  for (const q of queries) {
+    const reads = readings(app, q).filter((r) => r.table === "annotations");
+    assert.ok(reads.length > 0 && reads.every((r) => !r.scan && r.index === "annotations_item" && /\bitem_id=\?/.test(r.line)), `${what}: the page's items are looked up by item, not by account:\n${planLines(app, q).join("\n")}`);
+  }
+}
+
+test("the notes shown on a page of kept items, on one item and in a search are found by item, not read from all the account's annotations", async () => {
+  const w = await world("all", 2000);
+  const basket = w.app.db.get<{ id: string }>("SELECT basket_id AS id FROM basket_items GROUP BY basket_id ORDER BY COUNT(*) DESC LIMIT 1")!.id;
+  const keptIds = w.app.db.all<{ id: string }>("SELECT item_id AS id FROM basket_items WHERE basket_id = ? ORDER BY item_id LIMIT 5", basket).map((r) => r.id);
+  const otherId = w.app.db.get<{ id: string }>("SELECT id FROM items WHERE account_id = ? AND id NOT IN (SELECT item_id FROM basket_items) ORDER BY id LIMIT 1", w.p.accountId)!.id;
+  assert.equal(keptIds.length, 5, "the basket holds kept items");
+  const id = (n: number) => `ann_${String(n).padStart(26, "0")}`;
+  const at = () => new Date().toISOString();
+  // Notes and highlights with comments on kept items, and notes elsewhere: the rows an account-wide read would have to visit.
+  keptIds.forEach((itemId, n) => putAnnotation(w.app, w.p, itemId, id(n), { kind: "note", body: `Kept note ${n}\nsecond line`, updatedAt: at() } as never));
+  putAnnotation(w.app, w.p, otherId, id(10), { kind: "note", body: "Only here: zzquuxnote", updatedAt: at() } as never);
+  putAnnotation(w.app, w.p, keptIds[0]!, id(11), { kind: "highlight", quote: { exact: "a passage", prefix: "", suffix: "" }, position: null, target: null, body: "A comment on it", updatedAt: at() } as never);
+
+  const page = await read(w, `/api/items?scope=basket:${basket}&limit=50`);
+  assert.deepEqual(page.json.items.filter((i: { kept?: { noteLine: string | null } }) => i.kept?.noteLine).map((i: { id: string; kept: { noteLine: string } }) => [i.id, i.kept.noteLine]).sort(),
+    keptIds.map((itemId, n) => [itemId, `Kept note ${n}`]).sort(), "the page shows the first line of each kept item's note");
+  assertNotesFoundByItem(w.app, notesLookups(page.seen), "a page of kept items");
+
+  const one = await read(w, `/api/items/${keptIds[1]}`);
+  assert.equal(one.json.kept.noteLine, "Kept note 1");
+  assertNotesFoundByItem(w.app, notesLookups(one.seen), "one kept item");
+
+  const search = await read(w, "/api/search?q=zzquuxnote");
+  assert.deepEqual(search.json.items.map((i: { id: string }) => i.id), [otherId]);
+  assert.ok(/zzquuxnote/.test(search.json.noteSnippets[otherId]), "the search shows the words of the note that matched");
+  assertNotesFoundByItem(w.app, notesLookups(search.seen), "a search");
 });
 
 // ---------- an account followed from now ----------

@@ -33,9 +33,12 @@ export function keptDisplays(app: App, accountId: string, itemIds: string[]): Ma
     `SELECT item_id, status, quality FROM captures WHERE account_id = ? AND item_id IN (${marks})`, accountId, ...itemIds)) {
     (captures.get(c.item_id) ?? captures.set(c.item_id, []).get(c.item_id)!).push(c);
   }
+  // `+account_id` keeps the account's index out of it: the database keeps no statistics, so it would take the one equality on the
+  // account over the page's item ids and read every note and highlight the person has made. The items are found through
+  // annotations_item, and each annotation found is still checked against the account.
   const notes = new Map<string, string>();
   for (const a of app.db.all<{ item_id: string; body: string }>(
-    `SELECT item_id, body FROM annotations WHERE account_id = ? AND deleted_at IS NULL AND body IS NOT NULL AND item_id IN (${marks})
+    `SELECT item_id, body FROM annotations WHERE +account_id = ? AND deleted_at IS NULL AND body IS NOT NULL AND item_id IN (${marks})
       ORDER BY kind = 'note' DESC, created_at, id`, accountId, ...itemIds)) {
     const line = notes.has(a.item_id) ? null : firstNoteLine(a.body);
     if (line) notes.set(a.item_id, line);

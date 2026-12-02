@@ -132,6 +132,18 @@
   "test": "apps/api/src/services/performance.test.ts"
  },
  {
+  "source": "apps/api/src/services/kept-display.ts",
+  "find": "FROM annotations WHERE +account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "replace": "FROM annotations WHERE account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/search.ts",
+  "find": "FROM annotations WHERE +account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "replace": "FROM annotations WHERE account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
   "source": "apps/api/src/server.ts",
   "find": "if (principal && !safeEqual(String(raw.headers[\"x-purss-csrf\"] ?? \"\"), principal.csrf)) {",
   "replace": "if (false) {",
