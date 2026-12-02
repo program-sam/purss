@@ -30,8 +30,9 @@ type Part = string | { href: string; label: string };
 /*
  * The HTML version is a table layout with inline styles, the form mail programs render alike
  * (Gmail, Outlook and Apple Mail drop <style> blocks and most modern CSS). It loads nothing remote, so it tells
- * no one it was opened. The one picture Send's email can carry, a source's icon, is part of the message itself (a `cid:`
- * image); without it the message shows coloured initials, and looks the same with images blocked.
+ * no one it was opened. Send's email carries two pictures, both parts of the message itself (`cid:` images, each under a Content-ID of its own):
+ * the app icon in the header, always, and the item's source's icon beside the title, when this PURSS has stored one. Without the source icon
+ * the card shows coloured initials, and the message looks the same with images blocked.
  */
 const BRAND = "#1260ba";
 const INK = "#1d2733";
@@ -233,6 +234,8 @@ export function testMail(to: string, opts: { origin: string }): Message {
 
 export type SentCardMail = {
   origin: string;
+  /** The send's own id: its pictures' Content-IDs are made from it. */
+  sendId: string;
   /** The product's website, on a hosted installation: PURSS in the footer links to it. Null where there is none (self-hosted). */
   home: string | null;
   /** The link's token (in the address's fragment), and the scoped tokens of the opt-out and report pages. */
@@ -259,15 +262,19 @@ function hslHex(h: number, s: number, l: number): string {
   return `#${f(0)}${f(8)}${f(4)}`;
 }
 
-const CARD_ICON_CID = "source-icon";
+/**
+ * The Content-IDs of a send's two pictures: message identifiers (a left side, `@`, a right side: the installation's host) made from the send's own
+ * id, so they are valid on the wire and no two messages or parts share one. The HTML refers to them as `cid:<id>`; the transport writes `<id>`.
+ */
+const cidsOf = (sendId: string, origin: string) => { const host = new URL(origin).hostname; return { brand: `brand.${sendId}@${host}`, source: `source.${sendId}@${host}` }; };
 /** The app icon in the header: a picture the message carries, shown by its `cid`, never loaded from anywhere. */
-const BRAND_ICON_CID = "brand-icon";
 const BRAND_ICON = readFileSync(new URL("../services/news-icon.png", import.meta.url)).toString("base64");
 
 /** The email of a send: the card, the sender's note, two equal buttons, and how to stop or report. Identical whoever the address belongs to. */
 export function sentCardMail(to: string, m: SentCardMail): Message {
   const t = server.send.mail;
   const origin = m.origin.replace(/\/$/, "");
+  const cid = cidsOf(m.sendId, origin);
   const link = `${origin}/app/sent#${m.token}`;
   const optOut = `${origin}/send/optout/${m.optOutToken}`;
   const report = `${origin}/send/report/${m.reportToken}`;
@@ -295,7 +302,7 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
   ].join("\n\n") + "\n";
 
   const tile = m.iconPngBase64
-    ? `<img src="cid:${CARD_ICON_CID}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border-radius:10px;border:0">`
+    ? `<img src="cid:${cid.source}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border-radius:10px;border:0">`
     : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="48" height="48" align="center" valign="middle" style="width:48px;height:48px;border-radius:10px;background:${hslHex(m.card.source?.hue ?? 210, 55, 38)};font-family:${FONT};font-size:17px;font-weight:700;color:#ffffff">${escape(m.card.source?.initials ?? initialsOf(m.card.title))}</td></tr></table>`;
   const sourceLine = source
     ? (follow ? `<a href="${escape(follow)}" style="color:${BRAND};font-weight:700;text-decoration:none">${escape(source)}</a>` : `<span style="font-weight:700;color:${INK}">${escape(source)}</span>`)
@@ -309,7 +316,7 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escape(t.previewText(name))}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eaf1fa"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:14px;border:1px solid #d5e1ef;font-family:${FONT}">
-<tr><td style="padding:20px 32px;background:${BRAND};border-radius:13px 13px 0 0"><img src="cid:${BRAND_ICON_CID}" width="28" height="28" alt="" style="vertical-align:middle;width:28px;height:28px;border:0;margin-right:8px"><span style="font-size:20px;font-weight:700;letter-spacing:2px;color:#ffffff;vertical-align:middle">${NAME}</span> <span style="font-size:14px;color:#d6e6f8;vertical-align:middle">${escape(t.eyebrow)}</span></td></tr>
+<tr><td style="padding:20px 32px;background:${BRAND};border-radius:13px 13px 0 0"><img src="cid:${cid.brand}" width="28" height="28" alt="" style="vertical-align:middle;width:28px;height:28px;border:0;margin-right:8px"><span style="font-size:20px;font-weight:700;letter-spacing:2px;color:#ffffff;vertical-align:middle">${NAME}</span> <span style="font-size:14px;color:#d6e6f8;vertical-align:middle">${escape(t.eyebrow)}</span></td></tr>
 <tr><td style="padding:28px 32px 8px">
 <p style="margin:0 0 ${note ? "16" : "24"}px;font-size:16px;line-height:1.5;color:${INK}"><b>${escape(name)}</b> <span style="color:${MUTED}">${escape(m.sender.address)}</span></p>
 ${note ? `<p style="margin:0 0 24px;padding:2px 0 2px 12px;border-left:3px solid ${BRAND};font-size:16px;line-height:1.55;color:${INK}">${escape(note)}</p>` : ""}
@@ -330,8 +337,8 @@ ${buttons}
   return {
     to, subject: t.subject, text, html, replyTo: m.sender.address, messageId: m.messageId, headers: unsubscribe,
     attachments: [
-      { cid: BRAND_ICON_CID, contentType: "image/png", contentBase64: BRAND_ICON },
-      ...(m.iconPngBase64 ? [{ cid: CARD_ICON_CID, contentType: "image/png", contentBase64: m.iconPngBase64 }] : []),
+      { cid: cid.brand, contentType: "image/png", contentBase64: BRAND_ICON },
+      ...(m.iconPngBase64 ? [{ cid: cid.source, contentType: "image/png", contentBase64: m.iconPngBase64 }] : []),
     ],
   };
 }

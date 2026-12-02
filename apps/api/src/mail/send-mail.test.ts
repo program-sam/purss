@@ -15,6 +15,14 @@ import { nowIso } from "../http.ts";
 const t = server.send.mail;
 /** The app icon, as the email carries it: the PNG that ships with the API. */
 const BRAND_PNG = readFileSync(new URL("../services/news-icon.png", import.meta.url)).toString("base64");
+/** The Content-IDs of one send's pictures: made from its own id and the installation's host, so no two messages share one. */
+const cidsOf = (sendId: string, host = "purss.example.org") => ({ brand: `brand.${sendId}@${host}`, source: `source.${sendId}@${host}` });
+/** What a Content-ID must be to be a valid message identifier: dot-atom id-left, @, dot-atom id-right. */
+const cidsOfSent = (m: { messageId?: string }) => {
+  const id = /^<send-(snd_[0-9a-z]{26})@(.+)>$/.exec(m.messageId!)!;
+  return cidsOf(id[1]!, id[2]!);
+};
+const MSG_ID = /^<[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*>$/;
 const TEXTY = "\u202E\u202D\u2066\u200B\u200E\u0007\u0000\u2028";
 const BIDI = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
@@ -38,7 +46,7 @@ const card = (over: Partial<SendCardContent> = {}): SendCardContent => ({
   kind: "item", title: "Tidal flats", summary: "How sediment moves.", itemKind: "article", url: "https://example.org/post/1", host: "example.org",
   source: { title: "Sediment Letters", hue: 210, initials: "SL" }, followAddress: "https://example.org/feed.xml", publishedAt: null, ...over,
 });
-const base = { home: null, origin: "https://purss.example.org", token: "T".repeat(43), optOutToken: "OPTOUT.token", reportToken: "REPORT.token", sender: { name: "Ada", address: "ada@example.org" }, note: null, iconPngBase64: null, oneClick: false, messageId: "<send-snd_x@purss.example.org>" };
+const base = { sendId: "snd_x", home: null, origin: "https://purss.example.org", token: "T".repeat(43), optOutToken: "OPTOUT.token", reportToken: "REPORT.token", sender: { name: "Ada", address: "ada@example.org" }, note: null, iconPngBase64: null, oneClick: false, messageId: "<send-snd_x@purss.example.org>" };
 
 test("third-party text is cleaned, escaped and broken so it can't be a link, in both parts of the email", () => {
   const evil = `<script>alert(1)</script> ${TEXTY} gnp.exe https://evil.example/login www.evil.example evil.example mailto:x@evil.example javascript:alert(1)`;
@@ -66,7 +74,7 @@ test("third-party text is cleaned, escaped and broken so it can't be a link, in 
     "https://purss.example.org/send/optout/OPTOUT.token", "https://purss.example.org/send/report/REPORT.token",
   ].sort());
   assert.ok(![...tags.keys()].some((n) => ["script", "iframe", "form", "object", "embed", "link", "style", "video"].includes(n)));
-  assert.deepEqual(attrs.filter((a) => /^(src|srcset|background|poster)$/.test(a.name)).map((a) => a.value), ["cid:brand-icon"], "no picture or resource is loaded from anywhere: the only picture is the app icon the message carries");
+  assert.deepEqual(attrs.filter((a) => /^(src|srcset|background|poster)$/.test(a.name)).map((a) => a.value), [`cid:${cidsOf("snd_x").brand}`], "no picture or resource is loaded from anywhere: the only picture is the app icon the message carries");
   // The text part is complete and its links stand alone.
   for (const need of [t.from, "ada@example.org", base.token, "https://example.org/post/1", "https://purss.example.org/send/optout/OPTOUT.token", "https://purss.example.org/send/report/REPORT.token"]) assert.ok(m.text.includes(need), `the text part holds ${need}`);
   for (const line of m.text.split("\n").filter((l) => /^https:\/\//.test(l))) assert.ok(!/\s/.test(line), "a link stands alone on its line");
@@ -113,9 +121,9 @@ test("the email: a fixed subject, two equal buttons, the host beside Open origin
   assert.equal(buttons.length, 2, "two buttons");
   assert.deepEqual(buttons.map((a) => /display:block;box-sizing:border-box;padding:12px 8px;border-radius:8px;border:2px solid/.test(a.value)), [true, true], "the same size and shape");
   assert.ok(m.html.includes(t.openInApp("PURSS")) && m.html.includes(t.openOriginal));
-  assert.deepEqual(attrs.filter((a) => a.name === "src" || a.name === "srcset").map((a) => a.value), ["cid:brand-icon"], "no image is fetched from anywhere: only the app icon, carried by the message");
+  assert.deepEqual(attrs.filter((a) => a.name === "src" || a.name === "srcset").map((a) => a.value), [`cid:${cidsOfSent(m).brand}`], "no image is fetched from anywhere: only the app icon, carried by the message");
   assert.ok(!/https?:\/\/[^"' <]*\.(png|jpe?g|gif|webp|svg)/i.test(m.html));
-  assert.deepEqual(m.attachments, [{ cid: "brand-icon", contentType: "image/png", contentBase64: BRAND_PNG }], "no source icon was stored: coloured initials, and the app icon is the only attachment");
+  assert.deepEqual(m.attachments, [{ cid: cidsOfSent(m).brand, contentType: "image/png", contentBase64: BRAND_PNG }], "no source icon was stored: coloured initials, and the app icon is the only attachment");
   assert.ok(m.html.includes(">SL<"));
 });
 
@@ -154,7 +162,7 @@ test("a source's icon, when it has a PNG stored, travels inside the message by C
   if (!hasPng) {
     await b.send(ada, { targetId: lib.itemIds[0]!, address: "ben@example.org" });
     await b.flush();
-    assert.deepEqual(b.box.sent[0]!.attachments!.map((a) => a.cid), ["brand-icon"], "no PNG column: no source image, and nothing breaks");
+    assert.deepEqual(b.box.sent[0]!.attachments!.map((a) => a.cid), [cidsOfSent(b.box.sent[0]!).brand], "no PNG column: no source image, and nothing breaks");
     return;
   }
   const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
@@ -162,16 +170,17 @@ test("a source's icon, when it has a PNG stored, travels inside the message by C
   await b.send(ada, { targetId: lib.itemIds[0]!, address: "ben@example.org" });
   await b.flush();
   const m = b.box.sent[0]!;
-  assert.deepEqual(m.attachments, [{ cid: "brand-icon", contentType: "image/png", contentBase64: BRAND_PNG }, { cid: "source-icon", contentType: "image/png", contentBase64: png.toString("base64") }]);
+  const cids = cidsOfSent(m);
+  assert.deepEqual(m.attachments, [{ cid: cids.brand, contentType: "image/png", contentBase64: BRAND_PNG }, { cid: cids.source, contentType: "image/png", contentBase64: png.toString("base64") }]);
   const { attrs } = walk(m.html);
-  assert.deepEqual(attrs.filter((a) => a.tag === "img").map((a) => a.value).filter((v) => v.startsWith("cid:") || v.startsWith("http")), ["cid:brand-icon", "cid:source-icon"], "the only pictures are the message's own");
+  assert.deepEqual(attrs.filter((a) => a.tag === "img").map((a) => a.value).filter((v) => v.startsWith("cid:") || v.startsWith("http")), [`cid:${cids.brand}`, `cid:${cids.source}`], "the only pictures are the message's own");
   // Another account's icon is never read.
   const other = person(b.app, { name: "Other" });
   const theirs = library(b.app, other);
   b.app.db.run("UPDATE source_icons SET account_id = ? WHERE source_id = ?", other.accountId, lib.sourceId);
   await b.send(ada, { targetId: lib.itemIds[1]!, address: "cy@example.org" });
   await b.flush();
-  assert.deepEqual(b.box.sent.at(-1)!.attachments!.map((a) => a.cid), ["brand-icon"], "another account's icon is not in it");
+  assert.deepEqual(b.box.sent.at(-1)!.attachments!.map((a) => a.cid), [cidsOfSent(b.box.sent.at(-1)!).brand], "another account's icon is not in it");
   void theirs;
 });
 
@@ -224,20 +233,21 @@ test("through a real mail exchange: the headers, both parts and the inline icon 
   assert.ok(!html.includes("<b>Bold</b>") && html.includes("&lt;b&gt;Bold&lt;/b&gt;"), "markup in a title is escaped in the HTML part");
   assert.ok(text.includes("https://purss.example.org/app/sent#") && html.includes("https://purss.example.org/app/sent#"));
   if (hasPng) {
-    assert.match(raw.data, /Content-ID: <source-icon>/i, "the icon is part of the message");
+    assert.match(raw.data, new RegExp(`Content-ID: <${cidsOfSent({ messageId: /^Message-ID: (.*)$/m.exec(head)![1] }).source.replace(/[.]/g, "\\.")}>`, "i"), "the icon is part of the message, under its own Content-ID");
     assert.match(raw.data, /multipart\/related/i);
   } else assert.ok(!/Content-ID:/i.test(raw.data));
 });
 
 test("the header carries the app icon, about 28 px, left of PURSS, as an inline picture of the message's own; the text part has no picture", () => {
   const m = sentCardMail("ben@example.org", { ...base, card: card() });
-  assert.deepEqual(m.attachments, [{ cid: "brand-icon", contentType: "image/png", contentBase64: BRAND_PNG }], "the app icon travels in the message");
+  const { brand } = cidsOf("snd_x");
+  assert.deepEqual(m.attachments, [{ cid: brand, contentType: "image/png", contentBase64: BRAND_PNG }], "the app icon travels in the message");
   const { attrs } = walk(m.html);
-  const img = attrs.filter((a) => a.tag === "img" && a.name === "src" && a.value === "cid:brand-icon");
+  const img = attrs.filter((a) => a.tag === "img" && a.name === "src" && a.value === `cid:${brand}`);
   assert.equal(img.length, 1);
-  assert.match(m.html, /<img src="cid:brand-icon" width="28" height="28"[^>]*>\s*<span[^>]*>PURSS<\/span>/, "28 px, directly left of the word PURSS in the header bar");
-  assert.ok(m.html.indexOf("cid:brand-icon") < m.html.indexOf(">PURSS</span>"));
-  assert.ok(!m.text.includes("cid:") && !m.text.includes("brand-icon"), "the text part is unchanged by it");
+  assert.ok(m.html.includes(`<img src="cid:${brand}" width="28" height="28"`) && /<img [^>]*>\s*<span[^>]*>PURSS<\/span>/.test(m.html), "28 px, directly left of the word PURSS in the header bar");
+  assert.ok(m.html.indexOf(`cid:${brand}`) < m.html.indexOf(">PURSS</span>"));
+  assert.ok(!m.text.includes("cid:") && !m.text.includes("brand."), "the text part is unchanged by it");
 });
 
 test("on a hosted installation PURSS in the footer links to the product website, and the text part gives the website on its own line; self-hosted, both are plain", () => {
@@ -266,4 +276,47 @@ test("a send made on a hosted installation links PURSS in the footer to its webs
     assert.equal(m.html.includes('<a href="https://purss.example.org/"'), linked, mode);
     assert.equal(m.text.replace(/\r\n/g, "\n").includes("Sent with PURSS\nhttps://purss.example.org/\n"), linked, mode);
   }
+});
+
+/** The leaf parts of a MIME message as a mail server receives it: each part's headers (unfolded, names lower-cased) and its body, multiparts opened recursively. */
+function mimeParts(raw: string): { headers: Record<string, string>; body: string }[] {
+  const cut = raw.indexOf("\r\n\r\n");
+  const headers: Record<string, string> = {};
+  for (const line of raw.slice(0, cut).replace(/\r\n[ \t]+/g, " ").split("\r\n")) { const i = line.indexOf(":"); if (i > 0) headers[line.slice(0, i).toLowerCase()] = line.slice(i + 1).trim(); }
+  const body = raw.slice(cut + 4);
+  const boundary = /^multipart\/[^;]+;[^]*boundary="?([^";]+)"?/i.exec(headers["content-type"] ?? "")?.[1];
+  if (!boundary) return [{ headers, body }];
+  return body.split(`--${boundary}`).slice(1).filter((p) => !p.startsWith("--")).flatMap((p) => mimeParts(p.replace(/^\r\n/, "").replace(/\r\n$/, "")));
+}
+
+test("on the wire, each inline picture has its own Content-ID, a valid message identifier of the message's own, and the HTML points at exactly those with cid:", async (t0) => {
+  const sink = await startSmtpSink();
+  t0.after(sink.close);
+  const b = await bootSend({ PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none" }, { transport: "none" });
+  t0.after(b.close);
+  const ada = person(b.app, { name: "Ada" });
+  const lib = library(b.app, ada);
+  const hasPng = b.app.db.all<{ name: string }>("SELECT name FROM pragma_table_info('source_icons')").some((c) => c.name === "png");
+  assert.ok(hasPng, "the installation stores source icons as PNG");
+  b.app.db.run("INSERT INTO source_icons (source_id, account_id, bytes, digest, found_url, png, updated_at) VALUES (?, ?, x'52494646', 'd', 'https://example.org/i.png', ?, ?)", lib.sourceId, ada.accountId, Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), nowIso());
+  await b.send(ada, { targetId: lib.itemIds[0]!, address: "ben@example.org" });
+  await b.send(ada, { targetId: lib.itemIds[1]!, address: "cy@example.org" });
+  await b.flush();
+  assert.equal(sink.received.length, 2);
+  const seen = new Set<string>();
+  for (const raw of sink.received) {
+    const parts = mimeParts(raw.data);
+    const images = parts.filter((p) => /^image\/png/i.test(p.headers["content-type"] ?? ""));
+    assert.equal(images.length, 2, "the app icon and the source's icon");
+    const ids = images.map((p) => p.headers["content-id"]!);
+    for (const id of ids) assert.match(id, MSG_ID, `${id} is a message identifier: a left side, @, a right side`);
+    const sendId = /^<send-(snd_[0-9a-z]{26})@/.exec(parts[0]!.headers["message-id"] ?? raw.data.match(/^Message-ID: (.*)$/m)![1]!)![1]!;
+    assert.deepEqual([...ids].sort(), [`<${cidsOf(sendId).brand}>`, `<${cidsOf(sendId).source}>`].sort(), "made from this send's own id and the installation's host");
+    const html = htmlOf(raw);
+    const referenced = [...html.matchAll(/src="cid:([^"]+)"/g)].map((m) => `<${m[1]}>`);
+    assert.deepEqual(referenced.sort(), [...ids].sort(), "every picture the HTML refers to is carried, and every picture carried is referred to, by the same identifier");
+    for (const id of ids) { assert.ok(!seen.has(id), `${id} was used by no other message or part`); seen.add(id); }
+    for (const p of images) assert.match(p.headers["content-disposition"] ?? "", /^inline/i);
+  }
+  assert.equal(seen.size, 4, "two messages, two pictures each, four identifiers");
 });

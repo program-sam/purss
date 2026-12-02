@@ -162,7 +162,7 @@ export function acceptSend(app: App, p: Principal, body: unknown): SendAnswer {
     const now = nowIso();
     const origin = app.config.publicOrigin;
     const message = sentCardMail(address, {
-      origin, home: productHome(app), token, optOutToken: scopedToken(app, "optout", recipient, id), reportToken: scopedToken(app, "report", recipient, id),
+      origin, sendId: id, home: productHome(app), token, optOutToken: scopedToken(app, "optout", recipient, id), reportToken: scopedToken(app, "report", recipient, id),
       card: target.card, sender, note, iconPngBase64: iconPng(app, p.accountId, target.sourceId),
       oneClick: app.config.send.oneClick && origin.startsWith("https://"), messageId: `<send-${id}@${new URL(origin).hostname}>`,
     });
