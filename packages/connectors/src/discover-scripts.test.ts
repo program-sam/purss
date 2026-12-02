@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { server } from "@purss/translations/server";
 import { lookupLink } from "./link-lookup.ts";
-import type { BridgeClient, DiscoveryDraft, FetchFn } from "./link-lookup.ts";
+import type { BridgeClient, FetchFn } from "./link-lookup.ts";
 import { decodePageKey } from "./page-feeds.ts";
 import { detectPageLists } from "./page-lists.ts";
 import { SCRIPT_BYTES, SCRIPT_FEEDS, SCRIPT_FILE_BYTES, SCRIPT_FILES, SCRIPT_SIBLINGS } from "./script-scan.ts";
 import type { SafeFetchOptions, SafeFetchResult } from "./safe-fetch.ts";
-import { fakeResponse } from "./testing.ts";
+import { fakeResponse, jsonResponse as json, okDraft } from "./testing.ts";
 import { addressVariants, wikidataEntitiesUrl, wikidataSearchUrl } from "./wikidata.ts";
 
 const copy = server.sources.connectors;
@@ -28,7 +28,6 @@ const rss = (title: string, link: string, n = 3) => `<?xml version="1.0"?><rss v
 const feed = (url: string, title = "Newsroom", n = 3) => fakeResponse(url, rss(title, url.replace(/\/$/, ""), n), "application/rss+xml");
 const html = (url: string, body: string) => fakeResponse(url, body, "text/html; charset=utf-8");
 const script = (url: string, text: string) => fakeResponse(url, text, "application/javascript");
-const json = (url: string, data: unknown) => fakeResponse(url, JSON.stringify(data), "application/json");
 
 type Route = SafeFetchResult | ((url: string, opts?: SafeFetchOptions) => SafeFetchResult);
 /** A site made of the routes given; every other address is a 404. `calls` lists every address asked for, in order. */
@@ -58,11 +57,6 @@ function router(pages: Record<string, string>, asked: string[] = []): BridgeClie
   };
 }
 
-function ok(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
-}
-
 test("a feed a script writes out is found, checked like any feed, and offered with a note that the page doesn't link it, never as the page's own", async () => {
   const page = "https://www.rotterdam.nl/nieuws";
   const feedUrl = "https://www.rotterdam.nl/feed/rss/nieuws/";
@@ -71,7 +65,7 @@ test("a feed a script writes out is found, checked like any feed, and offered wi
     "https://www.rotterdam.nl/_next/static/chunks/nieuws-1a2b.js": script("x", `var a="/api/deepl/translate",b="${new URL(feedUrl).pathname}",c="/_next/image";`),
     [feedUrl]: feed(feedUrl, "Nieuws Rotterdam"),
   });
-  const d = ok(await lookupLink(page, { fetch, now: NOW }));
+  const d = okDraft(await lookupLink(page, { fetch, now: NOW }));
   assert.equal(d.candidates.length, 1);
   const c = d.candidates[0]!;
   assert.deepEqual([c.feedUrl, c.route, c.fromScripts, c.matchesPage, c.note], [feedUrl, "script-feed", true, false, copy.scriptScan.feedNote]);
@@ -95,7 +89,7 @@ test("an address a script names counts only when it answers as a feed with entri
     [url("/rss/d.xml")]: fakeResponse(url("/rss/d.xml"), "", "application/rss+xml", 500),
     [url("/rss/e.xml")]: feed(url("/rss/e.xml"), "The one that works"),
   });
-  const d = ok(await lookupLink(page, { fetch, now: NOW }));
+  const d = okDraft(await lookupLink(page, { fetch, now: NOW }));
   assert.deepEqual(d.candidates.map((c) => c.feedUrl), [url("/rss/e.xml")]);
   // Nothing of them answers as a feed: the usual answer.
   const none = await lookupLink(page, { fetch: site({ [page]: html(page, `<html><head><script src="/app.js"></script></head><body></body></html>`), "https://news.example/app.js": script("x", names.map((n) => `"${n}"`).join(",")) }).fetch, now: NOW });
@@ -114,7 +108,7 @@ test("at most three script feeds are offered, one feed written two ways once, an
     "https://blog.example.net/rss/one.xml": fakeResponse("https://blog.example.net/rss/one.xml", same, "application/rss+xml"),
     "https://blog.example.net/comments/rss.xml": feed("https://blog.example.net/comments/rss.xml", "Comments on the blog"),
   });
-  const d = ok(await lookupLink(page, { fetch, now: NOW }));
+  const d = okDraft(await lookupLink(page, { fetch, now: NOW }));
   assert.ok(d.candidates.length <= 3 && d.candidates.length >= 2, `${d.candidates.length} feeds`);
   assert.ok(!d.candidates.some((c) => c.feedUrl.includes("comments")), "no comment feed");
   assert.equal(d.candidates.filter((c) => c.title === "Shared" || c.feedUrl.endsWith("dup.xml") || c.feedUrl.endsWith("one.xml")).length, 1, "the same posts under two addresses are one choice");
@@ -126,7 +120,7 @@ test("a page of the same site that the scripts name, which shows its list as mar
   const asked: string[] = [];
   const page = shell(`<script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[{"item":"${sibling}"},{"item":"${SHELL_URL}#breadcrumb"}]}</script>`);
   const { fetch, calls } = site({ [SHELL_URL]: html(SHELL_URL, page), [sibling]: html(sibling, LISTED) });
-  const d = ok(await lookupLink(SHELL_URL, { fetch, now: NOW, bridge: router({ [sibling]: LISTED }, asked) }));
+  const d = okDraft(await lookupLink(SHELL_URL, { fetch, now: NOW, bridge: router({ [sibling]: LISTED }, asked) }));
   assert.ok(d.candidates.length >= 1 && d.candidates.length <= 3);
   for (const c of d.candidates) {
     assert.equal(c.route, "script-page");
@@ -176,7 +170,7 @@ test("order: a feed found anywhere earlier ends the search, a script feed beats 
     [wdFeed]: feed(wdFeed, "Registry"),
     "https://blog.example.org/feed/from-script.xml": feed("https://blog.example.org/feed/from-script.xml", "From script"),
   });
-  const first = ok(await lookupLink(url, { fetch: registry.fetch, now: NOW }));
+  const first = okDraft(await lookupLink(url, { fetch: registry.fetch, now: NOW }));
   assert.deepEqual(first.candidates.map((c) => [c.route, c.feedUrl]), [["wikidata", wdFeed]]);
   assert.ok(!registry.calls.includes("https://blog.example.org/app.js"), "no script was read");
 
@@ -187,7 +181,7 @@ test("order: a feed found anywhere earlier ends the search, a script feed beats 
     "https://www.anthropic.com/app.js": script("x", `"/news/rss-feed.xml"`),
     "https://www.anthropic.com/news/rss-feed.xml": feed("https://www.anthropic.com/news/rss-feed.xml", "Anthropic news"),
   });
-  const feedWins = ok(await lookupLink(LIST_URL, { fetch: both.fetch, now: NOW, bridge: router({ [LIST_URL]: LISTED }, asked) }));
+  const feedWins = okDraft(await lookupLink(LIST_URL, { fetch: both.fetch, now: NOW, bridge: router({ [LIST_URL]: LISTED }, asked) }));
   assert.deepEqual(feedWins.candidates.map((c) => c.route), ["script-feed"]);
   assert.deepEqual(asked, []);
 
@@ -198,7 +192,7 @@ test("order: a feed found anywhere earlier ends the search, a script feed beats 
     "https://www.anthropic.com/app.js": script("x", `"/news/archive"`),
     [sibling]: html(sibling, fixture("anthropic-research.html")),
   });
-  const ownWins = ok(await lookupLink(LIST_URL, { fetch: own.fetch, now: NOW, bridge: router({ [LIST_URL]: LISTED, [sibling]: fixture("anthropic-research.html") }, asked) }));
+  const ownWins = okDraft(await lookupLink(LIST_URL, { fetch: own.fetch, now: NOW, bridge: router({ [LIST_URL]: LISTED, [sibling]: fixture("anthropic-research.html") }, asked) }));
   assert.ok(ownWins.candidates.every((c) => c.route === "page-list" && !c.fromScripts));
   assert.equal(ownWins.candidates[0]!.matchesPage, true);
   assert.ok(!own.calls.includes(sibling), "the sibling was not asked for");
@@ -248,7 +242,7 @@ test("only the page's own site is asked: another site's page is no sibling, and 
     "https://www.example.net/app.js": script("x", `"https://other-company.example/latest","https://www.example.net/feed.xml?token=abc123","https://www.example.net/rss/key.xml?api_key=zz","https://www.example.net/rss/h.xml?sha256=aa","https://www.example.net/rss/s.xml?client_id=1&signature=2","https://www.example.net/rss/hh.xml?hash=1","https://www.example.net/rss/k.xml?key=x1","https://www.example.net/rss/ok.xml?language=en"`),
     "https://www.example.net/rss/ok.xml?language=en": feed("https://www.example.net/rss/ok.xml?language=en"),
   });
-  const d = ok(await lookupLink(page, { fetch, now: NOW, bridge: router({}) }));
+  const d = okDraft(await lookupLink(page, { fetch, now: NOW, bridge: router({}) }));
   assert.deepEqual(d.candidates.map((c) => c.feedUrl), ["https://www.example.net/rss/ok.xml?language=en"]);
   assert.ok(!calls.some((c) => /other-company|token=|api_key|sha256|client_id|hash=|key=x1/.test(c)), calls.filter((c) => /other|token|key|sha256|client|hash/.test(c)).join("\n"));
 });
@@ -258,7 +252,7 @@ test("the step has requests and time of its own, and gives way when the lookup h
   const body = `<html><head><script src="/a.js"></script><script src="/b.js"></script></head><body>x</body></html>`;
   // The cap of requests is spent already (two): the scripts are still read, from the step's own allowance.
   const used = site({ [page]: html(page, body), "https://www.example.net/a.js": script("x", `"/rss/found.xml"`), "https://www.example.net/rss/found.xml": feed("https://www.example.net/rss/found.xml") });
-  const d = ok(await lookupLink(page, { fetch: used.fetch, now: NOW, maxRequests: 2 }));
+  const d = okDraft(await lookupLink(page, { fetch: used.fetch, now: NOW, maxRequests: 2 }));
   assert.deepEqual(d.candidates.map((c) => c.route), ["script-feed"]);
   // With only a few seconds of the lookup left, the scripts are not read at all, and the usual answer stands.
   const short = site({ [page]: html(page, body), "https://www.example.net/a.js": script("x", `"/rss/found.xml"`), "https://www.example.net/rss/found.xml": feed("https://www.example.net/rss/found.xml") });
@@ -306,7 +300,7 @@ test("a sibling that sends the reader to another site, or back to the page, is n
 test("without a router the scripts still give their feeds, and no list is looked for", async () => {
   const page = "https://www.example.net/news";
   const found = site({ [page]: html(page, `<html><head><script src="/a.js"></script></head></html>`), "https://www.example.net/a.js": script("x", `"/rss/found.xml","/news/latest"`), "https://www.example.net/rss/found.xml": feed("https://www.example.net/rss/found.xml") });
-  assert.deepEqual(ok(await lookupLink(page, { fetch: found.fetch, now: NOW })).candidates.map((c) => c.route), ["script-feed"]);
+  assert.deepEqual(okDraft(await lookupLink(page, { fetch: found.fetch, now: NOW })).candidates.map((c) => c.route), ["script-feed"]);
   const none = site({ [page]: html(page, `<html><head><script src="/a.js"></script></head></html>`), "https://www.example.net/a.js": script("x", `"/news/latest"`), "https://www.example.net/news/latest": html("x", LISTED) });
   assert.ok(!(await lookupLink(page, { fetch: none.fetch, now: NOW })).ok);
   assert.ok(!none.calls.includes("https://www.example.net/news/latest"), "a sibling is asked for only to preview its lists");
@@ -318,7 +312,7 @@ test("the page's own links name its parent and sibling pages: a breadcrumb or a 
   const asked: string[] = [];
   const markup = `<html><head><title>Media releases</title></head><body><nav><a href="/media/index.html">Media</a> <a href="/about/index.html">About</a> <a href="/other/page.html">Other</a></nav><div id="app"></div></body></html>`;
   const { fetch, calls } = site({ [page]: html(page, markup), [sibling]: html(sibling, LISTED) });
-  const d = ok(await lookupLink(page, { fetch, now: NOW, bridge: router({ [sibling]: LISTED }, asked) }));
+  const d = okDraft(await lookupLink(page, { fetch, now: NOW, bridge: router({ [sibling]: LISTED }, asked) }));
   assert.ok(d.candidates.length >= 1 && d.candidates.every((c) => c.route === "linked-page" && c.fromScripts === true && c.matchesPage === false), "named only by the page's links: its own route");
   assert.deepEqual([...new Set(asked)], [sibling]);
   assert.ok(!calls.includes("https://www.cdc.gov/about/index.html") && !calls.includes("https://www.cdc.gov/other/page.html"), "a page about something else is not asked for");

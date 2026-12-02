@@ -89,22 +89,26 @@ const COOKIE_EXPLAINER = "Since the European rules on tracking changed, almost e
   + "they pasted underneath it, because writing a real one would mean finding out what the embedded video player, the font service and the comment widget actually do with the visitors who load them. "
   + "That, more than any fine, is what the rules have changed: a lot of people now know what is on their own pages, and some of them have quietly taken the trackers out.";
 
-test("an article that talks about cookie policies is an article, not a cookie page", () => {
-  assert.ok(COOKIE_EXPLAINER.length > 1500, `a long paragraph, ${COOKIE_EXPLAINER.length} characters`);
-  assert.deepEqual(assessCapture({ text: COOKIE_EXPLAINER, feedTextLength: 400 }), { full: true }, "alone");
-  assert.deepEqual(assessCapture({ text: `${paragraph(1)}\n\n${COOKIE_EXPLAINER}\n\n${paragraph(2)}`, feedTextLength: 0 }), { full: true }, "among others");
-  // A short text whose one long paragraph is the explainer is not a wall either: a wall is short blocks, or one block that is nothing else.
-  const short = COOKIE_EXPLAINER.slice(0, 900);
-  assert.deepEqual(assessCapture({ text: short, feedTextLength: 0 }), { full: true });
-});
+const CONSENT_LONG = "We and our 214 partners store and access information on your device, such as cookies and unique identifiers, and process personal data such as IP addresses and browsing data. "
+  + "This lets us show personalised advertising and content, measure how well they perform, and understand the audiences that see them, and to develop and improve our services for everyone. "
+  + "With your permission we and our partners may use precise geolocation data and identification through device scanning, and may store information on your device for the purposes below. "
+  + "You can click to consent to the processing described above, or you can use cookies only where they are strictly necessary for the site to work. "
+  + "We use cookies for these purposes, and you may change your choices at any time by returning to this page. "
+  + "Some of the processing described here relies on our legitimate interests rather than on consent, and you have the right to object to it at any time, in which case we will stop unless we can show compelling reasons that outweigh your interests. "
+  + "The purposes include storing and accessing information on a device, selecting basic and personalised advertising, creating profiles for personalised content, and measuring performance. "
+  + "Your choices apply across our family of sites, which are listed in full in the partner list, together with the purposes each partner pursues and the length of time it keeps what it collects. "
+  + "If you accept all cookies you agree to every purpose, and you can still manage cookie settings for individual partners from the preference centre, where each purpose can be switched on or off, and the cookie policy sets out what each one does. ";
 
 test("a consent page is a wall, whether it comes as short blocks or as one long block of nothing else", () => {
-  const blocks = "We use cookies to improve your experience.\n\nAccept all cookies\n\nManage cookie settings";
-  assert.deepEqual(assessCapture({ text: blocks, feedTextLength: 0 }), { full: false, reason: "gated" });
-  const oneBlock = "We and our partners store and access information on your device and process personal data. We use cookies and similar technologies for analytics, personalised ads and content. "
-    + "You can accept all cookies, reject all cookies, or manage your cookie settings at any time. Your choices apply to this site only, and you can read the cookie policy for details. "
-    + "Accept all cookies to continue. Manage cookie preferences. Reject non-essential cookies. ".repeat(3);
-  assert.deepEqual(assessCapture({ text: oneBlock, feedTextLength: 0 }), { full: false, reason: "gated" });
+  const consentPages: [string, string][] = [
+    ["short blocks", "We use cookies to improve your experience.\n\nAccept all cookies\n\nManage cookie settings"],
+    ["one block", "We and our partners store and access information on your device and process personal data. We use cookies and similar technologies for analytics, personalised ads and content. "
+      + "You can accept all cookies, reject all cookies, or manage your cookie settings at any time. Your choices apply to this site only, and you can read the cookie policy for details. "
+      + "Accept all cookies to continue. Manage cookie preferences. Reject non-essential cookies. ".repeat(3)],
+    ["one long block of a consent management page", CONSENT_LONG],
+  ];
+  assert.ok(CONSENT_LONG.length > 1520 && CONSENT_LONG.length < 1900, `${CONSENT_LONG.length}`);
+  for (const [name, text] of consentPages) assert.deepEqual(assessCapture({ text, feedTextLength: 0 }), { full: false, reason: "gated" }, name);
 });
 
 // Synthetic samples of what the first version of the rule got wrong, in both directions.
@@ -123,30 +127,25 @@ test("a cut-off preview is a wall even when the call to subscribe shares its blo
   assert.deepEqual(assessCapture({ text: `${whole}\n\nSubscribe to read more from the council reporters.`, feedTextLength: 0 }), { full: true });
 });
 
-test("one long block that is nothing but a consent page is a wall", () => {
-  const consent = "We and our 214 partners store and access information on your device, such as cookies and unique identifiers, and process personal data such as IP addresses and browsing data. "
-    + "This lets us show personalised advertising and content, measure how well they perform, and understand the audiences that see them, and to develop and improve our services for everyone. "
-    + "With your permission we and our partners may use precise geolocation data and identification through device scanning, and may store information on your device for the purposes below. "
-    + "You can click to consent to the processing described above, or you can use cookies only where they are strictly necessary for the site to work. "
-    + "We use cookies for these purposes, and you may change your choices at any time by returning to this page. "
-    + "Some of the processing described here relies on our legitimate interests rather than on consent, and you have the right to object to it at any time, in which case we will stop unless we can show compelling reasons that outweigh your interests. "
-    + "The purposes include storing and accessing information on a device, selecting basic and personalised advertising, creating profiles for personalised content, and measuring performance. "
-    + "Your choices apply across our family of sites, which are listed in full in the partner list, together with the purposes each partner pursues and the length of time it keeps what it collects. "
-    + "If you accept all cookies you agree to every purpose, and you can still manage cookie settings for individual partners from the preference centre, where each purpose can be switched on or off, and the cookie policy sets out what each one does. ";
-  assert.ok(consent.length > 1520 && consent.length < 1900, `${consent.length}`);
-  assert.deepEqual(assessCapture({ text: consent, feedTextLength: 0 }), { full: false, reason: "gated" });
-});
+const COOKIE_NEWS = "Meta said on Monday that it will change its cookie policy for users in Europe from next month, giving people a clearer choice about how their activity on other sites is used to personalise advertising. "
+  + "The company said the new policy follows talks with regulators in Ireland and Germany, and that users who do nothing will keep their current settings until they are asked again in the spring. "
+  + "Privacy groups welcomed the change but said it came years too late, and that the company should have asked first.";
+const COOKIE_ADVICE = "Never accept all cookies just because a banner makes it the easy button. The sites that make refusing hard are the ones that most want the data, and a few extra clicks cost you less than a year of tracking. "
+  + "Look for the smaller link beside the big one, choose the necessary cookies only, and your browser will remember the choice for next time. If a site will not let you in without agreeing, close the tab.";
 
-test("a short piece about cookies is a piece, not a cookie page", () => {
-  const brief = "Meta said on Monday that it will change its cookie policy for users in Europe from next month, giving people a clearer choice about how their activity on other sites is used to personalise advertising. "
-    + "The company said the new policy follows talks with regulators in Ireland and Germany, and that users who do nothing will keep their current settings until they are asked again in the spring. "
-    + "Privacy groups welcomed the change but said it came years too late, and that the company should have asked first.";
-  assert.ok(brief.length > 350 && brief.length < 600, `${brief.length}`);
-  assert.deepEqual(assessCapture({ text: brief, feedTextLength: 0 }), { full: true });
-  const advice = "Never accept all cookies just because a banner makes it the easy button. The sites that make refusing hard are the ones that most want the data, and a few extra clicks cost you less than a year of tracking. "
-    + "Look for the smaller link beside the big one, choose the necessary cookies only, and your browser will remember the choice for next time. If a site will not let you in without agreeing, close the tab.";
-  assert.ok(advice.length > 250 && advice.length < 500, `${advice.length}`);
-  assert.deepEqual(assessCapture({ text: advice, feedTextLength: 0 }), { full: true });
+test("a piece that talks about cookies, long or short, is a piece, not a cookie page", () => {
+  assert.ok(COOKIE_EXPLAINER.length > 1500, `a long paragraph, ${COOKIE_EXPLAINER.length} characters`);
+  assert.ok(COOKIE_NEWS.length > 350 && COOKIE_NEWS.length < 600, `${COOKIE_NEWS.length}`);
+  assert.ok(COOKIE_ADVICE.length > 250 && COOKIE_ADVICE.length < 500, `${COOKIE_ADVICE.length}`);
+  const pieces: [string, string, number][] = [
+    ["a long explainer alone", COOKIE_EXPLAINER, 400],
+    ["the explainer among other paragraphs", `${paragraph(1)}\n\n${COOKIE_EXPLAINER}\n\n${paragraph(2)}`, 0],
+    // A wall is short blocks, or one block that is nothing else.
+    ["a short text whose one long paragraph is the explainer", COOKIE_EXPLAINER.slice(0, 900), 0],
+    ["a news brief about a cookie policy", COOKIE_NEWS, 0],
+    ["advice about accepting cookies", COOKIE_ADVICE, 0],
+  ];
+  for (const [name, text, feedTextLength] of pieces) assert.deepEqual(assessCapture({ text, feedTextLength }), { full: true }, name);
 });
 
 test("every reason has words the reader can show", () => {

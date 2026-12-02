@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyAddress, hostnameVerdict, isBlockedPort, parseIPv6 } from "./addresses.ts";
+import { isLocalNetworkHost } from "@purss/domain/purss-address";
+import { classifyAddress, hostnameVerdict, isBlockedPort, isForbiddenLiteralHost, parseIPv6 } from "./addresses.ts";
 
 const BLOCKED_V4 = [
   "0.0.0.0", "0.1.2.3", "10.0.0.1", "10.255.255.255", "100.64.0.1", "100.127.255.255", "127.0.0.1", "127.1.2.3", "169.254.0.1", "169.254.169.254", "169.254.170.2",
@@ -60,5 +61,36 @@ test("internal-looking host names are refused before DNS", () => {
   }
   for (const host of ["example.com", "www.example.co.uk", "xn--bcher-kva.example", "[2606:4700:4700::1111]", "8.8.8.8"]) {
     assert.equal(hostnameVerdict(host).ok, true, host);
+  }
+});
+
+/** What the fetch layer says of a URL host before it resolves anything: a name it refuses, or a literal address in a forbidden range. */
+const fetchRefuses = (host: string): boolean => {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  return !hostnameVerdict(h).ok || isForbiddenLiteralHost(h);
+};
+
+test("the fetch layer and the PURSS address rule agree on what the local network is", () => {
+  // [host, the PURSS address rule calls it local, the fetch layer refuses it]
+  const rows: [string, boolean, boolean][] = [
+    ["localhost", true, true], ["LOCALHOST.", true, true], ["app.localhost", true, true],
+    ["127.0.0.1", true, true], ["127.8.9.1", true, true], ["[::1]", true, true],
+    ["10.0.0.5", true, true], ["172.16.0.1", true, true], ["172.31.255.255", true, true], ["192.168.0.1", true, true],
+    ["100.64.0.1", true, true], ["100.127.1.1", true, true], ["169.254.10.1", true, true],
+    ["[fc00::1]", true, true], ["[fd00::1]", true, true], ["[fe80::1]", true, true], ["[febf::1]", true, true],
+    ["nas.local", true, true], ["NAS.Local.", true, true], ["box.lan", true, true], ["pi.home.arpa", true, true], ["x.internal", true, true],
+    // just outside each range, and ordinary public hosts: neither calls them local
+    ["172.15.0.1", false, false], ["172.32.0.1", false, false], ["192.169.0.1", false, false], ["100.63.0.1", false, false], ["100.128.0.1", false, false], ["169.253.0.1", false, false],
+    ["8.8.8.8", false, false], ["93.184.216.34", false, false], ["[2606:4700:4700::1111]", false, false],
+    ["example.org", false, false], ["notlocal.com", false, false], ["localhost.example.org", false, false],
+    // the fetch layer refuses more than the local network (reserved ranges, names that mean nothing outside one network): not local by the other rule
+    ["0.0.0.0", false, true], ["224.0.0.1", false, true], ["192.0.2.1", false, true], ["[2001:db8::1]", false, true], ["[fec0::1]", false, true],
+    ["[::ffff:c0a8:101]", false, true], ["x.corp", false, true], ["printer.localdomain", false, true], ["intranet", false, true], ["local", false, true],
+  ];
+  for (const [host, local, refused] of rows) {
+    assert.equal(isLocalNetworkHost(host), local, `${host}: local network`);
+    assert.equal(fetchRefuses(host), refused, `${host}: refused by the fetch layer`);
+    // Where the meanings overlap: everything local is refused for fetching.
+    if (local) assert.ok(fetchRefuses(host), `${host} is local, so it can never be fetched`);
   }
 });

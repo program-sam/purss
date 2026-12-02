@@ -1,5 +1,8 @@
+import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { crossrefWorksToRss } from "./crossref.ts";
+import type { BridgeClient, DiscoveryDraft, FetchFn } from "./link-lookup.ts";
 import type { SafeFetchResult } from "./safe-fetch.ts";
 
 /*
@@ -73,4 +76,72 @@ export function fakeResponse(url: string, body: string | Buffer, contentType: st
 
 export function fakeFailure(reason: "blocked" | "unreachable" | "toolarge" | "timeout" | "invalid" | "aborted", message = "failure"): SafeFetchResult {
   return { ok: false, reason, message, detail: `${reason} (test)` };
+}
+
+export const WEEKLY = ["Mon, 02 Nov 2026 10:00:00 GMT", "Mon, 26 Oct 2026 10:00:00 GMT", "Mon, 19 Oct 2026 10:00:00 GMT", "Mon, 12 Oct 2026 10:00:00 GMT", "Mon, 05 Oct 2026 10:00:00 GMT"];
+
+/** An RSS feed with one dated entry per date, weekly by default; entries are told apart by `link`. */
+export function weeklyRss(title: string, dates = WEEKLY, link = "https://x.example"): string {
+  const items = dates.map((d, i) => `<item><title>${title} ${i + 1}</title><link>${link}/p${i + 1}</link><guid>g${i + 1}</guid><pubDate>${d}</pubDate><description>A teaser</description></item>`).join("");
+  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>${link}/</link><description>x</description>${items}</channel></rss>`;
+}
+
+export type FetchRoute = SafeFetchResult | ((url: string, accept: string | undefined) => SafeFetchResult);
+
+/** A fetcher for the lookup that answers from a table of addresses and gives any other address a 404 page. `calls` lists the addresses asked for, in order. */
+export function stubFetch(routes: Record<string, FetchRoute>): { fetch: FetchFn; calls: string[]; requests: { url: string; accept: string | undefined }[] } {
+  const calls: string[] = [];
+  const requests: { url: string; accept: string | undefined }[] = [];
+  const fetch: FetchFn = async (url, opts) => {
+    calls.push(url);
+    requests.push({ url, accept: opts?.accept });
+    const route = routes[url];
+    if (!route) return fakeResponse(url, "<html><body>Not found</body></html>", "text/html", 404);
+    return typeof route === "function" ? route(url, opts?.accept) : route;
+  };
+  return { fetch, calls, requests };
+}
+
+export const jsonResponse = (url: string, data: unknown): SafeFetchResult => fakeResponse(url, JSON.stringify(data), "application/json");
+
+/** A lookup that found something; the draft is printed when it did not. */
+export function okDraft(d: DiscoveryDraft): Extract<DiscoveryDraft, { ok: true }> {
+  assert.ok(d.ok, JSON.stringify(d));
+  return d;
+}
+
+/** An RSS feed whose entries are its own: article N of `title`, linked under `link`, so two such feeds never share an entry. */
+export function articlesRss(title: string, link = "https://journal.example/", numbers = [1, 2, 3]): string {
+  const items = numbers.map((i) => `<item><title>Article ${i} of ${title}</title><link>${link}a${i}</link><guid>${link}a${i}</guid><pubDate>Mon, ${String(i).padStart(2, "0")} Nov 2026 10:00:00 GMT</pubDate></item>`).join("");
+  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>${link}</link><description>x</description>${items}</channel></rss>`;
+}
+
+/** The answer of a feed at `url` whose entries are its own. */
+export const ownFeed = (url: string, title: string): SafeFetchResult => fakeResponse(url, articlesRss(title, `${url}/`), "application/rss+xml");
+
+/** Crossref's answer for a journal's works, shaped like the live API's (`message.items`). */
+export function crossrefWorks(items: Record<string, unknown>[], journal = "New Directions for Child and Adolescent Development") {
+  return { status: "ok", message: { items: items.map((i) => ({ "container-title": [journal], type: "journal-article", ...i })) } };
+}
+
+export const CROSSREF_ARTICLE = {
+  DOI: "10.1155/cad/8705978",
+  title: ["The Effects of Working Memory Updating on <i>Chinese</i> Reading Comprehension"],
+  subtitle: ["A Longitudinal Study"],
+  author: [{ given: "Li", family: "Wang" }, { given: "Mei", family: "Chen" }, { name: "Child Study Group" }],
+  abstract: "<jats:title>Abstract</jats:title><jats:p>Working memory &amp; reading.</jats:p><jats:p>Second <jats:italic>paragraph</jats:italic>.</jats:p>",
+  created: { "date-time": "2026-05-22T09:14:00Z" },
+  "published-online": { "date-parts": [[2026, 5, 21]] },
+};
+
+/** A bridge router that answers Crossref sources with the journal's works converted, and records what it was asked. */
+export function crossrefRouter(byIssn: Record<string, string>): { bridge: BridgeClient; asked: string[] } {
+  const asked: string[] = [];
+  const bridge: BridgeClient = async (t) => {
+    asked.push(`${t.service.id}/${t.key}`);
+    const journal = byIssn[t.key];
+    if (t.service.id !== "crossref" || !journal) return { status: 404, body: Buffer.from("Not found.\n") };
+    return { status: 200, body: Buffer.from(crossrefWorksToRss(crossrefWorks([CROSSREF_ARTICLE], journal), t.key)) };
+  };
+  return { bridge, asked };
 }

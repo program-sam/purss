@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { server } from "@purss/translations/server";
 import { lookupLink, LINKED_JOURNAL_NOTE, OJS_ANNOUNCEMENTS_NOTE } from "./link-lookup.ts";
-import type { BridgeClient, DiscoveryDraft, FetchFn } from "./link-lookup.ts";
 import { WHOLE_SITE_NOTE } from "./feed-choice.ts";
 import { doiFromArticleUrl, doiFromInput, DUKE_MESSAGE, EARLY_NOTE, ISSUES_NOTE, isPublisherHost, journalFromUrl, journalTitle, normalIssn, planJournal, readCrossrefJournalSearch, readCrossrefWork } from "./journals.ts";
 import { crossrefJournalSearchUrl } from "./crossref.ts";
 import { planKnownFeeds } from "./known-feeds.ts";
 import type { SafeFetchResult } from "./safe-fetch.ts";
-import { fakeFailure, fakeResponse } from "./testing.ts";
+import { articlesRss as rss, crossrefRouter, fakeFailure, fakeResponse, jsonResponse as json, okDraft as ok, ownFeed as feed, stubFetch as stub } from "./testing.ts";
 
 const copy = server.sources.connectors;
 
@@ -17,39 +16,10 @@ const feedUrls = (u: string): string[] | null => {
   const p = planKnownFeeds(new URL(u));
   return p && "feeds" in p ? p.feeds.map((f) => f.feedUrl) : null;
 };
-/** The journal's main feed: the first of its plan. */
-const mainFeed = (u: string): string[] | null => feedUrls(u)?.slice(0, 1) ?? null;
-
-function rss(title: string, link = "https://journal.example/", numbers = [1, 2, 3]): string {
-  const items = numbers.map((i) => `<item><title>Article ${i} of ${title}</title><link>${link}a${i}</link><guid>${link}a${i}</guid><pubDate>Mon, ${String(i).padStart(2, "0")} Nov 2026 10:00:00 GMT</pubDate></item>`).join("");
-  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>${link}</link><description>x</description>${items}</channel></rss>`;
-}
-
-type Route = SafeFetchResult | ((url: string, accept: string | undefined) => SafeFetchResult);
-
-/** A fetcher answering from a table; everything else is a 404 page. Records each address asked for, with its Accept. */
-function stub(routes: Record<string, Route>): { fetch: FetchFn; calls: { url: string; accept: string | undefined }[] } {
-  const calls: { url: string; accept: string | undefined }[] = [];
-  const fetch: FetchFn = async (url, opts) => {
-    calls.push({ url, accept: opts?.accept });
-    const route = routes[url];
-    if (!route) return fakeResponse(url, "<html><body>Not found</body></html>", "text/html", 404);
-    return typeof route === "function" ? route(url, opts?.accept) : route;
-  };
-  return { fetch, calls };
-}
 
 const forbidden = (url: string) => fakeResponse(url, "<html><body>Just a moment…</body></html>", "text/html", 403);
-/** A feed whose entries are its own (two journals never share articles). */
-const feed = (url: string, title: string) => fakeResponse(url, rss(title, `${url}/`), "application/rss+xml");
 const rdfFeed = (url: string, title: string) => fakeResponse(url, `<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel rdf:about="${url}"><title>${title}</title><link>${url}</link><description>Table of contents</description></channel><item rdf:about="${url}/article"><title>New article</title><link>${url}/article</link><dc:date>2026-11-19T12:00:00Z</dc:date></item></rdf:RDF>`, "application/xml;charset=UTF-8");
-const json = (url: string, data: unknown) => fakeResponse(url, JSON.stringify(data), "application/json");
 const page = (url: string, html: string) => fakeResponse(url, html, "text/html; charset=utf-8");
-
-function ok(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
-}
 
 test("ISSNs: the check digit decides, with or without the hyphen, X as the last digit", () => {
   assert.equal(normalIssn("1548-1433"), "15481433");
@@ -60,55 +30,155 @@ test("ISSNs: the check digit decides, with or without the hyphen, X as the last 
   assert.equal(normalIssn("1548143"), null);
 });
 
-test("journal pages on the publishing platforms become their journal's feed address, without opening the page", () => {
-  for (const u of [
-    "https://onlinelibrary.wiley.com/journal/17576547",
-    "https://onlinelibrary.wiley.com/toc/17576547/2026/37/3",
-    "https://onlinelibrary.wiley.com/loi/17576547",
-    "https://onlinelibrary.wiley.com/index/17576547",
-    "https://onlinelibrary.wiley.com/page/journal/17576547/homepage/productinformation.html",
-    "https://onlinelibrary.wiley.com/hub/journal/17576547/about/author-guidelines",
-  ]) assert.deepEqual(mainFeed(u), ["https://onlinelibrary.wiley.com/feed/17576547/most-recent"], u);
-  assert.deepEqual(mainFeed("https://onlinelibrary.wiley.com/index/cad"), ["https://onlinelibrary.wiley.com/feed/cad/most-recent"], "a journal named by its code");
-  // A society's own address on Wiley: the feed lives on the platform's main host.
-  assert.deepEqual(mainFeed("https://anthrosource.onlinelibrary.wiley.com/toc/15481433/current"), ["https://onlinelibrary.wiley.com/feed/15481433/most-recent"]);
-  assert.deepEqual(mainFeed("https://www.tandfonline.com/journals/rhum20"), ["https://www.tandfonline.com/feed/rss/rhum20"]);
-  assert.deepEqual(mainFeed("https://www.tandfonline.com/toc/rhum20/current"), ["https://www.tandfonline.com/feed/rss/rhum20"]);
-  assert.deepEqual(mainFeed("https://www.journals.uchicago.edu/journals/ca/about"), ["https://www.journals.uchicago.edu/action/showFeed?type=etoc&feed=rss&jc=ca"]);
-  assert.deepEqual(mainFeed("https://www.journals.uchicago.edu/toc/ca/current"), ["https://www.journals.uchicago.edu/action/showFeed?type=etoc&feed=rss&jc=ca"]);
-  assert.deepEqual(mainFeed("https://journals.sagepub.com/home/chd"), ["https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=chd"]);
-  assert.deepEqual(mainFeed("https://journals.sagepub.com/home/eth/"), ["https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=eth"]);
-  assert.deepEqual(mainFeed("https://journals.sagepub.com/toc/chd/current"), ["https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=chd"], "an issue page");
-  assert.deepEqual(mainFeed("https://journals.sagepub.com/loi/chd"), ["https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=chd"], "the issue list");
-  // Berghahn's pages end in .xml without being feeds.
-  for (const u of ["https://www.berghahnjournals.com/view/journals/ajec/ajec-overview.xml", "https://www.berghahnjournals.com/view/journals/ajec/34/2/ajec.34.issue-2.xml"]) {
-    assert.deepEqual(feedUrls(u), ["https://www.berghahnjournals.com/journalissuetocrss/journals/ajec/ajec-overview.xml"], u);
+type WalledJournal = {
+  platform: string;
+  /** The journal's pages as people paste them: the platform refuses automated readers on every one (403). A DOI is looked up instead. */
+  pages: string[];
+  /** Routes of the lookup besides the pages: what Crossref says of a DOI. */
+  more?: Record<string, SafeFetchResult>;
+  feed: string;
+  /** How the platform titles its feed. */
+  feedTitle: string;
+  rdf?: boolean;
+  /** The journal's name once the platform's decoration is dropped. */
+  title: string;
+  publisher: string;
+  /** The Crossref choice offered after the journal's own feed: the ISSN it is asked under, and what Crossref's journal search says when the lookup must search by name. */
+  crossref?: { issn: string; search?: Record<string, unknown> };
+};
+
+const crossrefItem = (title: string, publisher: string, print: string, electronic?: string) => ({ title, publisher, ISSN: [print, ...(electronic ? [electronic] : [])], "issn-type": [{ type: "print", value: print }, ...(electronic ? [{ type: "electronic", value: electronic }] : [])] });
+const wileyWork = "https://api.crossref.org/works/10.1111%2Faman.70137";
+const elsevierWork = "https://api.crossref.org/works/10.1016%2Fj.neuropsychologia.2026.1";
+
+const WALLED_JOURNALS: WalledJournal[] = [
+  {
+    platform: "Wiley, by the ISSN in the address",
+    pages: ["https://onlinelibrary.wiley.com/journal/18344461", "https://onlinelibrary.wiley.com/toc/18344461/2026/37/3", "https://onlinelibrary.wiley.com/loi/18344461", "https://onlinelibrary.wiley.com/index/18344461", "https://onlinelibrary.wiley.com/page/journal/18344461/homepage/productinformation.html", "https://onlinelibrary.wiley.com/hub/journal/18344461/about/author-guidelines"],
+    feed: "https://onlinelibrary.wiley.com/feed/18344461/most-recent", feedTitle: "Wiley: Oceania: Table of Contents", title: "Oceania", publisher: "Wiley",
+    crossref: { issn: "18344461" },
+  },
+  {
+    platform: "Wiley, by the journal's code",
+    pages: ["https://onlinelibrary.wiley.com/journal/aman", "https://onlinelibrary.wiley.com/index/aman"],
+    feed: "https://onlinelibrary.wiley.com/feed/aman/most-recent", feedTitle: "Wiley: American Anthropologist: Table of Contents", title: "American Anthropologist", publisher: "Wiley",
+    crossref: { issn: "15481433", search: { message: { items: [crossrefItem("American Anthropologist", "Wiley", "0002-7294", "1548-1433")] } } },
+  },
+  {
+    platform: "Wiley, a society's own address",
+    pages: ["https://anthrosource.onlinelibrary.wiley.com/toc/15481433/current"],
+    feed: "https://onlinelibrary.wiley.com/feed/15481433/most-recent", feedTitle: "Wiley: American Anthropologist: Table of Contents", title: "American Anthropologist", publisher: "Wiley",
+  },
+  {
+    platform: "Wiley, a bare DOI",
+    pages: ["10.1111/aman.70137", "doi:10.1111/aman.70137"],
+    more: { [wileyWork]: json(wileyWork, { message: { publisher: "Wiley", "container-title": ["American Anthropologist"], "issn-type": [{ type: "print", value: "0002-7294" }, { type: "electronic", value: "1548-1433" }] } }) },
+    feed: "https://onlinelibrary.wiley.com/feed/15481433/most-recent", feedTitle: "Wiley: American Anthropologist: Table of Contents", title: "American Anthropologist", publisher: "Wiley",
+    crossref: { issn: "15481433" },
+  },
+  {
+    platform: "Taylor & Francis",
+    pages: ["https://www.tandfonline.com/journals/rhum20", "https://www.tandfonline.com/toc/rhum20/current"],
+    feed: "https://www.tandfonline.com/feed/rss/rhum20", feedTitle: "tandf: Human Organization: Table of Contents", title: "Human Organization", publisher: "Taylor & Francis",
+    crossref: { issn: "19383525", search: { message: { items: [crossrefItem("Human Organization", "Informa UK (Taylor & Francis)", "0018-7259", "1938-3525")] } } },
+  },
+  {
+    platform: "SAGE, whose feed is RSS 1.0",
+    pages: ["https://journals.sagepub.com/home/chd", "https://journals.sagepub.com/home/chd/", "https://journals.sagepub.com/toc/chd/current", "https://journals.sagepub.com/loi/chd"],
+    feed: "https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=chd", feedTitle: "SAGE Publications Ltd: Childhood: Table of Contents", rdf: true, title: "Childhood", publisher: "SAGE",
+    crossref: { issn: "09075682", search: { message: { items: [{ title: "Childhood", publisher: "SAGE Publications", ISSN: ["0907-5682", "1461-7013"], "issn-type": [{ type: "print", value: "0907-5682" }, { type: null, value: "1461-7013" }] }] } } },
+  },
+  {
+    platform: "University of Chicago Press",
+    pages: ["https://www.journals.uchicago.edu/journals/ca/about", "https://www.journals.uchicago.edu/toc/ca/current"],
+    feed: "https://www.journals.uchicago.edu/action/showFeed?type=etoc&feed=rss&jc=ca", feedTitle: "The University of Chicago Press: Current Anthropology: Table of Contents", title: "Current Anthropology", publisher: "University of Chicago Press",
+  },
+  {
+    platform: "Berghahn",
+    pages: ["https://www.berghahnjournals.com/view/journals/ajec/ajec-overview.xml", "https://www.berghahnjournals.com/view/journals/ajec/34/2/ajec.34.issue-2.xml"],
+    feed: "https://www.berghahnjournals.com/journalissuetocrss/journals/ajec/ajec-overview.xml", feedTitle: "Anthropological Journal of European Cultures", title: "Anthropological Journal of European Cultures", publisher: "Berghahn",
+  },
+  {
+    platform: "Berghahn, a journal's own subdomain",
+    pages: ["https://social-analysis.berghahnjournals.com/"],
+    feed: "https://www.berghahnjournals.com/journalissuetocrss/journals/social-analysis/social-analysis-overview.xml", feedTitle: "Social Analysis", title: "Social Analysis", publisher: "Berghahn",
+  },
+  {
+    platform: "ScienceDirect, by DOI: the feed takes the print ISSN and Crossref the electronic one",
+    pages: ["10.1016/j.neuropsychologia.2026.1"],
+    more: { [elsevierWork]: json(elsevierWork, { message: { publisher: "Elsevier BV", "container-title": ["Neuropsychologia"], "issn-type": [{ type: "print", value: "0028-3932" }, { type: "electronic", value: "1873-3514" }] } }) },
+    feed: "https://rss.sciencedirect.com/publication/science/00283932", feedTitle: "ScienceDirect Publication: Neuropsychologia", title: "Neuropsychologia", publisher: "Elsevier",
+    crossref: { issn: "18733514" },
+  },
+  {
+    platform: "IEEE",
+    pages: ["https://ieeexplore.ieee.org/xpl/RecentIssue.jsp?punumber=34", "https://ieeexplore.ieee.org/xpl/tocresult.jsp?isnumber=11000001&punumber=34"],
+    feed: "https://ieeexplore.ieee.org/rss/TOC34.XML", feedTitle: "IEEE Transactions on Pattern Analysis and Machine Intelligence - new TOC", title: "IEEE Transactions on Pattern Analysis and Machine Intelligence", publisher: "IEEE",
+  },
+  {
+    platform: "IOP",
+    pages: ["https://iopscience.iop.org/journal/1748-9326", "https://iopscience.iop.org/article/10.1088/1748-9326/aebe4d"],
+    feed: "https://iopscience.iop.org/journal/rss/1748-9326", feedTitle: "Environmental Research Letters - latest papers", title: "Environmental Research Letters", publisher: "IOP Publishing",
+  },
+  {
+    platform: "ACM",
+    pages: ["https://dl.acm.org/journal/tods", "https://dl.acm.org/toc/tods/current"],
+    feed: "https://dl.acm.org/action/showFeed?type=etoc&feed=rss&jc=tods", feedTitle: "Association for Computing Machinery: ACM Transactions on Database Systems: Table of Contents", title: "ACM Transactions on Database Systems", publisher: "ACM",
+  },
+  {
+    platform: "MDPI",
+    pages: ["https://www.mdpi.com/journal/sensors", "https://www.mdpi.com/journal/sensors/special_issues"],
+    feed: "https://www.mdpi.com/rss/journal/sensors", feedTitle: "Sensors", title: "Sensors", publisher: "MDPI",
+  },
+  {
+    platform: "PLOS",
+    pages: ["https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.3004123", "https://journals.plos.org/plosbiology/"],
+    feed: "https://journals.plos.org/plosbiology/feed/atom", feedTitle: "PLOS Biology", title: "PLOS Biology", publisher: "PLOS",
+  },
+  {
+    platform: "Frontiers",
+    pages: ["https://www.frontiersin.org/journals/psychology", "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2026.1950288/full"],
+    feed: "https://www.frontiersin.org/journals/psychology/rss", feedTitle: "Frontiers in Psychology | New and Recent Articles", title: "Frontiers in Psychology", publisher: "Frontiers",
+  },
+];
+
+test("a walled publisher page or DOI: the journal's own feed, named after the journal, with Crossref's feed after it where Crossref has one", async () => {
+  for (const j of WALLED_JOURNALS) {
+    const routes: Record<string, SafeFetchResult> = { ...(j.more ?? {}), [j.feed]: j.rdf ? rdfFeed(j.feed, j.feedTitle) : feed(j.feed, j.feedTitle) };
+    for (const input of j.pages) if (/^https?:/.test(input)) routes[input] = forbidden(input);
+    if (j.crossref?.search) {
+      const search = crossrefJournalSearchUrl(j.title);
+      routes[search] = json(search, j.crossref.search);
+    }
+    const { fetch } = stub(routes);
+    for (const input of j.pages) {
+      const d = ok(await lookupLink(input, { fetch, now: NOW }));
+      assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.via, c.origin]), [[j.title, j.feed, copy.labels.articlesFeed, copy.journals.origin(j.publisher)]], `${j.platform}: ${input}`);
+    }
+    if (!j.crossref) continue;
+    const { bridge, asked } = crossrefRouter({ [j.crossref.issn]: j.title });
+    const first = j.pages[0]!;
+    const withCrossref = ok(await lookupLink(first, { fetch, bridge, now: NOW }));
+    assert.deepEqual(withCrossref.candidates.map((c) => [c.title, c.feedUrl, c.alternative ?? false]), [[j.title, j.feed, false], [j.title, `bridge:crossref/${j.crossref.issn}`, true]], j.platform);
+    assert.deepEqual(asked, [`crossref/${j.crossref.issn}`], `${j.platform}: Crossref is asked under the one ISSN`);
+    // Where one choice fits, the journal's own feed stays ahead and nothing is fetched for Crossref's.
+    const searches = stub(routes);
+    const one = ok(await lookupLink(first, { fetch: searches.fetch, bridge, now: NOW, maxCandidates: 1 }));
+    assert.deepEqual(one.candidates.map((c) => c.feedUrl), [j.feed], j.platform);
+    assert.deepEqual(asked, [`crossref/${j.crossref.issn}`], `${j.platform}: an alternative that cannot fit the caller's limit is not fetched`);
+    assert.ok(!searches.calls.some((u) => u.startsWith("https://api.crossref.org/journals?")), `${j.platform}: nor is the journal searched for`);
   }
-  assert.deepEqual(feedUrls("https://social-analysis.berghahnjournals.com/"), ["https://www.berghahnjournals.com/journalissuetocrss/journals/social-analysis/social-analysis-overview.xml"]);
-  // Second feeds: the Atypon platforms' articles not yet in an issue; Project MUSE's issues next to its articles.
-  assert.deepEqual(feedUrls("https://onlinelibrary.wiley.com/journal/15481433"), ["https://onlinelibrary.wiley.com/feed/15481433/most-recent", "https://onlinelibrary.wiley.com/action/showFeed?jc=15481433&type=axatoc&feed=rss"]);
-  assert.deepEqual(feedUrls("https://www.tandfonline.com/journals/rhum20")?.[1], "https://www.tandfonline.com/action/showFeed?type=axatoc&feed=rss&jc=rhum20");
-  assert.deepEqual(feedUrls("https://www.journals.uchicago.edu/journals/ca/about")?.[1], "https://www.journals.uchicago.edu/action/showFeed?type=axatoc&feed=rss&jc=ca");
-  for (const u of ["https://muse.jhu.edu/journal/10", "https://muse.jhu.edu/pub/229/journal/10"]) {
-    assert.deepEqual(feedUrls(u), ["https://muse.jhu.edu/feeds/latest_articles?jid=10", "https://muse.jhu.edu/feeds/latest_issues?jid=10"], u);
-  }
-  assert.equal(feedUrls("https://muse.jhu.edu/article/12345"), null);
 });
 
-test("SAGE journal pages refuse the page fetch but offer their RSS 1.0 table-of-contents feed", async () => {
-  const pageUrl = "https://journals.sagepub.com/home/chd";
-  const feedUrl = "https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=chd";
-  assert.deepEqual(journalFromUrl(new URL(pageUrl)), { platform: "sage", id: "chd" });
+test("journal pages are told from other pages of a publisher's site", () => {
+  const sage = new URL("https://journals.sagepub.com/home/chd");
+  assert.deepEqual(journalFromUrl(sage), { platform: "sage", id: "chd" });
   assert.equal(isPublisherHost("journals.sagepub.com"), true);
   assert.equal(planJournal(new URL("https://journals.sagepub.com/")), null);
   assert.equal(journalFromUrl(new URL("https://journals.sagepub.com/home/not-a-code")), null);
   assert.equal(journalFromUrl(new URL("https://notjournals.sagepub.com/home/chd")), null);
   assert.equal(isPublisherHost("notjournals.sagepub.com"), false);
   assert.equal(journalFromUrl(new URL("https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=chd")), null, "the feed itself is not mistaken for a journal page");
-  const { fetch, calls } = stub({ [feedUrl]: rdfFeed(feedUrl, "SAGE Publications Ltd: Childhood: Table of Contents") });
-  const d = ok(await lookupLink(pageUrl, { fetch, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.via, c.origin]), [["Childhood", feedUrl, copy.labels.articlesFeed, copy.journals.origin("SAGE")]]);
-  assert.deepEqual(calls.map((c) => c.url), [feedUrl], "derive and check the feed directly; don't fetch the page's 403 or guess generic paths");
 });
 
 test("a SAGE journal whose eTOC feed is unavailable doesn't guess at generic site feeds", async () => {
@@ -120,34 +190,7 @@ test("a SAGE journal whose eTOC feed is unavailable doesn't guess at generic sit
   });
   const d = await lookupLink(pageUrl, { fetch, now: NOW });
   assert.ok(!d.ok && d.reason === "unreachable" && d.message === copy.discover.refused, JSON.stringify(d));
-  assert.deepEqual(calls.map((c) => c.url).filter((u) => !u.startsWith("https://www.wikidata.org/")), [feedUrl, pageUrl, "https://www.journals.sagepub.com/home/chd"]);
-});
-
-test("a SAGE journal's Crossref feed is an alternative after its own table-of-contents feed", async () => {
-  const pageUrl = "https://journals.sagepub.com/home/chd";
-  const feedUrl = "https://journals.sagepub.com/action/showFeed?type=etoc&feed=rss&jc=chd";
-  const crossrefUrl = crossrefJournalSearchUrl("Childhood");
-  const { fetch, calls } = stub({
-    [feedUrl]: rdfFeed(feedUrl, "SAGE Publications Ltd: Childhood: Table of Contents"),
-    [crossrefUrl]: json(crossrefUrl, { message: { items: [{ title: "Childhood", publisher: "SAGE Publications", ISSN: ["0907-5682", "1461-7013"], "issn-type": [{ type: "print", value: "0907-5682" }, { type: null, value: "1461-7013" }] }] } }),
-  });
-  const asked: string[] = [];
-  const bridge: BridgeClient = async (target) => {
-    asked.push(`${target.service.id}/${target.key}`);
-    return { status: 200, body: Buffer.from(rss("Childhood")) };
-  };
-  const d = ok(await lookupLink(pageUrl, { fetch, bridge, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.alternative ?? false]), [
-    ["Childhood", feedUrl, false],
-    ["Childhood", "bridge:crossref/09075682", true],
-  ]);
-  assert.deepEqual(asked, ["crossref/09075682"]);
-  assert.ok(calls.some((c) => c.url.startsWith("https://api.crossref.org/journals?query=Childhood")));
-  const searchesBefore = calls.filter((c) => c.url.startsWith("https://api.crossref.org/")).length;
-  const one = ok(await lookupLink(pageUrl, { fetch, bridge, now: NOW, maxCandidates: 1 }));
-  assert.equal(calls.filter((c) => c.url.startsWith("https://api.crossref.org/")).length, searchesBefore, "nor its journal search");
-  assert.deepEqual(one.candidates.map((c) => [c.title, c.feedUrl, c.alternative ?? false]), [["Childhood", feedUrl, false]], "when one choice fits, keep the journal's own feed ahead of Crossref");
-  assert.deepEqual(asked, ["crossref/09075682"], "don't fetch an alternative that cannot fit in the caller's candidate limit");
+  assert.ok(!calls.some((u) => /\/(?:feed|rss|atom)(?:\.xml)?\/?$/.test(new URL(u).pathname)), "no conventional blog feed address was asked for");
 });
 
 test("journal rules take a code only from where the platform puts it, and leave feeds and other pages alone", () => {
@@ -183,24 +226,7 @@ test("journal names: the platform's decoration around the journal's name is drop
   assert.equal(journalTitle("Latest Results"), null, "Springer's search feed names no journal");
 });
 
-test("more platforms: IEEE, IOP, ACM, Springer, MDPI, PLOS and Frontiers journal, issue and article pages give the journal's feed", () => {
-  const cases: [string, string][] = [
-    ["https://ieeexplore.ieee.org/xpl/RecentIssue.jsp?punumber=34", "https://ieeexplore.ieee.org/rss/TOC34.XML"],
-    ["https://ieeexplore.ieee.org/xpl/tocresult.jsp?isnumber=11000001&punumber=6287639", "https://ieeexplore.ieee.org/rss/TOC6287639.XML"],
-    ["https://iopscience.iop.org/journal/1748-9326", "https://iopscience.iop.org/journal/rss/1748-9326"],
-    ["https://iopscience.iop.org/article/10.1088/1748-9326/aebe4d", "https://iopscience.iop.org/journal/rss/1748-9326"],
-    ["https://dl.acm.org/journal/tods", "https://dl.acm.org/action/showFeed?type=etoc&feed=rss&jc=tods"],
-    ["https://dl.acm.org/toc/csur/current", "https://dl.acm.org/action/showFeed?type=etoc&feed=rss&jc=csur"],
-    ["https://link.springer.com/journal/10853", "https://link.springer.com/search.rss?facet-journal-id=10853&search-within=Journal&query="],
-    ["https://link.springer.com/journal/10551/volumes-and-issues", "https://link.springer.com/search.rss?facet-journal-id=10551&search-within=Journal&query="],
-    ["https://www.mdpi.com/journal/sensors", "https://www.mdpi.com/rss/journal/sensors"],
-    ["https://www.mdpi.com/journal/nutrients/special_issues", "https://www.mdpi.com/rss/journal/nutrients"],
-    ["https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.3004123", "https://journals.plos.org/plosbiology/feed/atom"],
-    ["https://journals.plos.org/plosone/", "https://journals.plos.org/plosone/feed/atom"],
-    ["https://www.frontiersin.org/journals/psychology", "https://www.frontiersin.org/journals/psychology/rss"],
-    ["https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2026.1950288/full", "https://www.frontiersin.org/journals/psychology/rss"],
-  ];
-  for (const [page, feed] of cases) assert.deepEqual(mainFeed(page), [feed], page);
+test("on the other platforms, addresses that are not a journal's own page give no feed", () => {
   for (const other of [
     "https://ieeexplore.ieee.org/document/11426947/", // an article: no publication number
     "https://iopscience.iop.org/journal/1748-9327", // a wrong check digit
@@ -209,6 +235,7 @@ test("more platforms: IEEE, IOP, ACM, Springer, MDPI, PLOS and Frontiers journal
     "https://journals.plos.org/",
     "https://www.frontiersin.org/journals",
     "https://www.frontiersin.org/articles/10.3389/fpsyg.2026.1950288/full", // no journal name in the address
+    "https://muse.jhu.edu/article/12345",
   ]) assert.equal(feedUrls(other), null, other);
 });
 
@@ -264,23 +291,12 @@ test("Crossref: a work's journal with the ISSN its publisher's feed takes first;
   assert.equal(readCrossrefJournalSearch({ message: { items: [item("Journal of Anthropological Archaeology", "Springer")] } }, slug), null, "not on ScienceDirect");
 });
 
-test("a walled Wiley journal page: the journal's feed, named after the journal, and the page itself is never asked for", async () => {
-  const pageUrl = "https://onlinelibrary.wiley.com/journal/18344461";
-  const feedUrl = "https://onlinelibrary.wiley.com/feed/18344461/most-recent";
-  const { fetch, calls } = stub({ [pageUrl]: forbidden(pageUrl), [feedUrl]: feed(feedUrl, "Wiley: Oceania: Table of Contents") });
-  const d = ok(await lookupLink(pageUrl, { fetch, now: NOW }));
-  assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.via, c.origin]), [["Oceania", feedUrl, copy.labels.articlesFeed, copy.journals.origin("Wiley")]]);
-  assert.deepEqual(calls.map((c) => c.url), [feedUrl, "https://onlinelibrary.wiley.com/action/showFeed?jc=18344461&type=axatoc&feed=rss"]);
-});
-
 test("a walled publisher page whose journal feed doesn't answer: no guessing at blog feed addresses", async () => {
   const pageUrl = "https://www.tandfonline.com/journals/zzzz20";
   const { fetch, calls } = stub({ [pageUrl]: forbidden(pageUrl) });
   const d = await lookupLink(pageUrl, { fetch, now: NOW });
   assert.ok(!d.ok);
-  const site = calls.map((c) => c.url).filter((u) => !u.startsWith("https://www.wikidata.org/"));
-  assert.deepEqual(site, ["https://www.tandfonline.com/feed/rss/zzzz20", "https://www.tandfonline.com/action/showFeed?type=axatoc&feed=rss&jc=zzzz20", pageUrl]);
-  assert.equal(calls.length - site.length, 1, "then Wikidata is asked what the walled page is");
+  assert.ok(!calls.some((u) => /\/(?:feed|rss|atom)(?:\.xml)?\/?$/.test(new URL(u).pathname)), "no conventional blog feed address was asked for");
 });
 
 test("a society's page for its journal: the journal's feed on the publisher's platform first, the society's own feed after it, labelled", async () => {
@@ -299,7 +315,7 @@ test("a society's page for its journal: the journal's feed on the publisher's pl
     ["Social Anthropology/Anthropologie sociale", copy.labels.articlesFeed, true, null],
     ["Society", copy.labels.wholeSiteFeed, true, WHOLE_SITE_NOTE],
   ]);
-  assert.equal(calls.filter((c) => c.url === journalFeed).length, 1, "two links to one journal: one probe");
+  assert.equal(calls.filter((u) => u === journalFeed).length, 1, "two links to one journal: one probe");
 });
 
 test("a page linking to a journal that isn't shown to be its own: offered, not claimed, with a note saying where it came from", async () => {
@@ -320,23 +336,10 @@ test("an article page whose metadata names a Wiley journal: the journal's feed f
   assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.matchesPage]), [["American Anthropologist", right, true]]);
 });
 
-test("a bare DOI: Crossref names the Wiley journal and its feed answers", async () => {
-  const work = "https://api.crossref.org/works/10.1111%2Faman.70137";
-  const feedUrl = "https://onlinelibrary.wiley.com/feed/15481433/most-recent";
-  const { fetch } = stub({
-    [work]: json(work, { message: { publisher: "Wiley", "container-title": ["American Anthropologist"], "issn-type": [{ type: "print", value: "0002-7294" }, { type: "electronic", value: "1548-1433" }] } }),
-    [feedUrl]: feed(feedUrl, "Wiley: American Anthropologist: Table of Contents"),
-  });
-  for (const input of ["10.1111/aman.70137", "doi:10.1111/aman.70137"]) {
-    const d = ok(await lookupLink(input, { fetch, now: NOW }));
-    assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl]), [["American Anthropologist", feedUrl]], input);
-  }
-});
-
 test("a DOI whose journal has no feed rule: its doi.org page is asked for as a web page, and an empty result names the journal", async () => {
   const work = "https://api.crossref.org/works/10.1080%2F00187259.2026.2739223";
   const resolver = "https://doi.org/10.1080/00187259.2026.2739223";
-  const { fetch, calls } = stub({
+  const { fetch, requests } = stub({
     [work]: json(work, { message: { publisher: "Informa UK Limited", "container-title": ["Human Organization"], "issn-type": [{ type: "print", value: "0018-7259" }] } }),
     // doi.org hands a feed reader's usual request to Crossref's metadata service, which refuses it.
     [resolver]: (url, accept) => (accept?.startsWith("text/html") ? page(url, "<html><head><title>Article</title></head><body>An article</body></html>") : fakeResponse(url, "", "text/plain", 406)),
@@ -345,7 +348,7 @@ test("a DOI whose journal has no feed rule: its doi.org page is asked for as a w
   assert.ok(!d.ok);
   assert.equal(d.reason, "nofeed");
   assert.equal(d.message, copy.discover.articleInJournal("Human Organization (Informa UK Limited)"));
-  assert.ok(calls.some((c) => c.url === resolver && c.accept?.startsWith("text/html")));
+  assert.ok(requests.some((c) => c.url === resolver && c.accept?.startsWith("text/html")));
 });
 
 test("a doi.org address when Crossref fails: the address as given, asked for as a web page, and that page's feeds", async () => {
@@ -453,7 +456,7 @@ test("a journal the page links to and whose ISSN its metadata states is the page
   });
   const d = ok(await lookupLink(pageUrl, { fetch, now: NOW }));
   assert.deepEqual(d.candidates.map((c) => [c.title, c.matchesPage, c.note ?? null]), [["Journal of Archaeological Science", true, null], ["History and Anthropology", false, LINKED_JOURNAL_NOTE]]);
-  assert.equal(calls.filter((c) => c.url === SD_FEED).length, 1);
+  assert.equal(calls.filter((u) => u === SD_FEED).length, 1);
   const one = ok(await lookupLink(pageUrl, { fetch, now: NOW, maxCandidates: 1 }));
   assert.deepEqual(one.candidates.map((c) => c.title), ["Journal of Archaeological Science"]);
 });

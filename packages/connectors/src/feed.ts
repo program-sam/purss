@@ -172,15 +172,32 @@ function absUrl(value: string | null | undefined, base: string | null | undefine
   }
 }
 
+/**
+ * A date that names no zone or offset ("Mon, 02 Nov 2026 10:00:00", "2026-11-03T10:00:00", "3 Nov 2026") is UTC.
+ * `Date.parse` would read it in the host's zone, so the same feed would give different instants on different hosts.
+ */
+function withZone(v: string): string {
+  const time = /\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:\s*[ap]\.?m\.?)?/i.exec(v);
+  if (!time) return /^\d{4}-\d{2}-\d{2}$/.test(v) || /\d\s+[A-Z]{1,4}$/.test(v) ? v : `${v} UTC`;
+  if (/[A-Za-z]|[+-]\d{2}/.test(v.slice(time.index + time[0].length))) return v;
+  return /^\d{4}-\d{2}-\d{2}T/.test(v) ? `${v}Z` : `${v} UTC`;
+}
+
+/** Zone names feeds write that Date.parse does not know (it knows GMT, UT, UTC and the North American ones). Ambiguous names (IST) are left out. */
+const ZONE_OFFSETS: Record<string, string> = {
+  WET: "+0000", WEST: "+0100", BST: "+0100", CET: "+0100", CEST: "+0200", MET: "+0100", MEST: "+0200",
+  EET: "+0200", EEST: "+0300", MSK: "+0300", JST: "+0900", KST: "+0900", AEST: "+1000", AEDT: "+1100", NZST: "+1200", NZDT: "+1300",
+};
+
 /** Parse the many date spellings feeds use; null when unusable. */
 export function parseFeedDate(value: string | null | undefined): string | null {
-  const v = (value ?? "").trim();
+  const v = (value ?? "").trim().replace(/\s([A-Z]{3,4})$/, (whole, zone: string) => (ZONE_OFFSETS[zone] ? ` ${ZONE_OFFSETS[zone]}` : whole));
   if (!v) return null;
-  let t = Date.parse(v);
+  let t = Date.parse(withZone(v));
   if (Number.isNaN(t)) {
     // "2026-11-03 10:00:00 +0100", "Mon, 3 Nov 2026 10:00 CET", "2026-11-03T10:00:00.000+0100"
     const fixed = v.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?::\d{2})?)/, "$1T$2").replace(/([+-]\d{2})(\d{2})$/, "$1:$2").replace(/\s+(?=[+-]\d{2}:?\d{2}$)/, "");
-    t = Date.parse(fixed);
+    t = Date.parse(withZone(fixed));
   }
   if (Number.isNaN(t)) return null;
   const d = new Date(t);

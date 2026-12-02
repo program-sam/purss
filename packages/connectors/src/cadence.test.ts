@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { server } from "@purss/translations/server";
-import { cadenceText, POSTS } from "./cadence.ts";
+import { cadenceText, EPISODES, POSTS } from "./cadence.ts";
 import type { FeedItem } from "./feed.ts";
 
 const c = server.sources.connectors.cadence;
@@ -43,4 +43,18 @@ test("a short feed is read over the time it covers", () => {
   assert.equal(cadenceText(days(now, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), POSTS, now), c.aboutAWeek(`7 ${POSTS.many}`));
   assert.equal(cadenceText(days(now, 3, 10, 17, 24, 31, 38), POSTS, now), c.aboutAWeek(`1 ${POSTS.one}`));
   assert.equal(cadenceText(mk(null, null, null), POSTS, now), null);
+});
+
+test("cadence is worded from the dates: a week, a day, a month, the latest post, a feed gone quiet, none yet, or nothing to say", () => {
+  const now = new Date("2026-11-03T12:00:00Z");
+  assert.equal(cadenceText(mk("2026-11-02T00:00:00Z", "2026-10-30T00:00:00Z", "2026-10-26T00:00:00Z", "2026-10-23T00:00:00Z"), POSTS, now), c.aboutAWeek(`2 ${POSTS.many}`));
+  assert.equal(cadenceText(mk("2026-11-03T08:00:00Z", "2026-11-03T04:00:00Z", "2026-11-02T20:00:00Z", "2026-11-02T16:00:00Z", "2026-11-02T12:00:00Z"), POSTS, now), c.aboutADay(`5 ${POSTS.many}`));
+  assert.equal(cadenceText(mk("2026-10-20T00:00:00Z", "2026-09-20T00:00:00Z", "2026-08-21T00:00:00Z"), POSTS, now), c.aboutAMonth(`1 ${POSTS.one}`));
+  assert.equal(cadenceText(mk("2026-10-20T00:00:00Z", "2026-09-20T00:00:00Z"), POSTS, now), c.latest(POSTS.one, c.ago(c.days(15))));
+  assert.equal(cadenceText(mk("2026-10-20T00:00:00Z"), EPISODES, now), c.latest(EPISODES.one, c.ago(c.days(15))));
+  assert.equal(cadenceText(mk("2023-01-02T00:00:00Z", "2022-12-02T00:00:00Z", "2022-11-02T00:00:00Z"), POSTS, now), c.noNewFor(POSTS.many, c.aboutYears(4)));
+  assert.equal(cadenceText([], POSTS, now), c.noneYet(POSTS.many));
+  assert.equal(cadenceText(mk(null), POSTS, now), null);
+  // a burst followed by silence reports the current rhythm, not the burst
+  assert.equal(cadenceText(mk("2026-08-01T00:00:00Z", "2026-07-31T00:00:00Z", "2026-07-30T00:00:00Z", "2026-07-29T00:00:00Z"), POSTS, now), c.aboutAMonth(`1 ${POSTS.one}`));
 });

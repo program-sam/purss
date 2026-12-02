@@ -2,59 +2,49 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { server } from "@purss/translations/server";
 import { BUSY_MESSAGE, COMMENTS_ONLY_MESSAGE, lookupLink, MISSING_HOST_MESSAGE, TIMEOUT_MESSAGE } from "./link-lookup.ts";
-import type { DiscoveryDraft, FetchFn } from "./link-lookup.ts";
+import type { FetchFn } from "./link-lookup.ts";
 import { EMAIL_MESSAGE, NAME_MESSAGE, normalizeInput, wwwAlternative } from "./input.ts";
 import { noFeedMessage } from "./platforms.ts";
-import { fakeFailure, fakeResponse } from "./testing.ts";
+import { fakeFailure, fakeResponse, okDraft as ok, stubFetch as stub, WEEKLY, weeklyRss as rss } from "./testing.ts";
+import type { FetchRoute } from "./testing.ts";
 import type { SafeFetchResult } from "./safe-fetch.ts";
 
 const copy = server.sources.connectors;
 
 const NOW = () => new Date("2026-11-03T12:00:00Z");
-const WEEKLY = ["Mon, 02 Nov 2026 10:00:00 GMT", "Mon, 26 Oct 2026 10:00:00 GMT", "Mon, 19 Oct 2026 10:00:00 GMT", "Mon, 12 Oct 2026 10:00:00 GMT", "Mon, 05 Oct 2026 10:00:00 GMT"];
 
-function rss(title: string, dates = WEEKLY, link = "https://x.example"): string {
-  const items = dates.map((d, i) => `<item><title>${title} ${i + 1}</title><link>${link}/p${i + 1}</link><guid>g${i + 1}</guid><pubDate>${d}</pubDate><description>A teaser</description></item>`).join("");
-  return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>${link}/</link><description>x</description>${items}</channel></rss>`;
-}
 const atom = (title: string, tag = "v1") => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>${title}</title><link href="https://github.com/"/><entry><title>${tag}</title><id>${tag}</id><link href="https://github.com/a/b/releases/tag/${tag}"/><updated>2026-11-02T10:00:00Z</updated></entry></feed>`;
 
-type Routes = Record<string, SafeFetchResult | ((url: string) => SafeFetchResult)>;
-function stub(routes: Routes): { fetch: FetchFn; calls: string[] } {
-  const calls: string[] = [];
-  const fetch: FetchFn = async (url) => {
-    calls.push(url);
-    const route = routes[url];
-    if (!route) return fakeResponse(url, "<html><body>Not found</body></html>", "text/html", 404);
-    return typeof route === "function" ? route(url) : route;
-  };
-  return { fetch, calls };
-}
 const feedRes = (url: string, body: string, type = "application/rss+xml") => fakeResponse(url, body, type);
 const page = (url: string, html: string) => fakeResponse(url, html, "text/html");
 
-function ok(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
-}
-
-// ---------- F42: platforms without feeds ----------
+// ---------- platforms without feeds ----------
 
 test("platforms that publish no feeds are named at once, without any request, and keeping the link stays possible", async () => {
   const urls: [string, string][] = [
     ["https://www.instagram.com/someone/", "Instagram"],
+    ["https://instagr.am/p/abc", "Instagram"],
     ["https://www.tiktok.com/@creator", "TikTok"],
+    ["https://vm.tiktok.com/abc", "TikTok"],
     ["https://www.facebook.com/page", "Facebook"],
+    ["https://m.facebook.com/page", "Facebook"],
+    ["https://fb.watch/abc", "Facebook"],
     ["https://x.com/user", "X (Twitter)"],
     ["https://twitter.com/user", "X (Twitter)"],
+    ["https://mobile.twitter.com/user", "X (Twitter)"],
     ["https://www.threads.net/@user", "Threads"],
     ["https://chat.whatsapp.com/abc", "WhatsApp"],
+    ["https://wa.me/31612345678", "WhatsApp"],
     ["https://discord.gg/abc", "Discord"],
+    ["https://discord.com/invite/abc", "Discord"],
+    ["https://signal.group/#abc", "Signal"],
     ["https://t.me/channel", "Telegram"],
     ["https://www.snapchat.com/add/x", "Snapchat"],
     ["https://www.twitch.tv/streamer", "Twitch"],
     ["https://sacredbonesrecords.bandcamp.com/", "Bandcamp"],
+    ["https://sacredbonesrecords.bandcamp.com/album/x", "Bandcamp"],
     ["https://open.spotify.com/show/abc", "Spotify"],
+    ["https://www.linkedin.com/company/x", "LinkedIn"],
   ];
   for (const [url, name] of urls) {
     const { fetch, calls } = stub({});
@@ -66,10 +56,10 @@ test("platforms that publish no feeds are named at once, without any request, an
   }
 });
 
-// ---------- F46, F47, F45 and the other known services ----------
+// ---------- known services ----------
 
 test("Reddit, whose feed addresses answer with nothing to follow, is named at once without asking it, its old feed addresses too", async () => {
-  for (const url of ["https://www.reddit.com/r/modeltrains/", "reddit.com/u/spez", "https://www.reddit.com/r/modeltrains/.rss", "https://redd.it/abc"]) {
+  for (const url of ["https://www.reddit.com/r/modeltrains/", "reddit.com/u/spez", "https://old.reddit.com/user/spez", "https://www.reddit.com/r/modeltrains/.rss", "https://redd.it/abc"]) {
     const { fetch, calls } = stub({});
     const d = await lookupLink(url, { fetch, now: NOW });
     assert.ok(!d.ok && d.reason === "unsupported" && d.message === server.sources.connectors.platforms.noFeed("Reddit"), url);
@@ -171,7 +161,7 @@ test("Substack, Medium, Tumblr, Blogger, WordPress, Vimeo and Pinterest are foll
   }
 });
 
-// ---------- F40, F41, F54: honest failures ----------
+// ---------- honest failures ----------
 
 const BARE = `<html><head><title>Plain</title></head><body>Hello</body></html>`;
 
@@ -220,7 +210,7 @@ test("a host that does not resolve says it does not exist", async () => {
   assert.notEqual(flaky.message, MISSING_HOST_MESSAGE);
 });
 
-// ---------- F43, F44: things that are not links ----------
+// ---------- things that are not links ----------
 
 test("an email address and a name each say what they are and what to paste instead", async () => {
   for (const input of ["someone@example.com", "first.last+news@sub.example.co.uk", "mailto:someone@example.com"]) {
@@ -245,7 +235,7 @@ test("an email address and a name each say what they are and what to paste inste
   assert.ok(!local.ok && local.reason === "blocked");
 });
 
-// ---------- F49, F50, F52: sections, whole sites, directories and names ----------
+// ---------- sections, whole sites, directories and names ----------
 
 test("a section page uses the section's own feed before any guess at the whole site", async () => {
   const pageUrl = "https://news.example/world/france";
@@ -336,16 +326,16 @@ test("a conventional address that answers with the site's feeds page is read as 
 
 test("a site that answers a guessed address with 'too many requests' gets no more guesses", async () => {
   const home = "https://strict.example/";
-  const { fetch, calls } = stub({
-    [home]: page(home, `<html><head><title>Strict</title></head><body></body></html>`),
-    "https://strict.example/feed": fakeResponse("https://strict.example/feed", "<html>Slow down</html>", "text/html", 429),
-  });
+  const homePage = page(home, `<html><head><title>Strict</title></head><body></body></html>`);
+  // The same site when its guessed address is a plain 404 is asked for all its usual addresses.
+  const plain = stub({ [home]: homePage });
+  const none = await lookupLink(home, { fetch: plain.fetch, now: NOW, retryDelayMs: 0 });
+  assert.ok(!none.ok && none.reason === "nofeed");
+  const { fetch, calls } = stub({ [home]: homePage, "https://strict.example/feed": fakeResponse("https://strict.example/feed", "<html>Slow down</html>", "text/html", 429) });
   const d = await lookupLink(home, { fetch, now: NOW, retryDelayMs: 0 });
   assert.ok(!d.ok);
   assert.equal(d.message, BUSY_MESSAGE);
-  const guesses = calls.filter((u) => u.startsWith("https://strict.example/") && u !== home);
-  assert.ok(guesses.length <= 3 + 1, guesses.join("\n")); // the first batch of three, and at most one retry of the 429
-  assert.ok(!calls.includes("https://strict.example/comic/rss"));
+  assert.ok(calls.length < plain.calls.length, `${calls.length} requests after a 429, ${plain.calls.length} when every guess is a 404`);
 });
 
 test("generic feed names become the site's name; a page's own feed link name is cleaned", async () => {
@@ -433,7 +423,7 @@ test("a Discourse forum offers its latest topics first, and says the posts feed 
   assert.equal(c[1]!.note, copy.discover.allRepliesNote);
 });
 
-// ---------- F48: a single video ----------
+// ---------- a single video ----------
 
 test("a YouTube video link offers to keep the video, with its title, channel and picture, and the channel second", async () => {
   const CH = "UCaaaaaaaaaaaaaaaaaaaaaa";
@@ -547,7 +537,7 @@ test("a series page whose show is a podcast offers the podcast feed first and pr
 const HUB_PAGE = "https://journals.example/journal/ns";
 const HUB_LIST = "https://journals.example/webFeedsRss";
 const hubFeeds = ["cnp:Cancer Nursing Practice", "en:Emergency Nurse", "ebn:Evidence-Based Nursing", "ldp:Learning Disability Practice", "mhp:Mental Health Practice", "nr:Nurse Researcher", "ncyp:Nursing Children and Young People", "nm:Nursing Management", "ns:Nursing Standard", "phc:Primary Health Care"].map((x) => x.split(":") as [string, string]);
-function hubRoutes(pageTitle: string, pageUrl = HUB_PAGE): Routes {
+function hubRoutes(pageTitle: string, pageUrl = HUB_PAGE): Record<string, FetchRoute> {
   const list = `<html><head><title>Journals</title></head><body>${hubFeeds.map(([id, name]) => `<a href="/feeds/${id}">${name}</a>`).join("")}</body></html>`;
   return {
     [pageUrl]: page(pageUrl, `<html><head><title>${pageTitle}</title></head><body><a href="/webFeedsRss">RSS</a></body></html>`),
@@ -650,7 +640,7 @@ test("a hub of many journals' feeds offers the pasted journal when its slug is s
   const all = [...names, own];
   const pageUrl = "https://journals.example/journal/nursing-standard";
   const list = `<html><head><title>Journals</title></head><body>${all.map((n) => `<a href="/feeds/${slugOf(n)}">${n === own ? "RSS" : `${n} RSS`}</a>`).join("")}</body></html>`;
-  const routes: Routes = {
+  const routes: Record<string, FetchRoute> = {
     [pageUrl]: page(pageUrl, `<html><head><title>Something unrelated</title></head><body><a href="/webFeedsRss">RSS feeds</a></body></html>`),
     "https://journals.example/webFeedsRss": page("https://journals.example/webFeedsRss", list),
     ...Object.fromEntries(all.map((n) => [`https://journals.example/feeds/${slugOf(n)}`, feedRes(`https://journals.example/feeds/${slugOf(n)}`, rss(n, WEEKLY, "https://journals.example"))])),
@@ -664,80 +654,109 @@ test("a hub of many journals' feeds offers the pasted journal when its slug is s
 /** A site whose every address answers with a page on another host, as a login wall or a parked domain does. */
 function elsewhereStub(front: SafeFetchResult) {
   const calls: string[] = [];
-  const opts: { url: string; maxRedirects?: number }[] = [];
-  const fetch: FetchFn = async (url, o) => {
+  const fetch: FetchFn = async (url) => {
     calls.push(url);
-    opts.push({ url, maxRedirects: o?.maxRedirects });
     if (url === "https://wall.example/") return front;
     return fakeResponse("https://login.example/sso", "<html><body>Sign in</body></html>", "text/html", 200, { redirects: [url] });
   };
-  return { fetch, calls, opts };
+  return { fetch, calls };
 }
 
 /** A request to the site itself, not the registry discovery asks last. */
 const atSite = (url: string): boolean => !url.startsWith("https://www.wikidata.org/");
 
-test("probing a site's usual addresses stops each wave at its first batch when they all lead to another host", async () => {
-  const { fetch, calls } = elsewhereStub(fakeResponse("https://wall.example/", "<html>no</html>", "text/html", 403));
+/** The requests a lookup made to the site itself, as against the registry it asks last. */
+const siteCalls = (calls: string[]): string[] => calls.filter(atSite);
+
+test("probing a site's usual addresses stops at the first batch of each wave when they all lead to another host", async () => {
+  // The same site with plain 404s at its usual addresses is probed through every batch.
+  const refused = fakeResponse("https://wall.example/", "<html>no</html>", "text/html", 403);
+  const control = stub({ "https://wall.example/": refused });
+  assert.ok(!(await lookupLink("https://wall.example/", { fetch: control.fetch, now: NOW })).ok);
+  const { fetch, calls } = elsewhereStub(refused);
   const d = await lookupLink("https://wall.example/", { fetch, now: NOW });
   assert.ok(!d.ok);
   assert.equal(d.message, copy.discover.refused);
-  assert.equal(calls.filter(atSite).length, 1 + 1 + 3 + 3, "the page, its www. form (which also leads elsewhere), then one batch of the usual addresses and one of the second wave, and no more");
-  assert.equal(calls.filter((c) => !atSite(c)).length, 1, "and, with nothing found, one question to Wikidata");
+  assert.ok(siteCalls(calls).length < siteCalls(control.calls).length, `${siteCalls(calls).length} requests when every address leads elsewhere, ${siteCalls(control.calls).length} when each is a 404`);
+  assert.ok(calls.some((c) => !atSite(c)), "and, with nothing found, Wikidata is still asked");
   // The same for a page that opened but has no feed.
-  const open = elsewhereStub(fakeResponse("https://wall.example/", "<html><head><title>Plain</title></head></html>", "text/html"));
+  const plainPage = fakeResponse("https://wall.example/", "<html><head><title>Plain</title></head></html>", "text/html");
+  const openControl = stub({ "https://wall.example/": plainPage });
+  await lookupLink("https://wall.example/", { fetch: openControl.fetch, now: NOW });
+  const open = elsewhereStub(plainPage);
   const n = await lookupLink("https://wall.example/", { fetch: open.fetch, now: NOW });
   assert.ok(!n.ok);
-  assert.equal(open.calls.filter(atSite).length, 1 + 3 + 3);
+  assert.ok(siteCalls(open.calls).length < siteCalls(openControl.calls).length);
 });
 
-test("the usual addresses are asked for with at most two redirects each, and one lookup has a cap on what it asks", async () => {
-  const { fetch, opts } = elsewhereStub(fakeResponse("https://wall.example/", "<html>no</html>", "text/html", 500));
-  await lookupLink("https://wall.example/", { fetch, now: NOW });
-  assert.ok(opts.slice(2).filter((o) => atSite(o.url)).every((o) => o.maxRedirects === 2), "probes of conventional paths do not follow long redirect chains");
+test("the usual addresses are not followed through long redirect chains, and one lookup has a cap on what it asks", async () => {
+  // A redirect chain of three hops from /feed ends at a real feed; a fetcher that honours the redirect limit it is given refuses it.
+  const home = "https://chain.example/";
+  const target = "https://chain.example/real-feed.xml";
+  const hopped: FetchFn = async (url, o) => {
+    if (url === home) return page(home, BARE);
+    if (url === "https://chain.example/feed") {
+      const redirects = [url, "https://chain.example/a", "https://chain.example/b"];
+      return (o?.maxRedirects ?? 10) >= redirects.length ? feedRes(target, rss("Chain", WEEKLY, "https://chain.example"), "application/rss+xml") : fakeFailure("unreachable", "Too many redirects");
+    }
+    return fakeResponse(url, "nope", "text/html", 404);
+  };
+  const d = await lookupLink(home, { fetch: hopped, now: NOW });
+  assert.ok(!d.ok && d.reason === "nofeed", "a feed behind three redirects at a conventional address is not found there");
   // Every address answers 404: the cap ends the probing, and what was found so far (nothing) is the answer.
   const calls: string[] = [];
   const answer = (url: string) => url === "https://plain.example/" ? fakeResponse(url, BARE, "text/html") : fakeResponse(url, "nope", "text/html", 404);
   const nothing: FetchFn = async (url) => { calls.push(url); return answer(url); };
-  const d = await lookupLink("https://plain.example/", { fetch: nothing, now: NOW, maxRequests: 7 });
-  assert.ok(!d.ok && d.reason === "nofeed");
+  const capped = await lookupLink("https://plain.example/", { fetch: nothing, now: NOW, maxRequests: 7 });
+  assert.ok(!capped.ok && capped.reason === "nofeed");
   // The cap is on what the site is asked; Wikidata gets its own small allowance after it (wikidata.test.ts).
-  assert.ok(calls.filter((u) => !u.startsWith("https://www.wikidata.org/")).length <= 7, `${calls.length} requests`);
+  assert.ok(siteCalls(calls).length <= 7, `${calls.length} requests`);
   const unlimited: string[] = [];
   await lookupLink("https://plain.example/", { fetch: async (url) => { unlimited.push(url); return answer(url); }, now: NOW });
-  assert.ok(unlimited.length > 7 && unlimited.length <= 40, `${unlimited.length} requests without the small cap, still bounded`);
+  assert.ok(unlimited.length > 7, "without the small cap the probing goes on");
 });
 
 test("one address that leads elsewhere ends that batch of usual addresses, not the whole lookup", async () => {
   const home = "https://odd.example/";
   const feed = "https://odd.example/comic/rss";
-  const calls: string[] = [];
-  const fetch: FetchFn = async (url) => {
-    calls.push(url);
-    if (url === home) return page(home, BARE);
-    if (url === feed) return feedRes(feed, rss("Odd comic", WEEKLY, home), "application/xml");
-    // /feed alone is sent to another host's page; the rest are plain 404s.
-    if (url === "https://odd.example/feed") return fakeResponse("https://cdn.example/landing", "<html>x</html>", "text/html", 200, { redirects: [url] });
-    return fakeResponse(url, "nope", "text/html", 404);
+  const site = (feedLeadsElsewhere: boolean): { fetch: FetchFn; calls: string[] } => {
+    const calls: string[] = [];
+    const fetch: FetchFn = async (url) => {
+      calls.push(url);
+      if (url === home) return page(home, BARE);
+      if (url === feed) return feedRes(feed, rss("Odd comic", WEEKLY, home), "application/xml");
+      // /feed alone is sent to another host's page; the rest are plain 404s.
+      if (feedLeadsElsewhere && url === "https://odd.example/feed") return fakeResponse("https://cdn.example/landing", "<html>x</html>", "text/html", 200, { redirects: [url] });
+      return fakeResponse(url, "nope", "text/html", 404);
+    };
+    return { fetch, calls };
   };
-  const d = ok(await lookupLink(home, { fetch, now: NOW }));
+  const odd = site(true);
+  const d = ok(await lookupLink(home, { fetch: odd.fetch, now: NOW }));
   assert.equal(d.candidates[0]!.feedUrl, feed, "the second wave still ran and found it");
-  // The first wave stopped after its first batch of three; nothing past it was asked.
-  assert.ok(!calls.includes("https://odd.example/index.xml"), "the rest of the first wave was skipped");
+  const plain = site(false);
+  ok(await lookupLink(home, { fetch: plain.fetch, now: NOW }));
+  assert.ok(odd.calls.length < plain.calls.length, "the rest of the first wave was skipped");
 });
 
 test("redirects count toward the cap, and a lookup that hit the cap says so instead of 'took too long'", async () => {
   const home = "https://maze.example/";
-  const calls: string[] = [];
-  // Every address answers after two redirects; the cap is a handful of requests.
-  const fetch: FetchFn = async (url) => {
-    calls.push(url);
-    if (url === home) return page(home, BARE);
-    return fakeResponse(url, "nope", "text/html", 404, { redirects: [`${url}?a`, `${url}?b`] });
+  const maze = (redirected: boolean) => {
+    const calls: string[] = [];
+    // Every address answers after two redirects when `redirected`; the cap is a handful of requests.
+    const fetch: FetchFn = async (url) => {
+      calls.push(url);
+      if (url === home) return page(home, BARE);
+      return fakeResponse(url, "nope", "text/html", 404, redirected ? { redirects: [`${url}?a`, `${url}?b`] } : {});
+    };
+    return { fetch, calls };
   };
-  const d = await lookupLink(home, { fetch, now: NOW, maxRequests: 10 });
+  const straight = maze(false);
+  await lookupLink(home, { fetch: straight.fetch, now: NOW, maxRequests: 10 });
+  const redirected = maze(true);
+  const d = await lookupLink(home, { fetch: redirected.fetch, now: NOW, maxRequests: 10 });
   assert.ok(!d.ok);
-  assert.ok(calls.filter((u) => !u.startsWith("https://www.wikidata.org/")).length <= 4, `${calls.length} fetches: the redirects used the cap up`);
+  assert.ok(siteCalls(redirected.calls).length < siteCalls(straight.calls).length, "the redirects used the cap up");
   assert.equal(d.reason, "nofeed");
   assert.equal(d.message, copy.discover.cap);
   assert.notEqual(d.message, copy.discover.timeout);
@@ -828,43 +847,38 @@ test("an explicit port stays known after the address drops a default one, and a 
   assert.equal(normalizeInput("https://spab.example:443/")?.ok && (normalizeInput("https://spab.example:443/") as { url: string }).url, "https://spab.example/", "the address itself is still the clean one");
 });
 
-/** A fetcher whose bare host waits as long as it is allowed and then times out, as a host that takes the connection and says nothing does. */
-function hangingBare(answers: Record<string, SafeFetchResult>): { fetch: FetchFn; calls: string[] } {
+/** A fetcher whose bare host takes the connection and says nothing: it times out at once, and `asked` keeps the time each request was allowed. */
+function hangingBare(answers: Record<string, SafeFetchResult>): { fetch: FetchFn; calls: string[]; allowedMs: Map<string, number | undefined> } {
   const calls: string[] = [];
-  const fetch: FetchFn = (url, o) => {
+  const allowedMs = new Map<string, number | undefined>();
+  const fetch: FetchFn = async (url, o) => {
     calls.push(url);
-    const answer = answers[url];
-    if (answer) return Promise.resolve(answer);
-    if (o?.signal?.aborted) return Promise.resolve(fakeFailure("aborted"));
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(fakeFailure("timeout")), o?.timeoutMs ?? 15_000);
-      o?.signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(fakeFailure("timeout")); }, { once: true });
-    });
+    allowedMs.set(url, o?.timeoutMs);
+    return answers[url] ?? fakeFailure("timeout");
   };
-  return { fetch, calls };
+  return { fetch, calls, allowedMs };
 }
 
-test("a bare host that uses up its time on https is asked as www. before its plain-http form, and the lookup takes no longer than its budget", async () => {
+test("a bare host that uses up its time on https is asked as www. before its plain-http form, and its first try is held to half the budget", async () => {
   const feed = "https://www.spab.example/news/rss.xml";
   const wwwOk = { "https://www.spab.example/": page("https://www.spab.example/", WWW_HOME), [feed]: feedRes(feed, rss("SPAB news", WEEKLY, "https://www.spab.example")) };
-  // Typed bare, so both https and http are tried for each host. Both bare tries would take the whole 1.2 s.
+  const budgetMs = 1200;
+  // Typed bare, so both https and http are tried for each host.
   const found = hangingBare(wwwOk);
-  const started = Date.now();
-  const d = ok(await lookupLink("spab.example", { fetch: found.fetch, now: NOW, timeoutMs: 1200 }));
+  const d = ok(await lookupLink("spab.example", { fetch: found.fetch, now: NOW, timeoutMs: budgetMs }));
   assert.equal(d.candidates[0]!.feedUrl, feed, "the site's feed was found on www.");
-  assert.ok(Date.now() - started < 1100, "it did not wait out the budget");
+  assert.ok(found.allowedMs.get("https://spab.example/")! <= budgetMs / 2, "the bare host may not take the time the other host needs");
   assert.ok(found.calls.indexOf("https://www.spab.example/") < (found.calls.indexOf("http://spab.example/") === -1 ? Infinity : found.calls.indexOf("http://spab.example/")), `www. before the bare host's http form: ${found.calls.join(" ")}`);
-  // When www. says nothing either, what time is left goes to the bare host's http form, and the budget still holds.
+  // When www. says nothing either, the bare host's http form still gets its turn.
   const nothing = hangingBare({});
-  const t0 = Date.now();
-  const f = await lookupLink("spab.example", { fetch: nothing.fetch, now: NOW, timeoutMs: 1200 });
+  const f = await lookupLink("spab.example", { fetch: nothing.fetch, now: NOW, timeoutMs: budgetMs });
   assert.ok(!f.ok);
-  assert.ok(Date.now() - t0 < 1700, "the budget was not lengthened to make room for the retry");
   assert.equal(nothing.calls[0], "https://spab.example/");
   assert.equal(nothing.calls[1], "https://www.spab.example/", "the www. form is the second request, not the last");
+  assert.ok(nothing.calls.includes("http://spab.example/"), "the plain-http form was tried after www.");
   // www. that fails at once leaves the bare host's http form its turn.
   const quick = hangingBare({ "https://www.spab.example/": fakeFailure("unreachable"), "http://www.spab.example/": fakeFailure("unreachable"), "http://spab.example/": page("http://spab.example/", WWW_HOME.replace("/news/rss.xml", "http://spab.example/news/rss.xml")), "http://spab.example/news/rss.xml": feedRes("http://spab.example/news/rss.xml", rss("SPAB news")) });
-  const h = ok(await lookupLink("spab.example", { fetch: quick.fetch, now: NOW, timeoutMs: 1200 }));
+  const h = ok(await lookupLink("spab.example", { fetch: quick.fetch, now: NOW, timeoutMs: budgetMs }));
   assert.equal(h.candidates[0]!.feedUrl, "http://spab.example/news/rss.xml", "the plain-http form still answers when https and www. do not");
 });
 

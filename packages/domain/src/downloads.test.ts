@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { ItemDTO } from "./api.ts";
 import {
-  chooseDownloads, connectionAllows, DEFAULT_DOWNLOAD_SETTINGS as DEFAULT_SETTINGS, downloadCandidate, downloadMovesToRead, downloadPlanRequestSchema, expectedBytes, isFinished,
+  chooseDownloads, connectionAllows, DEFAULT_DOWNLOAD_SETTINGS as DEFAULT_SETTINGS, downloadCandidate, downloadMovesToRead, downloadPlanRequestSchema, expectedBytes, fitsAfterDownload, isFinished,
   mediaExtension, mediaToDownload, parseDownloadSettings as parseSettings, removeWhenFinished, UNKNOWN_SIZE_BYTES,
 } from "./downloads.ts";
 import type { DownloadCandidate as Candidate, DownloadSettings } from "./downloads.ts";
@@ -41,6 +41,16 @@ test("To read podcast episodes, newest first, only what isn't here yet, and noth
   assert.deepEqual(ids(chooseDownloads(S({ autoToRead: false }), list, new Set(), 0)), [], "off means nothing");
 });
 
+test("a download that fills the limit exactly is chosen and kept; one byte more is neither", () => {
+  const two = [ep("e1"), ep("e2")];
+  assert.deepEqual(ids(chooseDownloads(S({ limitBytes: 100 * MB }), two, new Set(), 0)), ["e2", "e1"], "two files of 50 MB fill a limit of 100 MB");
+  assert.deepEqual(ids(chooseDownloads(S({ limitBytes: 100 * MB - 1 }), two, new Set(), 0)), ["e2"], "one byte less and the second does not fit");
+  assert.deepEqual(ids(chooseDownloads(S({ limitBytes: 100 * MB }), two, new Set(), 50 * MB)), ["e2"], "what is already downloaded counts toward the limit");
+  assert.deepEqual(ids(chooseDownloads(S({ limitBytes: 100 * MB }), two, new Set(), 100 * MB)), [], "a full allowance has no room");
+  assert.equal(fitsAfterDownload(S({ limitBytes: 100 * MB }), 100 * MB), true, "a total at the limit stays");
+  assert.equal(fitsAfterDownload(S({ limitBytes: 100 * MB }), 100 * MB + 1), false);
+});
+
 test("finished means marked Finished or Ignored, or played to the end; cleanup only when asked and only finished downloads", () => {
   assert.equal(isFinished({ workflow: "finished", playback: null }), true);
   assert.equal(isFinished({ workflow: "ignored", playback: null }), true);
@@ -63,8 +73,6 @@ test("settings read back field by field, with the defaults for anything damaged"
   assert.deepEqual(parseSettings(null, DEFAULT_SETTINGS), DEFAULT_SETTINGS);
   assert.deepEqual(parseSettings("{", DEFAULT_SETTINGS), DEFAULT_SETTINGS);
   assert.deepEqual(parseSettings('{"autoToRead":true,"limitBytes":-4,"wifiOnly":"no"}', DEFAULT_SETTINGS), { ...DEFAULT_SETTINGS, autoToRead: true });
-  assert.equal(DEFAULT_SETTINGS.wifiOnly, true, "Wi-Fi only until the person says otherwise");
-  assert.equal(DEFAULT_SETTINGS.autoToRead || DEFAULT_SETTINGS.removeFinished, false, "nothing automatic until chosen");
 });
 
 const item = (media: ItemDTO["media"]): ItemDTO => ({

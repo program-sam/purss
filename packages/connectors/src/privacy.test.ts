@@ -42,6 +42,8 @@ const PUBLIC_FEEDS = [
   "https://example.org/feed?v=0123456789abcdef0123456789abcdef",
   "https://example.org/feed?section=3f9a1c7e-5b2d-4f8a-9c0e-1d2b3a4f5e6d",
   "https://example.org/the-daily-show-2023-season/feed",
+  "https://example.org/2026/11/03/a-long-but-ordinary-slug-about-gardens/feed/",
+  "https://www.cambridge.org/core/rss/product/id/3D5C40349E588565CAD30F5A7E08F68F",
   "https://example.org/podcasts/my-favourite_show_episode-list-2024/feed.xml",
   "https://example.org/NewsAboutLondonElections2024ThisYear/feed",
   "https://www.youtube.com/feeds/videos.xml?channel_id=UCX6OQ3DkcsbYNE6H8uQQuVA",
@@ -62,6 +64,7 @@ const PUBLIC_FEEDS = [
   "https://example.org/access/updates/feed",
   "https://example.org/key/ideas/feed.xml",
   "https://example.org/feed?token=abc",
+  "https://example.org/feed?key=1",
   "https://example.org/feed?sort_key=date",
   // a feed path with ids that are not a Ghost private hash: another length, or not right before `rss`
   "https://blog.example.com/rss/",
@@ -96,6 +99,7 @@ const PRIVATE_FEEDS = [
   "https://example.org/feed?X-Amz-Signature=0123abcd",
   "https://example.org/feed?pass=sunshine",
   "https://example.org/feed?auth=correcthorse",
+  "https://example.org/feed?api_key=abcdef&x=1",
   "https://example.org/feed?sign=lollipops",
   "https://example.org/feed?private=hunterhunter",
   "https://example.org/feed?pk=mypassword",
@@ -151,6 +155,7 @@ const PRIVATE_FEEDS = [
   // unmistakably machine-made, with nothing around it saying so
   "https://example.org/rss/Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA",
   "https://example.org/Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA/feed",
+  "https://example.org/id/Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA",
   "https://example.org/podcast/Lx3E5w94M3mOKFtcttHK8w.xml",
   "https://example.org/shows/0123456789abcdef0123456789abcdef0123456789abcdef/feed",
   "https://example.org/feed?id=3f9a1c7e5b2d4f8a9c0e1d2b3a4f5e6d3f9a1c7e",
@@ -223,4 +228,20 @@ test("the feed gateway's addresses are logged without their signature and withou
     assert.equal(redacted, "http://feed-gateway.internal:8947/t/…/…", feed);
   }
   assert.equal(redactUrl("https://example.org/t/news/today"), "https://example.org/t/news/today", "an ordinary address of that shape is not touched");
+});
+
+test("redactUrl strips query, credentials and token-looking path pieces", () => {
+  assert.equal(redactUrl("https://u:p@x.example/a/b?token=SECRET#frag"), "https://x.example/a/b?…");
+  assert.equal(redactUrl("https://x.example/u/3f9a1c7e5b2d4f8a9c0e1d2b3a4f5e6d/feed.xml"), "https://x.example/u/…/feed.xml");
+  assert.equal(redactUrl("https://x.example/private/mysecretword/feed"), "https://x.example/private/…/feed");
+  assert.equal(redactUrl("not a url"), "[invalid address]");
+  assert.equal(redactUrl("https://feeds.pinboard.in/rss/secret:6493a84f72d86e7de130/u:someone/private/"), "https://feeds.pinboard.in/rss/secret:…/u:someone/private/");
+  assert.equal(redactUrl("https://blog.example.com/tag/news/0123456789abcdef0123456789abcd/rss/"), "https://blog.example.com/tag/news/…/rss/");
+});
+
+test("redactUrl always hides a bridge router signature, digits or not", () => {
+  const digitFree = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
+  assert.equal(digitFree.length, 43);
+  assert.equal(redactUrl(`http://feed-bridge.internal:8945/b/telegram/durov/${digitFree}`), "http://feed-bridge.internal:8945/b/telegram/durov/…");
+  assert.equal(redactUrl("https://example.org/b/blog/post/title"), "https://example.org/b/blog/post/title", "an ordinary path is left alone");
 });

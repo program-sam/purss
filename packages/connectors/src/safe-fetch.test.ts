@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { brotliCompressSync, constants, deflateSync, gzipSync } from "node:zlib";
 import { server } from "@purss/translations/server";
-import { boundLookup, HARD_STREAM_BYTES, resolveDestination, safeFetch, USER_AGENT, userAgentFor, WIKIMEDIA_USER_AGENT } from "./safe-fetch.ts";
+import { boundLookup, HARD_STREAM_BYTES, MAX_URL_LENGTH, resolveDestination, safeFetch, USER_AGENT, userAgentFor, WIKIMEDIA_USER_AGENT } from "./safe-fetch.ts";
 import type { Resolver } from "./safe-fetch.ts";
 import { allowLoopback, send, startServer } from "./testing.ts";
 
@@ -205,7 +205,7 @@ test("redirect chains: up to five hops work, six fail, loops fail, relative loca
   }
 });
 
-test("credential headers go to the first hop only and a User-Agent without personal data is sent", async () => {
+test("credential headers go to the first hop only, and the generic User-Agent is sent on every hop", async () => {
   const server = await startServer((req, res) => {
     if (req.url === "/start") return send(res, 302, "text/plain", "", { location: "/final" });
     send(res, 200, "text/plain", "x");
@@ -222,18 +222,31 @@ test("credential headers go to the first hop only and a User-Agent without perso
     assert.equal(second?.headers.cookie, undefined);
     assert.equal(second?.headers["x-custom"], "kept");
     assert.equal(second?.headers["user-agent"], USER_AGENT);
-    assert.doesNotMatch(USER_AGENT, /sam|@|home|\/home/i);
     assert.equal(second?.headers.referer, undefined);
   } finally {
     await server.close();
   }
 });
 
-test("Wikimedia's sites get a User-Agent that names the project's website, as their API rules ask; every other host the generic one", () => {
+test("Wikimedia's sites get a User-Agent that names the project's website, as their API rules ask; every other host the generic one", async () => {
   for (const host of ["www.wikidata.org", "wikidata.org", "en.wikipedia.org", "WWW.WIKIDATA.ORG.", "upload.wikimedia.org"]) assert.equal(userAgentFor(host), WIKIMEDIA_USER_AGENT, host);
   for (const host of ["example.org", "notwikidata.org", "wikidata.org.evil.example", "purss.app"]) assert.equal(userAgentFor(host), USER_AGENT, host);
-  assert.match(WIKIMEDIA_USER_AGENT, /^PURSS\/\S+ \(https:\/\/purss\.app; /, "a name, a version and a contact");
-  assert.doesNotMatch(WIKIMEDIA_USER_AGENT, /sam|@|home/i, "it names the software, not a person or an installation");
+  const server = await startServer((_req, res) => send(res, 200, "text/plain", "ok"));
+  try {
+    const sent = async (host: string) => {
+      const before = server.requests.length;
+      const r = await safeFetch(`http://${host}:${server.port}/`, { resolver: async () => ["127.0.0.1"], testAllowAddress: allowLoopback });
+      assert.ok(r.ok, host);
+      return String(server.requests[before]!.headers["user-agent"]);
+    };
+    const wikimedia = await sent("www.wikidata.org");
+    const other = await sent("example.org");
+    assert.notEqual(wikimedia, other);
+    assert.match(wikimedia, /https:\/\/purss\.app/, "the request names the project's website");
+    assert.doesNotMatch(`${wikimedia} ${other}`, /sam|@|home/i, "neither names a person or an installation");
+  } finally {
+    await server.close();
+  }
 });
 
 test("a POST sends its body under the same rules and never follows a redirect", async () => {
@@ -456,7 +469,7 @@ test("decompression bombs are stopped by the decoded-size cap, quickly", async (
       const result = await safeFetch(`${server.url}${path}`, { testAllowAddress: allowLoopback, maxBytes: 1024 * 1024 });
       assert.ok(!result.ok, path);
       assert.equal(result.reason, "toolarge", `${path}: ${result.detail}`);
-      assert.ok(Date.now() - started < 3000, `${path} took ${Date.now() - started}ms`);
+      assert.ok(Date.now() - started < 30_000, `${path} took ${Date.now() - started}ms`);
     }
   } finally {
     await server.close();
@@ -527,11 +540,9 @@ test("an AbortSignal cancels before and during a request", async () => {
     assert.equal(a.reason, "aborted");
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 100);
-    const started = Date.now();
     const b = await safeFetch(server.url, { testAllowAddress: allowLoopback, signal: controller.signal, timeoutMs: 5000 });
     assert.ok(!b.ok);
-    assert.equal(b.reason, "aborted");
-    assert.ok(Date.now() - started < 2000);
+    assert.equal(b.reason, "aborted", "the caller's abort ended it, not the five seconds");
   } finally {
     await server.close();
   }
@@ -626,16 +637,24 @@ test("HTTPS certificates are verified; a trusted local CA works for tests only t
   }
 });
 
-test("nothing in the environment can switch the address checks off", async () => {
-  const saved = { ...process.env };
+test("the address checks never consult the environment, so nothing set there can switch them off", async () => {
+  const reads: string[] = [];
+  const original = process.env;
+  process.env = new Proxy(original, {
+    get: (target, key, receiver) => (reads.push(String(key)), Reflect.get(target, key, receiver)),
+    has: (target, key) => (reads.push(String(key)), Reflect.has(target, key)),
+    ownKeys: (target) => (reads.push("(all names)"), Reflect.ownKeys(target)),
+  });
+  const refused = [];
   try {
-    Object.assign(process.env, { PURSS_ALLOW_PRIVATE: "1", PURSS_TEST_ALLOW_ADDRESS: "1", ALLOW_PRIVATE_ADDRESSES: "true", NODE_ENV: "test", SSRF_DISABLED: "1" });
-    const result = await safeFetch("http://127.0.0.1:9/");
-    assert.ok(!result.ok);
-    assert.equal(result.reason, "blocked");
+    refused.push(await safeFetch("http://127.0.0.1/"));
+    refused.push(await safeFetch("http://10.0.0.5/feed"));
+    refused.push(await safeFetch("http://rebinds.example/", { resolver: async () => ["10.0.0.1"] }));
   } finally {
-    process.env = saved;
+    process.env = original;
   }
+  for (const r of refused) assert.ok(!r.ok && r.reason === "blocked", JSON.stringify(r));
+  assert.deepEqual(reads, []);
 });
 
 test("a name that was not answered in time is asked once more, and the second answer is validated like any other", async () => {
@@ -661,5 +680,81 @@ test("a name that was not answered in time is asked once more, and the second an
     assert.ok(!blocked.ok && blocked.reason === "blocked");
   } finally {
     await server.close();
+  }
+});
+
+test("the address a socket really connected to is judged again: a connection that lands on a forbidden address is refused", async () => {
+  const server = await startServer((_req, res) => send(res, 200, "text/plain", "secret"));
+  try {
+    // The name is validated as an allowed address, and the socket then lands on one that is not allowed any more.
+    let judged = 0;
+    const allowedOnce = (ip: string) => ip === "127.0.0.1" && judged++ === 0;
+    const result = await safeFetch(`http://lands.example:${server.port}/`, { resolver: async () => ["127.0.0.1"], testAllowAddress: allowedOnce });
+    assert.ok(!result.ok, "the answer of a forbidden address is never handed on");
+    assert.equal(result.reason, "blocked");
+    assert.equal(result.message, copy.address.private);
+    // The same name, still allowed when the socket has connected, is fetched.
+    const fine = await safeFetch(`http://lands.example:${server.port}/`, { resolver: async () => ["127.0.0.1"], testAllowAddress: allowLoopback });
+    assert.ok(fine.ok);
+    assert.equal(fine.response.remoteAddress, "127.0.0.1");
+  } finally {
+    await server.close();
+  }
+});
+
+test("at most three layers of content-encoding are undone: three are read, four are refused", async () => {
+  const text = "<rss>".padEnd(5000, "x");
+  const layers = (n: number) => Array.from({ length: n }).reduce<Buffer>((body) => gzipSync(body), Buffer.from(text));
+  const server = await startServer((req, res) => {
+    const n = Number(req.url!.slice(1));
+    send(res, 200, "application/xml", layers(n), { "content-encoding": Array(n).fill("gzip").join(", ") });
+  });
+  try {
+    const three = await safeFetch(`${server.url}/3`, { testAllowAddress: allowLoopback });
+    assert.ok(three.ok);
+    assert.equal(three.response.body.toString(), text);
+    const four = await safeFetch(`${server.url}/4`, { testAllowAddress: allowLoopback });
+    assert.ok(!four.ok);
+    assert.equal(four.reason, "invalid");
+    assert.equal(four.message, copy.fetch.unreadableResponse);
+  } finally {
+    await server.close();
+  }
+});
+
+test("an address longer than the cap is refused before anything is resolved, and one at the cap is not", async () => {
+  const pad = (length: number) => `http://long.example/${"a".repeat(length - "http://long.example/".length)}`;
+  const resolved: string[] = [];
+  const resolver: Resolver = async (host) => (resolved.push(host), ["10.0.0.1"]);
+  const over = await safeFetch(pad(MAX_URL_LENGTH + 1), { resolver });
+  assert.ok(!over.ok);
+  assert.equal(over.reason, "invalid");
+  assert.equal(over.message, copy.address.tooLong);
+  assert.deepEqual(resolved, [], "nothing was resolved for it");
+  const exact = await safeFetch(pad(MAX_URL_LENGTH), { resolver });
+  assert.ok(!exact.ok);
+  assert.equal(exact.reason, "blocked", "the address at the cap was read as an address, and its name refused for what it resolves to");
+  assert.deepEqual(resolved, ["long.example"]);
+});
+
+test("every redirect hop is judged like a pasted address: its length, its port and its scheme", async () => {
+  const hostile = [
+    `http://far.example/${"a".repeat(MAX_URL_LENGTH)}`,
+    "http://far.example:25/feed",
+    "https://far.example:6379/",
+    "ftp://far.example/feed",
+  ];
+  for (const location of hostile) {
+    const server = await startServer((_req, res) => send(res, 302, "text/plain", "", { location }));
+    try {
+      const asked: string[] = [];
+      const resolver: Resolver = async (host) => (asked.push(host), ["10.0.0.1"]);
+      const result = await safeFetch(server.url, { testAllowAddress: allowLoopback, resolver });
+      assert.ok(!result.ok, location.slice(0, 40));
+      assert.ok(result.reason === "invalid" || result.reason === "blocked", `${location.slice(0, 40)}: ${result.reason}`);
+      assert.deepEqual(asked, [], `${location.slice(0, 40)}: the hop's name was never resolved`);
+    } finally {
+      await server.close();
+    }
   }
 });

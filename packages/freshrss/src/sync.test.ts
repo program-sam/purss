@@ -127,6 +127,20 @@ test("the overlap window re-reads entries that became visible after a newer one 
   assert.equal([...store.imported.values()].some((e) => e.title === "Committed late"), true);
 });
 
+test("without an overlap given, entries that became visible up to an hour behind the newest imported one are re-read, and older ones are not", async () => {
+  const engine = new FakeEngine();
+  seed(engine, 3);
+  const store = productStore();
+  await runSync({ client: asClient(engine), engineUserId: "eu1", engineIdentity: IDENTITY, checkpoint: null, submit: store.submit });
+  const newest = engine.entries.at(-1)!.id;
+  engine.addEntry({ id: newest - usec(1800n), feedId: 1, title: "Half an hour behind", content: "x", link: "https://example.org/half" });
+  engine.addEntry({ id: newest - usec(7200n), feedId: 1, title: "Two hours behind", content: "x", link: "https://example.org/two" });
+  await runSync({ client: asClient(engine), engineUserId: "eu1", engineIdentity: IDENTITY, checkpoint: store.checkpoint, submit: store.submit });
+  const titles = [...store.imported.values()].map((e) => e.title);
+  assert.ok(titles.includes("Half an hour behind"));
+  assert.ok(!titles.includes("Two hours behind"));
+});
+
 test("crash between pages resumes from the stored continuation without gaps or duplicates of committed pages", async () => {
   const engine = new FakeEngine();
   seed(engine, 35);
@@ -311,12 +325,43 @@ test("a very large text in another script is cut to a short summary and the entr
 });
 
 test("a stuck continuation is detected instead of looping forever", async () => {
-  const stuck = { streamContents: async () => ({ items: [], continuation: "123" }) };
-  const store = productStore();
+  // The client gives up after a few reads, so a run that did not detect the repeat fails here at once instead of looping.
+  const stuck = () => {
+    const reads = { count: 0 };
+    return {
+      reads,
+      client: {
+        streamContents: async () => {
+          if (++reads.count > 5) throw new Error("the engine was read again and again for the same continuation");
+          return { items: [], continuation: "123" };
+        },
+      },
+    };
+  };
+  const refused = (e: unknown) => e instanceof EngineError && e.kind === "protocol" && !e.retryable;
+  // The stored checkpoint already holds the continuation the engine keeps returning: refused on the first answer.
+  const resumed = stuck();
+  await assert.rejects(runSync({ client: resumed.client, engineUserId: "eu1", engineIdentity: IDENTITY, checkpoint: { continuation: "123", newestCrawlUsec: "1", engineIdentity: IDENTITY }, submit: productStore().submit }), refused);
+  assert.equal(resumed.reads.count, 1);
+  // From the start, the second answer repeats the first.
+  const fresh = stuck();
+  await assert.rejects(runSync({ client: fresh.client, engineUserId: "eu1", engineIdentity: IDENTITY, checkpoint: null, submit: productStore().submit }), refused);
+  assert.equal(fresh.reads.count, 2);
+});
+
+test("empty pages that never reach the end count towards the page limit", async () => {
+  let reads = 0;
+  const client = {
+    streamContents: async () => {
+      if (++reads > 50) throw new Error("the engine was read past the page limit");
+      return { items: [], continuation: `c${reads}` };
+    },
+  };
   await assert.rejects(
-    runSync({ client: stuck, engineUserId: "eu1", engineIdentity: IDENTITY, checkpoint: { continuation: "123", newestCrawlUsec: "1", engineIdentity: IDENTITY }, submit: store.submit }),
+    runSync({ client, engineUserId: "eu1", engineIdentity: IDENTITY, checkpoint: null, submit: productStore().submit, maxPages: 5 }),
     (e: unknown) => e instanceof EngineError && e.kind === "protocol" && !e.retryable,
   );
+  assert.equal(reads, 5);
 });
 
 test("aborting stops between pages and reports an incomplete run with the last committed checkpoint", async () => {

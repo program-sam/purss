@@ -7,7 +7,7 @@ import type { BridgeClient, DiscoveryDraft, FetchFn } from "./link-lookup.ts";
 import { decodePageKey } from "./page-feeds.ts";
 import { detectPageLists } from "./page-lists.ts";
 import type { SafeFetchResult } from "./safe-fetch.ts";
-import { fakeResponse } from "./testing.ts";
+import { fakeResponse, okDraft } from "./testing.ts";
 import { addressVariants, wikidataEntitiesUrl, wikidataSearchUrl } from "./wikidata.ts";
 
 const copy = server.sources.connectors;
@@ -49,16 +49,11 @@ function bridgeFor(html: string, pageUrl: string, asked: string[] = []): BridgeC
   };
 }
 
-function ok(d: DiscoveryDraft) {
-  assert.ok(d.ok, JSON.stringify(d));
-  return d;
-}
-
 test("a page with no feed and a clearly best list of posts: that list is offered as the page's own, with the others as choices", async () => {
   const html = fixture("anthropic-news.html");
   const asked: string[] = [];
   const { fetch } = site(NEWS, html);
-  const d = ok(await lookupLink(NEWS, { fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked) }));
+  const d = okDraft(await lookupLink(NEWS, { fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked) }));
   assert.equal(asked.length, 3, "each list is previewed through the router");
   assert.deepEqual(d.candidates.map((c) => [c.matchesPage, c.pageList?.confidence]), [[true, "high"], [false, "medium"], [false, "medium"]]);
   const [best, second] = d.candidates as [typeof d.candidates[0], typeof d.candidates[0]];
@@ -86,7 +81,7 @@ test("a page with no feed and a clearly best list of posts: that list is offered
 test("lists PURSS is less sure of are offered and none of them is the page's own", async () => {
   const html = fixture("firefox-releases.html");
   const { fetch } = site(FIREFOX, html);
-  const d = ok(await lookupLink(FIREFOX, { fetch, now: NOW, bridge: bridgeFor(html, FIREFOX) }));
+  const d = okDraft(await lookupLink(FIREFOX, { fetch, now: NOW, bridge: bridgeFor(html, FIREFOX) }));
   assert.equal(d.candidates.length, 3);
   assert.ok(d.candidates.every((c) => c.pageList?.confidence === "medium" && c.matchesPage === false), "no list is marked as the page's own");
   assert.ok(d.candidates.every((c) => c.note!.includes(words.unsure)));
@@ -99,7 +94,7 @@ test("a single list that PURSS is not sure of is offered alone, and still not as
   const url = "https://paulgraham.com/articles.html";
   const html = fixture("paulgraham.html");
   const { fetch } = site(url, html);
-  const d = ok(await lookupLink(url, { fetch, now: NOW, bridge: bridgeFor(html, url) }));
+  const d = okDraft(await lookupLink(url, { fetch, now: NOW, bridge: bridgeFor(html, url) }));
   assert.deepEqual(d.candidates.map((c) => [c.matchesPage, c.pageList?.confidence, c.via]), [[false, "medium", words.via]]);
 });
 
@@ -132,7 +127,7 @@ test("a feed the page itself advertises ends the search: the lists of the page a
   const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>News</title><link>${NEWS}</link><description>x</description><item><title>One</title><link>${NEWS}/one</link><guid>1</guid><pubDate>Mon, 16 Nov 2026 10:00:00 GMT</pubDate></item></channel></rss>`;
   const asked: string[] = [];
   const { fetch } = site(NEWS, html, { "https://www.anthropic.com/news/rss": fakeResponse("https://www.anthropic.com/news/rss", rss, "application/rss+xml") });
-  const d = ok(await lookupLink(NEWS, { fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked) }));
+  const d = okDraft(await lookupLink(NEWS, { fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked) }));
   assert.deepEqual(d.candidates.map((c) => c.feedUrl), ["https://www.anthropic.com/news/rss"]);
   assert.deepEqual(asked, []);
 });
@@ -153,11 +148,11 @@ test("a feed Wikidata lists for the page always wins: the lists of the page are 
     [feed]: fakeResponse(feed, rss, "application/rss+xml"),
   };
   const asked: string[] = [];
-  const d = ok(await lookupLink(url, { fetch: site(url, html, routes).fetch, now: NOW, bridge: bridgeFor(html, url, asked) }));
+  const d = okDraft(await lookupLink(url, { fetch: site(url, html, routes).fetch, now: NOW, bridge: bridgeFor(html, url, asked) }));
   assert.deepEqual(d.candidates.map((c) => c.feedUrl), [feed]);
   assert.deepEqual(asked, [], "the bridge was never asked");
   // Wikidata knows nothing of the page: then the lists are looked for.
-  const nothing = ok(await lookupLink(url, { fetch: site(url, html).fetch, now: NOW, bridge: bridgeFor(html, url) }));
+  const nothing = okDraft(await lookupLink(url, { fetch: site(url, html).fetch, now: NOW, bridge: bridgeFor(html, url) }));
   assert.ok(nothing.candidates.every((c) => c.feedUrl.startsWith("bridge:page/")));
 });
 
@@ -175,7 +170,7 @@ test("the lists of a page are not looked for where the bridge doesn't read them,
   assert.ok(!notHtml.ok && notHtml.reason === "unsupported");
   assert.deepEqual(asked, []);
   // A router that serves page lists but not RSS-Bridge's other services.
-  ok(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge, bridgeServes: (s) => s.id === "page" }));
+  okDraft(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge, bridgeServes: (s) => s.id === "page" }));
   assert.equal(asked.length, 3);
 });
 
@@ -192,7 +187,7 @@ test("a list is offered only when the router read posts from it just now", async
   ] as BridgeClient[]) {
     let n = 0;
     const bridge: BridgeClient = (t, s) => (n++ === 0 ? real(t, s) : fail(t, s));
-    const d = ok(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge }));
+    const d = okDraft(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge }));
     assert.deepEqual(d.candidates.map((c) => [c.matchesPage, c.pageList?.confidence, c.via]), [[true, "high", words.via]], "only the list that read is offered, and it is the only one: not numbered");
   }
   // None read: the usual answer, as for a page with no list.
@@ -203,7 +198,7 @@ test("a list is offered only when the router read posts from it just now", async
 test("the lookup's budget holds: at most three lists are previewed, none without time to read them, and the lookup's deadline ends them", async () => {
   const html = fixture("anthropic-news.html");
   const asked: string[] = [];
-  ok(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked), maxCandidates: 2 }));
+  okDraft(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked), maxCandidates: 2 }));
   assert.equal(asked.length, 2, "no more lists than the caller wants");
   assert.equal(asked.length, new Set(asked).size);
   // Too little of the lookup's time left to have the bridge fetch and read the page.
@@ -232,7 +227,7 @@ test("a site that spends the lookup's whole cap of requests on addresses that re
     return fakeResponse(u, "nope", "text/html", 404, { redirects: [`${u}?a`, `${u}?b`] });
   };
   const asked: string[] = [];
-  const d = ok(await lookupLink(NEWS, { fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked), maxRequests: 10 }));
+  const d = okDraft(await lookupLink(NEWS, { fetch, now: NOW, bridge: bridgeFor(html, NEWS, asked), maxRequests: 10 }));
   assert.ok(calls.length <= 5, `${calls.length} requests made by discovery itself: the cap held`);
   assert.equal(asked.length, 3);
   assert.equal(d.candidates.length, 3);
@@ -264,10 +259,10 @@ test("the key carries the page's final address, and asks for the character-set r
 
 test("a descriptor from an export is that source again, previewed through the router and described the same way", async () => {
   const html = fixture("anthropic-news.html");
-  const first = ok(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge: bridgeFor(html, NEWS) }));
+  const first = okDraft(await lookupLink(NEWS, { fetch: site(NEWS, html).fetch, now: NOW, bridge: bridgeFor(html, NEWS) }));
   const descriptor = first.candidates[0]!.feedUrl;
   const asked: string[] = [];
-  const again = ok(await lookupLink(descriptor, { bridge: bridgeFor(html, NEWS, asked), now: NOW }));
+  const again = okDraft(await lookupLink(descriptor, { bridge: bridgeFor(html, NEWS, asked), now: NOW }));
   assert.equal(again.candidates.length, 1);
   assert.equal(again.candidates[0]!.feedUrl, descriptor);
   assert.equal(again.candidates[0]!.siteUrl, NEWS);

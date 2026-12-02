@@ -6,8 +6,7 @@ import type { DiscoveryRoute } from "@purss/domain";
 import { BRIDGE_SERVICES } from "./bridges.ts";
 import { lookupLink } from "./link-lookup.ts";
 import type { BridgeClient, DiscoveryDraft, FetchFn } from "./link-lookup.ts";
-import type { SafeFetchResult } from "./safe-fetch.ts";
-import { fakeResponse } from "./testing.ts";
+import { fakeResponse, jsonResponse as json, stubFetch as stub, WEEKLY as WEEKLY_FIVE } from "./testing.ts";
 import { addressVariants, wikidataEntitiesUrl, wikidataSearchUrl } from "./wikidata.ts";
 
 /*
@@ -16,7 +15,7 @@ import { addressVariants, wikidataEntitiesUrl, wikidataSearchUrl } from "./wikid
  */
 
 const NOW = () => new Date("2026-11-03T12:00:00Z");
-const WEEKLY = ["Mon, 02 Nov 2026 10:00:00 GMT", "Mon, 26 Oct 2026 10:00:00 GMT", "Mon, 19 Oct 2026 10:00:00 GMT", "Mon, 12 Oct 2026 10:00:00 GMT"];
+const WEEKLY = WEEKLY_FIVE.slice(0, 4);
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
 /** A feed with a few dated entries, for whatever address is asked for; `PeerTube` is its generator, for the one service that wants it. */
@@ -30,17 +29,7 @@ const page_ = (url: string, html: string) => fakeResponse(url, html, "text/html;
 const scriptsPage = (url: string, src: string) => page_(url, `<html><head><title>News</title><script src="${src}"></script></head><body><div id="root"></div></body></html>`);
 const feedRes = (url: string, title = "A feed") => fakeResponse(url, rss(title, url.replace(/[?#].*$/, "").replace(/\/$/, "")), "application/rss+xml");
 const page = (url: string, html: string) => fakeResponse(url, html, "text/html; charset=utf-8");
-const json = (url: string, data: unknown) => fakeResponse(url, JSON.stringify(data), "application/json");
 
-type Route = SafeFetchResult | ((url: string) => SafeFetchResult);
-/** A site made of the routes given; every other address is a 404. */
-const stub = (routes: Record<string, Route>): { fetch: FetchFn } => ({
-  fetch: async (url) => {
-    const route = routes[url];
-    if (!route) return fakeResponse(url, "<html><body>Not found</body></html>", "text/html", 404);
-    return typeof route === "function" ? route(url) : route;
-  },
-});
 /** The web, where every address a service's pattern makes is a feed (and Apple's lookup names one). */
 const everywhereAFeed: FetchFn = async (url) => {
   if (url.startsWith("https://itunes.apple.com/lookup")) return json(url, { results: [{ feedUrl: "https://feeds.example/show.xml" }] });

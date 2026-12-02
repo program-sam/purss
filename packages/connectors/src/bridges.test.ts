@@ -261,15 +261,21 @@ test("a MangaDex title page and a VK Video channel page become sources previewed
   }
 });
 
-test("each RSS-Bridge service asks its bridge for what it needs, and nothing the person typed but the key", () => {
-  const ask = (id: string, key: string) => {
+test("each RSS-Bridge service asks its bridge for the person's key and nothing else the person typed: other keys change only the fields that carry the key", () => {
+  const ask = (id: string, key: string): Record<string, string> => {
     const b = bridgeService(id)!.backend;
-    return b.kind === "rss-bridge" ? { bridge: b.bridge, ...b.params(key) } : null;
+    assert.equal(b.kind, "rss-bridge", id);
+    return b.kind === "rss-bridge" ? { bridge: b.bridge, ...b.params(key) } : {};
   };
-  assert.deepEqual(ask("mangadex", "801513ba-a712-498c-8f57-cae55b38cc92"), {
-    bridge: "MangaDexBridge", context: "Title Chapters", url: "https://mangadex.org/title/801513ba-a712-498c-8f57-cae55b38cc92", limit: "50", images: "no",
-  });
-  assert.deepEqual(ask("vkvideo", "thoisoi"), { bridge: "VkVideoBridge", context: "Channel", u: "@thoisoi" });
+  const differing = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).filter((k) => a[k] !== b[k]);
+  const first = "801513ba-a712-498c-8f57-cae55b38cc92";
+  const second = "11111111-2222-3333-4444-555555555555";
+  const manga = ask("mangadex", first);
+  assert.deepEqual(differing(manga, ask("mangadex", second)), ["url"]);
+  assert.ok(manga.url!.startsWith("https://mangadex.org/") && manga.url!.endsWith(first), "the title's own address on MangaDex");
+  const vk = ask("vkvideo", "thoisoi");
+  assert.deepEqual(differing(vk, ask("vkvideo", "another")), ["u"]);
+  assert.ok(vk.u!.endsWith("thoisoi"));
 });
 
 test("only a service's own key patterns pass: a key can't reach past its place in the bridge's address", () => {
@@ -381,7 +387,7 @@ test("a page list's source name is its page's own title with the markup's whites
 
 test("XPathBridge is asked for a page list with the page, the item, its title, link and date", () => {
   const page = bridgeService("page")!;
-  assert.deepEqual(page.backend.kind === "rss-bridge" && page.backend.params(page.example), { url: "https://www.anthropic.com/news", item: NEWS.recipe.item, title: ".//h3", uri: ".//a/@href", timestamp: ".//time" });
+  assert.deepEqual(page.backend.kind === "rss-bridge" && page.backend.params(page.example), { url: NEWS.url, item: NEWS.recipe.item, title: NEWS.recipe.title, uri: NEWS.recipe.link, timestamp: NEWS.recipe.date });
   assert.equal(page.postId(page.example, new URL("https://www.anthropic.com/news/ipo-close?utm_source=x")), "page:https://anthropic.com/news/ipo-close");
   assert.equal(page.postId(page.example, new URL("mailto:press@anthropic.com")), null);
   assert.equal(page.postId("garbage", new URL("https://www.anthropic.com/news/ipo-close")), null, "a key that isn't one names no post");

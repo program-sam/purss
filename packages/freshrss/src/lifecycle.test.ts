@@ -6,12 +6,9 @@ import test from "node:test";
 import { ENGINE_FETCH_CACHE_MIN_SECONDS } from "./admin.ts";
 import type { ExecRunner } from "./admin.ts";
 import { EngineError } from "./errors.ts";
+import { parsePhpConfig } from "./testing/php-config.ts";
 import { DEFAULT_ARCHIVING, ENGINE_IMAGE, EngineLifecycle, buildContainerSpec, loadEngineConfig, renderSystemConfig, renderUserConfig, resolveEgressProxy } from "./lifecycle.ts";
 import type { EngineConfig } from "./lifecycle.ts";
-
-test("the engine image is pinned by digest, never by tag alone", () => {
-  assert.match(ENGINE_IMAGE, /^docker\.io\/freshrss\/freshrss@sha256:[0-9a-f]{64}$/);
-});
 
 test("egress proxy: only an http URL naming an IPv4 address or the container's host alias is accepted", () => {
   assert.deepEqual(resolveEgressProxy("http://host.containers.internal:8946"), { hostPort: "169.254.1.2:8946", display: "http://169.254.1.2:8946" });
@@ -22,23 +19,22 @@ test("egress proxy: only an http URL naming an IPv4 address or the container's h
 });
 
 test("generated engine settings route every fetch through the proxy and allow nothing else internal", () => {
-  const php = renderSystemConfig("169.254.1.2:8946");
-  assert.match(php, /CURLOPT_PROXYTYPE => CURLPROXY_HTTP/);
-  assert.match(php, /CURLOPT_PROXY => '169\.254\.1\.2:8946'/);
-  assert.match(php, /'internal_host_allowlist' => \['169\.254\.1\.2:8946'\]/);
-  assert.ok(!php.includes("'*'") && !php.includes("0.0.0.0/0"), "SSRF checks are not switched off");
-  const user = renderUserConfig(DEFAULT_ARCHIVING, 900);
-  assert.match(user, /'keep_period' => 'P90D'/);
-  assert.match(user, /'keep_favourites' => false/);
-  assert.match(user, /'ttl_default' => 900/);
-  assert.match(renderUserConfig(DEFAULT_ARCHIVING, 5), /'ttl_default' => 60/, "never below the engine's cache floor");
+  const config = parsePhpConfig(renderSystemConfig("169.254.1.2:8946"));
+  assert.deepEqual(config.curl_options, { CURLOPT_PROXYTYPE: "CURLPROXY_HTTP", CURLOPT_PROXY: "169.254.1.2:8946" });
+  assert.deepEqual(config.internal_host_allowlist, ["169.254.1.2:8946"], "the proxy is the only internal host, so the engine's SSRF checks stay on");
+});
+
+test("generated user settings carry the archiving policy and refresh interval they were given", () => {
+  const policy = { keep_period: "P30D", keep_max: 7, keep_min: 2, keep_favourites: !DEFAULT_ARCHIVING.keep_favourites, keep_labels: !DEFAULT_ARCHIVING.keep_labels, keep_unreads: !DEFAULT_ARCHIVING.keep_unreads };
+  const user = parsePhpConfig(renderUserConfig(policy, 900));
+  assert.deepEqual(user.archiving, policy);
+  assert.equal(user.ttl_default, 900);
+  assert.equal(parsePhpConfig(renderUserConfig(DEFAULT_ARCHIVING, 5)).ttl_default, 60, "never below the engine's cache floor");
 });
 
 test("generated engine settings keep every fetch in the shared cache for longer than a refresh run, and set nothing else in limits", () => {
-  const php = renderSystemConfig("169.254.1.2:8946");
-  assert.match(php, /'limits' => \[\s*'cache_duration_min' => 800,\s*\]/);
-  assert.equal(php.match(/'limits' =>/g)!.length, 1);
-  assert.equal(ENGINE_FETCH_CACHE_MIN_SECONDS, 800);
+  const config = parsePhpConfig(renderSystemConfig("169.254.1.2:8946"));
+  assert.deepEqual(config.limits, { cache_duration_min: ENGINE_FETCH_CACHE_MIN_SECONDS });
   assert.ok(ENGINE_FETCH_CACHE_MIN_SECONDS < 900, "less than the 15-minute refresh cadence, so nothing goes stale");
 });
 

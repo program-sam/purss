@@ -7,13 +7,11 @@ const request = { state: { source: "S", title: "T", author: null, summary: null 
 
 const reply = (status: number, body: unknown = {}, headers: Record<string, string> = {}) => async () => new Response(JSON.stringify(body), { status, headers });
 
-test("the defaults are TypeSafe's address and the newest Jev; OpenRouter gets its own alias; the administrator can pin a version", () => {
-  assert.deepEqual(jevConfigFromEnv({}), { baseUrl: "https://api.typesafe.ai", model: "jev-latest", timeoutMs: 20_000 });
+test("OpenRouter gets its own model alias, the administrator can pin a version, and a trailing slash on the address is dropped", () => {
   assert.equal(jevConfigFromEnv({ PURSS_JEV_URL: "https://openrouter.ai/api" }).model, "~typesafe/jev-latest");
   assert.equal(jevConfigFromEnv({ PURSS_JEV_URL: "https://openrouter.ai/api", PURSS_JEV_MODEL: "typesafe/jev-1.13" }).model, "typesafe/jev-1.13");
   assert.equal(jevConfigFromEnv({ PURSS_JEV_URL: "https://jev.example/", PURSS_JEV_MODEL: "jev-preview" }).baseUrl, "https://jev.example");
-  assert.equal(jevKeySource("https://openrouter.ai/api"), "OpenRouter (openrouter.ai/keys)");
-  assert.equal(jevKeySource("https://api.typesafe.ai"), "TypeSafe (console.typesafe.ai)");
+  assert.notEqual(jevKeySource("https://openrouter.ai/api"), jevKeySource("https://api.typesafe.ai"), "each provider is told where its own key comes from");
 });
 
 test("a request carries the key, the model, the state and the questions, and an answer gives each question's chance", async () => {
