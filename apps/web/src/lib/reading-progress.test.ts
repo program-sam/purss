@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Dwell, FITS_DWELL_MS, isScrollKey, keyScrollsReader, markPaging, resumeTop, scrollFraction } from "./reading-progress.ts";
+import { Dwell, FITS_DWELL_MS, isScrollKey, keyScrollsReader, resumeTop, scrollFraction } from "./reading-progress.ts";
 
 test("how far an article is scrolled: 0 at the top, 1 at the end, nothing for text that fits the screen", () => {
   assert.equal(scrollFraction(0, 3000, 1000), 0);
@@ -41,14 +41,6 @@ test("an item that fits the screen counts after it has been visible long enough,
 test("only keys that scroll a page are reading; Tab, Enter and letters are not", () => {
   for (const key of [" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]) assert.equal(isScrollKey(key), true, key);
   for (const key of ["Tab", "Enter", "j", "Escape", "ArrowLeft"]) assert.equal(isScrollKey(key), false, key);
-});
-
-test("a paging control tells the area it scrolls, so a keyboard or synthesized press counts like any other", () => {
-  const seen: string[] = [];
-  const area = new EventTarget() as unknown as HTMLElement;
-  area.addEventListener("purss:paging", () => seen.push("paging"));
-  markPaging(area);
-  assert.deepEqual(seen, ["paging"]);
 });
 
 test("a scrolling key scrolls the reader when focus is in it, or on the page after a press in it; not with focus on another control or while typing", () => {

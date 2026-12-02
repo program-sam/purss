@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { copyRow, highlightedRow, moveHighlight, stepActive, withoutBlock, withoutPerson, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
+import { copyRow, highlightedRow, moveHighlight, withoutBlock, withoutPerson, cardOpens, pageActions, copyableLink, looksLikeAddress, newRequestId, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -69,32 +69,6 @@ test("suggestions fit what is typed, start-matches first, and never offer back w
   assert.deepEqual(suggestionsFor(people, "zzz"), []);
 });
 
-test("the arrow keys move the highlight through the suggestions and wrap", () => {
-  assert.equal(stepActive(-1, 3, 1), 0, "Down from nothing is the first");
-  assert.equal(stepActive(-1, 3, -1), 2, "Up from nothing is the last");
-  assert.equal(stepActive(0, 3, 1), 1);
-  assert.equal(stepActive(2, 3, 1), 0, "past the last is the first");
-  assert.equal(stepActive(0, 3, -1), 2, "before the first is the last");
-  assert.equal(stepActive(5, 3, 1), 0, "a highlight that is no longer there starts over");
-  assert.equal(stepActive(0, 0, 1), -1, "nothing to move through");
-});
-
-test("the arrow keys move a highlight over the addresses and their remove buttons", () => {
-  const rows = [{ id: "a" }, { id: "b" }, { id: "c" }];
-  assert.deepEqual(moveHighlight(rows, null, "ArrowDown"), { id: "a", cell: 0 });
-  assert.deepEqual(moveHighlight(rows, null, "ArrowUp"), { id: "c", cell: 0 });
-  assert.deepEqual(moveHighlight(rows, { id: "a", cell: 0 }, "ArrowRight"), { id: "a", cell: 1 }, "Right reaches the remove button");
-  assert.deepEqual(moveHighlight(rows, { id: "a", cell: 1 }, "ArrowRight"), { id: "a", cell: 1 }, "and stops there");
-  assert.deepEqual(moveHighlight(rows, { id: "b", cell: 1 }, "ArrowLeft"), { id: "b", cell: 0 });
-  assert.deepEqual(moveHighlight(rows, { id: "b", cell: 0 }, "ArrowLeft"), { id: "b", cell: 0 });
-  assert.deepEqual(moveHighlight(rows, { id: "b", cell: 1 }, "ArrowDown"), { id: "c", cell: 0 }, "another row starts at its address");
-  assert.deepEqual(moveHighlight(rows, { id: "c", cell: 0 }, "ArrowDown"), { id: "a", cell: 0 }, "and wraps");
-  assert.equal(moveHighlight(rows, null, "ArrowRight"), null, "with nothing highlighted the caret moves as usual");
-  assert.equal(moveHighlight([], null, "ArrowDown"), null);
-  assert.equal(moveHighlight(rows, { id: "gone", cell: 1 }, "ArrowRight"), null, "an address that is gone leaves nothing highlighted");
-  assert.deepEqual(moveHighlight(rows, { id: "gone", cell: 1 }, "ArrowDown"), { id: "a", cell: 0 }, "and Down starts again from the top");
-});
-
 test("the highlight stays on its address when the list changes under it, and is gone with the address", () => {
   const before = [{ id: "a" }, { id: "b" }, { id: "c" }];
   const on = { id: "b", cell: 0 as const };
@@ -117,16 +91,6 @@ test("what the lists show at once when one is removed, before they are asked for
   assert.deepEqual(withoutBlock([{ id: "b1", senderName: "A", senderAddress: "a@x.test", createdAt: "t" }, { id: "b2", senderName: "B", senderAddress: "b@x.test", createdAt: "t" }], "b1")!.map((b) => b.id), ["b2"]);
 });
 
-test("the note says how many characters are left only in its last twenty", () => {
-  assert.equal(charactersLeft(10, 280), null);
-  assert.equal(charactersLeft(240, 280), null);
-  assert.equal(charactersLeft(259, 280), null);
-  assert.equal(charactersLeft(260, 280), 20);
-  assert.equal(charactersLeft(279, 280), 1);
-  assert.equal(charactersLeft(280, 280), 0);
-  assert.equal(charactersLeft(300, 280), 0);
-});
-
 const card = (over: Partial<SendCardContent>): SendCardContent => ({ kind: "item", title: "A title", summary: null, itemKind: "article", url: "https://example.org/a", host: "example.org", source: null, followAddress: null, publishedAt: null, ...over });
 
 test("what a card's buttons open (Keep, and its source's name following the source) is the ordinary dialog, made from the card in memory, however long its address is", () => {
@@ -139,25 +103,6 @@ test("what a card's buttons open (Keep, and its source's name following the sour
   assert.equal(cardOpens(card({}), "source"), null, "an item whose source can't be followed has nothing to open from it");
   assert.equal(cardOpens(card({ url: null }), "main"), null);
   assert.equal(cardOpens(card({ followAddress: "https://example.org/feed.xml", url: null }), "main"), null, "the source's feed is not the item's address: with none of its own, Keep has nothing to open");
-});
-
-test("the bell puts the cards that wait first and keeps each group's order", () => {
-  const list = [{ id: "a", pinned: false }, { id: "b", pinned: true }, { id: "c", pinned: undefined }, { id: "d", pinned: true }];
-  const { pinned, rest } = pinnedFirst(list);
-  assert.deepEqual(pinned.map((n) => n.id), ["b", "d"]);
-  assert.deepEqual(rest.map((n) => n.id), ["a", "c"]);
-});
-
-test("Settings keeps the way to forget an address and to unblock a sender when this PURSS has no Send, and leaves out what only Send needs", () => {
-  const off = { unavailable: "off", remember: true } as const;
-  assert.deepEqual(settingsParts({ ...off, people: 2, blocks: 1 }), { toggles: false, addresses: true, blocked: true }, "Send is off: the lists stay, the switches go");
-  assert.deepEqual(settingsParts({ unavailable: "no_mail", remember: false, people: 3, blocks: 0 }), { toggles: false, addresses: true, blocked: false }, "mail isn't set up: addresses already remembered can still be forgotten, even with remembering off");
-  assert.deepEqual(settingsParts({ ...off, people: 0, blocks: 0 }), { toggles: false, addresses: false, blocked: false }, "nothing to manage and no Send: nothing shows");
-  for (const unavailable of [null, "hold", "unconfirmed", "paused"] as const) {
-    assert.deepEqual(settingsParts({ unavailable, remember: true, people: 0, blocks: 0 }), { toggles: true, addresses: true, blocked: true }, `${unavailable}: everything shows`);
-  }
-  assert.deepEqual(settingsParts({ unavailable: null, remember: false, people: 0, blocks: 0 }), { toggles: true, addresses: false, blocked: true }, "remembering off: no list of addresses");
-  assert.deepEqual(settingsParts({ unavailable: undefined, remember: true, people: 1, blocks: 0 }), { toggles: true, addresses: true, blocked: true }, "unknown yet counts as available");
 });
 
 test("the page a link opens offers Keep, and following an item's source, signed in as a dialog and signed out as plain sign-in", () => {

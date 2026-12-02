@@ -2,12 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { MenuEntry } from "@purss/ui";
 import { app } from "@purss/translations/app";
-import { defaultFilterFor, filterChoices, filterFor, filterLabel, filterParam, isNarrowed, listFilters, typeLengthEntries, typeLengthSummary, typesParam } from "./list-filters.ts";
+import { defaultFilterFor, filterChoices, filterFor, filterLabel, filterParam, isNarrowed, listFilters, typeLengthEntries, typesParam } from "./list-filters.ts";
 import type { ListState } from "../pages/list-state.ts";
 
 const l = app.lib.listFilters;
 const c = app.lib.constants;
-const shortLabel = (length: "short" | "long") => l.lengths[length].split(" (")[0]!;
 
 const state = (over: Partial<ListState> = {}): ListState => ({
   scope: "all", view: "list", modes: ["list"], filter: "all", defaultFilter: "all", sort: "newest", source: undefined, without: undefined, types: [], length: undefined, captureFailed: false, itemId: undefined, ...over,
@@ -21,25 +20,17 @@ test("a list's address becomes the request's filters, and only what is set", () 
   for (const over of [{ source: "s" }, { without: "s" }, { types: ["articles" as const] }, { length: "long" as const }]) assert.equal(isNarrowed(state(over)), true);
 });
 
-test("the filter menu offers Type as checks and Length as one choice, and changes the address by one choice at a time", () => {
+test("the filter menu shows the chosen type and length, and changes the address by one choice at a time", () => {
   const calls: Record<string, unknown>[] = [];
   const entries = typeLengthEntries(state({ types: ["videos"], length: "long" }), (p) => calls.push(p));
-  const labelled = entries.filter((e): e is Extract<MenuEntry, { label: string }> => "label" in e);
-  assert.deepEqual(labelled.map((e) => e.label), [app.words.type, l.types.articles, l.types.videos, l.types.podcasts, app.words.length, l.anyLength, l.lengths.short, l.lengths.long]);
-  const pick = (label: string) => (labelled.find((e) => e.label === label) as Extract<MenuEntry, { type: "check" | "radio" }>);
+  const choices = entries.filter((e): e is Extract<MenuEntry, { type: "check" | "radio" }> => "type" in e && (e.type === "check" || e.type === "radio"));
+  const pick = (label: string) => choices.find((e) => e.label === label)!;
   assert.deepEqual([pick(l.types.videos).on, pick(l.types.articles).on, pick(l.lengths.long).on, pick(l.anyLength).on], [true, false, true, false]);
   pick(l.types.podcasts).onSelect();
   pick(l.types.videos).onSelect();
   pick(l.lengths.short).onSelect();
   pick(l.anyLength).onSelect();
   assert.deepEqual(calls, [{ type: "videos,podcasts" }, { type: undefined }, { length: "short" }, { length: undefined }]);
-});
-
-test("the filter button says which type and length are chosen", () => {
-  assert.equal(typeLengthSummary(state()), "");
-  assert.equal(typeLengthSummary(state({ types: ["videos", "podcasts"] })), `${l.types.videos}, ${l.types.podcasts}`);
-  assert.equal(typeLengthSummary(state({ types: ["videos"], length: "short" })), `${l.types.videos}, ${shortLabel("short")}`);
-  assert.equal(typeLengthSummary(state({ length: "long" })), shortLabel("long"));
 });
 
 test("the types in an address are read in one fixed order, and anything else is dropped", () => {

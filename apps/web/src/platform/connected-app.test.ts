@@ -54,9 +54,47 @@ type Options = {
   queued?: string;
 };
 
-/** The shell and the page faked, with every effect logged in order. */
+/** What the shell and the page did to the device and the screen: the outcome of starting, disconnecting and losing it. */
+type World = {
+  started: boolean;
+  linksOut: boolean;
+  listening: boolean;
+  /** Connections read from, and removed from, secure storage. */
+  connectionReads: number;
+  connectionForgets: number;
+  /** Whether PURSS had been told to revoke the device when secure storage was asked to forget its token. */
+  revokedBeforeForgetting: boolean | null;
+  /** Where the shell was attached: the origin, "nobody" when not connected; null before it was. */
+  attachedTo: string | null;
+  policy: string | null;
+  external: string[];
+  revoked: boolean;
+  copiesWiped: boolean;
+  downloadsRemoved: boolean;
+  lateWritesCleared: boolean;
+  itemChangesCleared: boolean;
+  hintsCleared: boolean;
+  audioStopped: boolean;
+  backgroundStopped: boolean;
+  pushForgotten: boolean;
+  noticesLeft: number;
+  addressReset: boolean;
+  rootReplaced: boolean;
+  reloaded: boolean;
+  /** Interfaces removed from the updater, and switched to, in order. */
+  removedInterfaces: string[];
+  appliedInterfaces: string[];
+  /** What the app starting again would find, taken when the installed interface was asked for. */
+  atRestart: { notice: string | null; addressReset: boolean; connectionForgotten: boolean } | null;
+};
+
+/** The shell and the page faked, recording what became of the device in a `World`. */
 function build(options: Options = {}) {
-  const log: string[] = [];
+  const world: World = {
+    started: false, linksOut: false, listening: false, connectionReads: 0, connectionForgets: 0, revokedBeforeForgetting: null, attachedTo: null, policy: null, external: [],
+    revoked: false, copiesWiped: false, downloadsRemoved: false, lateWritesCleared: false, itemChangesCleared: false, hintsCleared: false, audioStopped: false,
+    backgroundStopped: false, pushForgotten: false, noticesLeft: 0, addressReset: false, rootReplaced: false, reloaded: false, removedInterfaces: [], appliedInterfaces: [], atRestart: null,
+  };
   const store = new Map<string, string>();
   if (options.queued) store.set(QUEUE_KEY, options.queued);
   const keyValue: KeyValue = {
@@ -83,9 +121,10 @@ function build(options: Options = {}) {
     current: async () => options.running ?? { id: BUILTIN, version: "" },
     download: async () => { throw new Error("not offered"); },
     downloaded: async () => options.downloaded ?? [],
-    remove: async (id) => { log.push(`remove ${id}`); },
+    remove: async (id) => { world.removedInterfaces.push(id); },
     apply: async (id) => {
-      log.push(`apply ${id}`);
+      world.appliedInterfaces.push(id);
+      if (id === BUILTIN) world.atRestart = { notice, addressReset: world.addressReset, connectionForgotten: world.connectionForgets > 0 };
       if (options.resetFails && id === BUILTIN) { restarted(); throw new Error("plugin refused"); }
       if (id === BUILTIN) restarted();
     },
@@ -113,29 +152,33 @@ function build(options: Options = {}) {
 
   const shell: ConnectedShell = {
     device: "phone",
-    interfaceStarted: () => { log.push("started"); },
+    interfaceStarted: () => { world.started = true; },
     updater,
     storage: {
-      read: async () => { log.push("read connection"); return options.saved === undefined ? SAVED : options.saved; },
-      forget: async () => { log.push("forget connection"); if (options.storageRefuses) throw new Error("secure storage refuses"); },
+      read: async () => { world.connectionReads++; return options.saved === undefined ? SAVED : options.saved; },
+      forget: async () => {
+        world.connectionForgets++;
+        world.revokedBeforeForgetting ??= world.revoked;
+        if (options.storageRefuses) throw new Error("secure storage refuses");
+      },
     },
-    openExternal: (url) => { log.push(`open ${url}`); },
-    listen: () => { log.push("listen"); },
+    openExternal: (url) => { world.external.push(url); },
+    listen: () => { world.listening = true; },
     attach: async (conn): Promise<Attached> => {
-      log.push(`attach ${conn?.origin ?? "nobody"}`);
+      world.attachedTo = conn?.origin ?? "nobody";
       return {
         platform: shellPlatform,
         connected: conn ? {
           conn,
           policy: `policy for ${conn.origin}`,
-          downloads: { files: fakeFiles(log), connection: async () => "wifi" },
+          downloads: { files: fakeFiles(world), connection: async () => "wifi" },
           appCheck: () => { appChecks++; },
           refusedWhileClosed: async () => options.refusedWhileClosed ?? false,
           forget: {
-            stopAudio: async (player) => { log.push("stop audio"); stoppedWith = player; },
-            stopBackground: async () => { log.push("stop background"); },
-            forgetPush: async () => { log.push("forget push"); },
-            finish: () => { log.push("finish"); },
+            stopAudio: async (player) => { world.audioStopped = true; stoppedWith = player; },
+            stopBackground: async () => { world.backgroundStopped = true; },
+            forgetPush: async () => { world.pushForgotten = true; },
+            finish: () => {},
           },
         } : null,
       };
@@ -146,33 +189,33 @@ function build(options: Options = {}) {
   const page: Page = {
     origin: "https://bundled.app",
     store: keyValue,
-    sendLinksOut: () => { log.push("links out"); },
-    limitTo: (policy) => { log.push(policy); },
+    sendLinksOut: () => { world.linksOut = true; },
+    limitTo: (policy) => { world.policy = policy; },
     onShown: (listener) => { shown = listener; },
     notices: {
-      leave: (n, s) => { log.push("leave notice"); notice = n; stuckLeft = s; },
+      leave: (n, s) => { world.noticesLeft++; notice = n; stuckLeft = s; },
       take: () => notice,
       takeStuck: () => { const s = stuck; stuck = false; return s; },
     },
-    resetAddress: () => { log.push("reset address"); },
-    replaceWithRoot: () => { log.push("replace with root"); },
-    reload: () => { log.push("reload"); },
-    revokeDevice: async () => { log.push("revoke device"); if (options.unreachable) throw new Error("timeout"); },
+    resetAddress: () => { world.addressReset = true; },
+    replaceWithRoot: () => { world.rootReplaced = true; },
+    reload: () => { world.reloaded = true; },
+    revokeDevice: async () => { world.revoked = true; if (options.unreachable) throw new Error("timeout"); },
     data: {
-      wipeCopies: async () => { log.push("wipe copies"); },
+      wipeCopies: async () => { world.copiesWiped = true; },
       unsent: unsentWrites({
         notes,
-        late: { count: () => 0, clear: () => { log.push("clear late writes"); } },
-        changes: { countAll: async () => 0, clearAll: async () => { log.push("clear item changes"); } },
+        late: { count: () => 0, clear: () => { world.lateWritesCleared = true; } },
+        changes: { countAll: async () => 0, clearAll: async () => { world.itemChangesCleared = true; } },
       }),
-      clearHints: () => { log.push("clear hints"); },
+      clearHints: () => { world.hintsCleared = true; },
     },
   };
 
   return {
     shell,
     page,
-    log,
+    world,
     notes,
     seeded,
     store: keyValue,
@@ -199,14 +242,14 @@ async function setup(options: Options = {}) {
   };
 }
 
-function fakeFiles(log: string[]): DeviceFiles {
+function fakeFiles(world: World): DeviceFiles {
   return {
     download: async () => { throw new Error("no network"); },
     list: async () => [],
     writeText: async () => 0,
     readText: async () => null,
     readBytes: async () => null,
-    remove: async () => { log.push("remove downloads"); },
+    remove: async () => { world.downloadsRemoved = true; },
     uri: async (name) => name,
   };
 }
@@ -227,9 +270,19 @@ beforeEach(() => {
 });
 afterEach(() => { mock.restoreAll(); });
 
+/** Let what the app started run: the fake shell answers at once, so a few turns of the event loop are all it takes. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** Wait for something the app does on its own, however many turns it takes; only a hang ends the wait. */
+async function until(done: () => boolean): Promise<void> {
+  for (let turns = 0; !done(); turns++) {
+    if (turns > 10_000) throw new Error("the app never did what the test waited for");
+    await settle();
+  }
+}
+
 test("a saved connection starts the app connected: the shell is attached to it and PURSS's policy limits the page", async () => {
   const a = await setup();
-  assert.deepEqual(a.log, ["started", "links out", "listen", "read connection", `attach ${ORIGIN}`, `policy for ${ORIGIN}`]);
+  assert.deepEqual([a.world.started, a.world.linksOut, a.world.listening, a.world.attachedTo, a.world.policy], [true, true, true, ORIGIN, `policy for ${ORIGIN}`]);
   assert.equal(a.screen, null);
   assert.equal(a.platform.connection?.origin, ORIGIN);
   assert.equal(a.platform.connection?.device, "phone");
@@ -237,22 +290,21 @@ test("a saved connection starts the app connected: the shell is attached to it a
   assert.ok(a.platform.downloads && a.platform.interfaceUpdates, "downloads and interface updates are on while connected");
   assert.equal(a.platform.keepsOtherAccountsUnsent, true, "the apps keep other accounts' unsent changes");
   assert.equal(a.appChecks(), 1, "the app's own new versions are looked for at start");
-  await new Promise((r) => setImmediate(r));
-  assert.ok(requests.includes("/api/app/bundle"), "PURSS is asked for an interface");
+  await until(() => requests.includes("/api/app/bundle"));
 });
 
 test("an app that isn't connected shows the first screen with the last notice, and takes no part in PURSS", async () => {
   const none = await setup({ saved: null, notice: "You were disconnected", downloaded: [{ id: "old", version: "1" }, { id: BUILTIN, version: "" }] });
-  assert.deepEqual(none.log.slice(0, 5), ["started", "links out", "listen", "read connection", "attach nobody"]);
-  assert.ok(!none.log.some((l) => l.startsWith("policy")), "no connection, no policy");
+  assert.equal(none.world.attachedTo, "nobody");
+  assert.equal(none.world.policy, null, "no connection, no policy");
   assert.equal(none.screen, "first screen: You were disconnected");
   assert.equal(none.platform.connection, null);
   assert.equal(none.platform.downloads, null);
   assert.equal(none.platform.interfaceUpdates, null);
   assert.equal(none.platform.publicOrigin(), "https://bundled.app");
   assert.equal(none.platform.keepsOtherAccountsUnsent, true);
-  await new Promise((r) => setImmediate(r));
-  assert.ok(none.log.includes("remove old"), "a server's interface outlives no connection");
+  await until(() => none.world.removedInterfaces.length > 0);
+  assert.deepEqual(none.world.removedInterfaces, ["old"], "a server's interface outlives no connection; the installed one stays");
   const res = await none.platform.transport.fetch("/api/session", {});
   assert.equal(res.status, 401);
   assert.equal(((await res.json()) as { error: { code: string } }).error.code, "device_signed_out");
@@ -264,24 +316,24 @@ test("links to other sites go to the shell's browser, and only web addresses", a
   a.platform.openExternal("https://example.com/a");
   a.platform.openExternal("javascript:alert(1)");
   a.platform.openExternal("file:///etc/passwd");
-  assert.deepEqual(a.log.filter((l) => l.startsWith("open ")), ["open https://example.com/a"]);
+  assert.deepEqual(a.world.external, ["https://example.com/a"]);
 });
 
 test("a connection that couldn't be removed last time is tried once more and never used", async () => {
   const a = await setup({ stuck: true, notice: "stuck" });
-  assert.deepEqual(a.log.slice(0, 5), ["started", "links out", "listen", "forget connection", "attach nobody"]);
-  assert.ok(!a.log.includes("read connection"), "the stuck token is not read, it would only be refused again");
+  assert.deepEqual([a.world.connectionForgets, a.world.connectionReads, a.world.attachedTo], [1, 0, "nobody"], "the stuck token is removed again, not read: it would only be refused again");
   assert.equal(a.screen, "first screen: stuck");
 });
 
 test("a downloaded interface waiting for this start takes over before anything is shown", async () => {
   const faked = build({ running: { id: "current", version: "1" }, downloaded: [{ id: "next", version: "2" }], queued: "next" });
-  const outcome = await Promise.race([
-    startConnectedApp(faked.shell, faked.page).then(() => "started"),
-    new Promise<string>((resolve) => setTimeout(() => resolve("still starting"), 50)),
-  ]);
-  assert.equal(outcome, "still starting", "the page reloads into the downloaded interface, so start-up never finishes");
-  assert.deepEqual(faked.log, ["started", "apply next"], "nothing of the shell starts before it");
+  let finished = false;
+  void startConnectedApp(faked.shell, faked.page).then(() => { finished = true; });
+  await until(() => faked.world.appliedInterfaces.length > 0);
+  await settle();
+  assert.deepEqual(faked.world.appliedInterfaces, ["next"]);
+  assert.equal(finished, false, "the page reloads into the downloaded interface, so start-up never finishes");
+  assert.deepEqual([faked.world.attachedTo, faked.world.listening, faked.world.linksOut, faked.world.connectionReads], [null, false, false, 0], "nothing of the shell starts before it");
 });
 
 test("disconnecting tells PURSS, removes everything the app kept, leaves the notice and starts again at the installed interface", async () => {
@@ -290,12 +342,12 @@ test("disconnecting tells PURSS, removes everything the app kept, leaves the not
   const made = a.platform.createPlayerBackend();
   await a.connection().disconnect();
   await a.restarted;
-  const log = a.log.slice(a.log.indexOf("revoke device"));
-  assert.equal(log[0], "revoke device");
-  for (const effect of ["stop audio", "forget connection", "stop background", "wipe copies", "clear late writes", "clear item changes", "remove downloads", "forget push", "clear hints"]) {
-    assert.ok(log.includes(effect), effect);
-  }
-  assert.deepEqual(log.slice(-4), ["leave notice", "finish", "reset address", `apply ${BUILTIN}`], "the notice is left before the app starts again");
+  const w = a.world;
+  assert.deepEqual([w.revoked, w.revokedBeforeForgetting], [true, true], "PURSS is told while the app still holds its token");
+  assert.deepEqual([w.connectionForgets, w.audioStopped, w.backgroundStopped, w.copiesWiped, w.lateWritesCleared, w.itemChangesCleared, w.downloadsRemoved, w.pushForgotten, w.hintsCleared],
+    [1, true, true, true, true, true, true, true, true]);
+  assert.deepEqual(w.atRestart, { notice: forgot.disconnected, addressReset: true, connectionForgotten: true }, "the notice is left and the address reset before the app starts again");
+  assert.deepEqual(w.appliedInterfaces, [BUILTIN]);
   assert.deepEqual(a.leftNotice(), { notice: forgot.disconnected, stuck: false });
   assert.equal(a.store.get(QUEUE_KEY), null, "the next PURSS decides on its own interface");
   assert.equal(a.stoppedWith(), made, "the sound that stops is the backend the page made");
@@ -305,10 +357,8 @@ test("disconnecting while PURSS can't be reached still removes everything, and s
   const a = await setup({ unreachable: true });
   await a.connection().disconnect();
   await a.restarted;
-  assert.ok(a.log.includes("clear late writes"));
-  assert.ok(a.log.includes("clear item changes"));
+  assert.deepEqual([a.world.lateWritesCleared, a.world.itemChangesCleared, a.world.copiesWiped], [true, true, true]);
   assert.equal(a.notes.snapshot().length, 0, "the unsent highlights and notes went too");
-  assert.ok(a.log.includes("wipe copies"));
   assert.deepEqual(a.leftNotice(), { notice: forgot.unreachable, stuck: false });
 });
 
@@ -316,10 +366,11 @@ test("a lost device keeps the unsent highlights and notes, and the notice says h
   const a = await setup();
   a.connection().lost();
   await a.restarted;
-  assert.ok(!a.log.includes("clear late writes"), "unsent positions and progress stay");
-  assert.ok(a.log.includes("clear item changes"), "changes to items are not the person's own writing: they go");
+  const w = a.world;
+  assert.equal(w.lateWritesCleared, false, "unsent positions and progress stay");
+  assert.equal(w.itemChangesCleared, true, "changes to items are not the person's own writing: they go");
   assert.equal(a.notes.snapshot().length, 3, "unsent writing is the person's own");
-  for (const effect of ["wipe copies", "remove downloads", "forget connection", "stop background", "forget push"]) assert.ok(a.log.includes(effect), effect);
+  assert.deepEqual([w.copiesWiped, w.downloadsRemoved, w.connectionForgets, w.backgroundStopped, w.pushForgotten], [true, true, 1, true, true]);
   assert.deepEqual(a.leftNotice(), { notice: forgot.lost(forgot.unsentKept(3, 0)), stuck: false });
   assert.equal(a.stoppedWith(), null, "no sound was started by the page");
 });
@@ -339,8 +390,7 @@ test("however many times the device is lost or disconnected, it is forgotten onc
   a.connection().lost();
   await a.connection().disconnect();
   await a.restarted;
-  assert.equal(a.log.filter((l) => l === "forget connection").length, 1);
-  assert.equal(a.log.filter((l) => l === "leave notice").length, 1);
+  assert.deepEqual([a.world.connectionForgets, a.world.noticesLeft], [1, 1]);
   assert.equal(a.leftNotice().notice, forgot.lost(forgot.unsentKept(3, 0)), "the first reason stands");
 });
 
@@ -351,8 +401,7 @@ test("PURSS refusing the device on the event stream loses it", async () => {
   await a.restarted;
   stop();
   assert.ok(requests.includes("/api/events"));
-  assert.ok(!a.log.includes("clear late writes"), "lost, not disconnected");
-  assert.ok(a.log.includes("clear item changes"));
+  assert.deepEqual([a.world.lateWritesCleared, a.world.itemChangesCleared], [false, true], "lost, not disconnected");
   assert.equal(a.leftNotice().notice, forgot.lost(forgot.unsentKept(3, 0)));
 });
 
@@ -361,16 +410,16 @@ test("the background job finding the token refused while the app was closed lose
   await a.restarted;
   assert.equal(a.leftNotice().notice, forgot.lost(forgot.unsentKept(3, 0)));
   const quiet = await setup({ refusedWhileClosed: false });
-  await new Promise((r) => setImmediate(r));
-  assert.ok(!quiet.log.includes("leave notice"));
+  await settle();
+  assert.equal(quiet.world.noticesLeft, 0);
 });
 
 test("when the installed interface can't be restored the page loads the root afresh", async () => {
   const a = await setup({ resetFails: true });
   a.connection().lost();
   await a.restarted;
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(a.log.slice(-3), ["reset address", `apply ${BUILTIN}`, "replace with root"]);
+  await until(() => a.world.rootReplaced);
+  assert.deepEqual([a.world.addressReset, a.world.appliedInterfaces, a.world.rootReplaced], [true, [BUILTIN], true]);
 });
 
 test("coming back to the app looks for new versions, and an hour away takes the queued interface unless something is playing", async () => {
@@ -380,16 +429,16 @@ test("coming back to the app looks for new versions, and an hour away takes the 
   a.store.set(QUEUE_KEY, "next");
   backend.playing = true;
   a.shown(AWAY_MS);
-  await new Promise((r) => setImmediate(r));
+  await settle();
   assert.equal(a.appChecks(), 2, "each return looks for a new version of the app");
-  assert.ok(!a.log.includes("apply next"), "a reload would stop the player");
+  assert.deepEqual(a.world.appliedInterfaces, [], "a reload would stop the player");
   backend.playing = false;
   a.shown(AWAY_MS - 1);
-  await new Promise((r) => setImmediate(r));
-  assert.ok(!a.log.includes("apply next"), "not away long enough");
+  await settle();
+  assert.deepEqual(a.world.appliedInterfaces, [], "not away long enough");
   a.shown(AWAY_MS);
-  await new Promise((r) => setImmediate(r));
-  assert.ok(a.log.includes("apply next"));
+  await until(() => a.world.appliedInterfaces.length > 0);
+  assert.deepEqual(a.world.appliedInterfaces, ["next"]);
   assert.equal(a.appChecks(), 4);
 });
 
@@ -398,5 +447,5 @@ test("the offline host is the app's own: always installed, and an update reloads
   assert.equal(a.platform.offline.installed(), true);
   assert.equal(await a.platform.offline.start(), true);
   a.platform.offline.applyUpdate();
-  assert.ok(a.log.includes("reload"));
+  assert.equal(a.world.reloaded, true);
 });

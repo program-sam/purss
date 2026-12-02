@@ -92,22 +92,20 @@ test("the official server's update is downloaded without a question and takes ov
   assert.equal(await s.restart(), false, "once switched, a start is a plain start");
 });
 
-test("an interface that is switched to but rolled back isn't switched to again at every start", async () => {
+test("a queued interface that was rolled back isn't switched to again at every start, and disconnecting forgets it", async () => {
   const s = setup({ offer: offerOf(2, 100), official: true });
   await s.updates.check();
   s.updater.apply = async (id) => { s.updater.calls.push(`apply ${id}`); }; // the plugin rolls back: the installed one stays
   assert.equal(await s.restart(), true);
   assert.equal(await s.restart(), false);
   assert.equal(s.updater.calls.filter((c) => c.startsWith("apply")).length, 1);
-});
 
-test("disconnecting forgets the queued interface, and the next start without a connection removes the downloads", async () => {
-  const s = setup({ offer: offerOf(2, 100), official: true });
-  await s.updates.check();
-  forgetQueued(s.store);
-  assert.equal(await s.restart(), false);
-  await removeDownloads(s.updater);
-  assert.deepEqual(s.updater.bundles, []);
+  const disconnected = setup({ offer: offerOf(2, 100), official: true });
+  await disconnected.updates.check();
+  forgetQueued(disconnected.store);
+  assert.equal(await disconnected.restart(), false);
+  await removeDownloads(disconnected.updater);
+  assert.deepEqual(disconnected.updater.bundles, [], "the next start without a connection removes the downloads");
 });
 
 test("another server is asked about once; no download before the answer, and the answer is remembered per server", async () => {
@@ -128,39 +126,37 @@ test("another server is asked about once; no download before the answer, and the
   assert.deepEqual(refused.updater.calls, []);
 });
 
-test("refusing after an update was installed brings back the installed interface at the next start", async () => {
+test("refusing an update brings back the installed interface at the next start, or drops the update still downloading or waiting", async () => {
   const offer = offerOf(2, 100);
-  const s = setup({ offer, consent: { [ORIGIN]: "yes" } });
-  await s.updates.check();
-  await s.restart();
-  assert.equal(s.updater.running.version, offer.version);
-  await s.updates.answer(false);
-  assert.equal(s.updater.running.version, offer.version, "not while the app runs");
-  await s.restart();
-  assert.equal(s.updater.running.id, BUILTIN);
-});
+  const installed = setup({ offer, consent: { [ORIGIN]: "yes" } });
+  await installed.updates.check();
+  await installed.restart();
+  assert.equal(installed.updater.running.version, offer.version);
+  await installed.updates.answer(false);
+  assert.equal(installed.updater.running.version, offer.version, "not while the app runs");
+  await installed.restart();
+  assert.equal(installed.updater.running.id, BUILTIN);
 
-test("refusing while the update is still downloading drops it once the download ends", async () => {
-  const s = setup({ offer: offerOf(2, 100), consent: { [ORIGIN]: "yes" } });
+  const downloading = setup({ offer, consent: { [ORIGIN]: "yes" } });
   let finish!: () => void;
-  const download = s.updater.download;
-  s.updater.download = async (o) => { await new Promise<void>((r) => { finish = r; }); return download(o); };
-  const first = s.updates.check();
-  await new Promise((r) => setTimeout(r, 0));
-  const refused = s.updates.answer(false);
+  let started!: () => void;
+  const begun = new Promise<void>((resolve) => { started = resolve; });
+  const download = downloading.updater.download;
+  downloading.updater.download = async (o) => { started(); await new Promise<void>((resolve) => { finish = resolve; }); return download(o); };
+  const first = downloading.updates.check();
+  await begun;
+  const refused = downloading.updates.answer(false);
   finish();
   await Promise.all([first, refused]);
-  assert.equal(s.updates.state().consent, "no");
-  assert.equal(await s.restart(), false);
-  assert.deepEqual(s.updater.bundles, []);
-});
+  assert.equal(downloading.updates.state().consent, "no");
+  assert.equal(await downloading.restart(), false);
+  assert.deepEqual(downloading.updater.bundles, [], "dropped once the download ended");
 
-test("refusing while an update waits drops it", async () => {
-  const s = setup({ offer: offerOf(2, 100), consent: { [ORIGIN]: "yes" } });
-  await s.updates.check();
-  await s.updates.answer(false);
-  assert.equal(await s.restart(), false);
-  assert.deepEqual(s.updater.bundles, []);
+  const waiting = setup({ offer, consent: { [ORIGIN]: "yes" } });
+  await waiting.updates.check();
+  await waiting.updates.answer(false);
+  assert.equal(await waiting.restart(), false);
+  assert.deepEqual(waiting.updater.bundles, []);
 });
 
 test("a server without an update, or with one for other native code, brings back the installed interface", async () => {
@@ -188,34 +184,29 @@ test("a newer build replaces the waiting one, and older downloads are removed", 
   assert.equal(s.updater.running.version, offerOf(2, 200).version);
 });
 
-test("the same build running already: nothing to download", async () => {
+test("nothing is downloaded when the build already runs, failed to start before, or the server doesn't answer", async () => {
   const offer = offerOf(2, 100);
-  const s = setup({ offer, official: true });
-  await s.updates.check();
-  await s.restart();
-  s.updater.calls = [];
-  await s.updates.check();
-  assert.deepEqual(s.updater.calls, []);
+  const running = setup({ offer, official: true });
+  await running.updates.check();
+  await running.restart();
+  running.updater.calls = [];
+  await running.updates.check();
+  assert.deepEqual(running.updater.calls, [], "the same build is running already");
+
+  const failed = setup({ offer, official: true });
+  failed.updater.failure = offer.version;
+  await failed.updates.check();
+  assert.deepEqual(failed.updater.calls, []);
+  await failed.updates.check();
+  assert.deepEqual(failed.updater.calls, [], "remembered after the plugin forgot it");
+
+  const down = setup({ offer: "down", official: true });
+  await down.updates.check();
+  assert.deepEqual(down.updater.calls, []);
+  assert.equal(await down.restart(), false);
 });
 
-test("a build that failed to start is never tried again", async () => {
-  const offer = offerOf(2, 100);
-  const s = setup({ offer, official: true });
-  s.updater.failure = offer.version;
-  await s.updates.check();
-  assert.deepEqual(s.updater.calls, []);
-  await s.updates.check();
-  assert.deepEqual(s.updater.calls, [], "remembered after the plugin forgot it");
-});
-
-test("no answer from the server changes nothing", async () => {
-  const s = setup({ offer: "down", official: true });
-  await s.updates.check();
-  assert.deepEqual(s.updater.calls, []);
-  assert.equal(await s.restart(), false);
-});
-
-test("a waiting update takes over when the app is shown after an hour away, never while something plays", async () => {
+test("a waiting update takes over when the app is shown after an hour away, never while something plays; the server is asked again only every half hour", async () => {
   const s = setup({ offer: offerOf(2, 100), official: true });
   await s.updates.check();
   await s.updates.shown(AWAY_MS - 1);
@@ -227,19 +218,17 @@ test("a waiting update takes over when the app is shown after an hour away, neve
   await playing.updates.check();
   await playing.updates.shown(AWAY_MS * 5);
   assert.ok(!playing.updater.calls.includes("apply b1"));
+
+  const quiet = setup({ offer: null, official: true });
+  await quiet.updates.check();
+  await quiet.updates.shown(0);
+  assert.equal(quiet.asked.length, 1);
+  quiet.advance(30 * 60_000);
+  await quiet.updates.shown(0);
+  assert.equal(quiet.asked.length, 2);
 });
 
-test("shown again: the server is asked again only every half hour", async () => {
-  const s = setup({ offer: null, official: true });
-  await s.updates.check();
-  await s.updates.shown(0);
-  assert.equal(s.asked.length, 1);
-  s.advance(30 * 60_000);
-  await s.updates.shown(0);
-  assert.equal(s.asked.length, 2);
-});
-
-test("screens made for a newer app say so, unless the person refused this server's updates", async () => {
+test("screens made for a newer app say so, unless the person refused this server's updates; refusing stops asking for one at once", async () => {
   assert.equal(needsNewerAppFor(offerOf(3, 100), 2, "yes"), true);
   assert.equal(needsNewerAppFor(offerOf(3, 100), 2, null), true, "updating the app doesn't wait for the question");
   assert.equal(needsNewerAppFor(offerOf(3, 100), 2, "no"), false, "a newer app wouldn't install them either");
@@ -256,14 +245,12 @@ test("screens made for a newer app say so, unless the person refused this server
   s.advance(60 * 60_000);
   await s.updates.check();
   assert.equal(s.updates.state().needsNewerApp, false, "the server went back to screens that fit");
-});
 
-test("refusing this server's updates stops asking for a newer app at once, offline too", async () => {
-  const s = setup({ offer: offerOf(3, 100) });
-  await s.updates.check();
-  assert.equal(s.updates.state().needsNewerApp, true);
-  s.setOffer("down");
-  await s.updates.answer(false);
-  assert.equal(s.updates.state().consent, "no");
-  assert.equal(s.updates.state().needsNewerApp, false);
+  const refusing = setup({ offer: offerOf(3, 100) });
+  await refusing.updates.check();
+  assert.equal(refusing.updates.state().needsNewerApp, true);
+  refusing.setOffer("down");
+  await refusing.updates.answer(false);
+  assert.equal(refusing.updates.state().consent, "no");
+  assert.equal(refusing.updates.state().needsNewerApp, false, "refusing this server's updates stops asking for a newer app at once, offline too");
 });

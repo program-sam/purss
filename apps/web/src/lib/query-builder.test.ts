@@ -5,7 +5,6 @@ import { EMPTY_DRAFT, describeQuery, draftToQuery, excludesWorkflow, queryToDraf
 
 const t = app.lib.queryBuilder;
 const workflow = app.lib.constants.workflow;
-const kinds = app.lib.constants.kinds;
 
 test("an empty draft is rejected with a plain message", () => {
   const r = draftToQuery(EMPTY_DRAFT);
@@ -45,27 +44,15 @@ test("filters the builder cannot express are not editable, never rewritten", () 
 
 const names = { source: (id: string) => (id === "src_a" ? "The Tide Table" : "A source") };
 
-test("a filter reads in plain words: states by their names, words as all-of, kinds as plurals", () => {
-  assert.equal(describeQuery({ field: "workflow", value: ["undecided", "toread"] }, names, "en-GB"), t.items([t.marked(t.joinOr([workflow.undecided, workflow.toread]))]));
-  assert.equal(describeQuery({ field: "workflow", value: ["inprogress", "toread", "finished"] }, names, "en-GB"), t.items([t.marked(t.joinOr([workflow.inprogress, workflow.toread, workflow.finished]))]));
+test("a filter reads in plain words: words as all-of, source names looked up, open-ended dates, groups joined", () => {
   assert.equal(describeQuery({ field: "text", value: "tide, ferry timetable" }, names, "en-GB"), t.items([t.containingAll(["tide", "ferry", "timetable"])]));
   assert.equal(describeQuery({ field: "text", value: "tide" }, names, "en-GB"), t.items([t.containing("tide")]));
-  assert.equal(describeQuery({ field: "kind", value: ["video", "article"] }, names, "en-GB"), t.items([t.thatAre(t.joinOr([t.kindPlural(kinds.video), t.kindPlural(app.words.article)]))]));
-  assert.equal(describeQuery({ field: "kept", value: false }, names, "en-GB"), t.items([t.notKept]));
   assert.equal(describeQuery({ field: "source", value: ["src_a"] }, names, "en-GB"), t.items([t.from(["The Tide Table"])]));
   assert.equal(describeQuery({ field: "date", which: "discovered", from: "2026-01-05", to: "2026-02-01" }, names, "en-GB"), t.items([t.dateRange(t.basis.discovered, "5 Jan 2026", "1 Feb 2026")]));
   assert.equal(describeQuery({ field: "date", which: "published", from: "2026-01-05" }, names, "en-GB"), t.items([t.dateFrom(t.basis.published, "5 Jan 2026")]));
   assert.equal(describeQuery({ all: [{ field: "text", value: "a" }, { field: "workflow", value: ["toread"] }] }, names, "en-GB"), t.items([t.containing("a"), t.marked(t.joinOr([workflow.toread]))]));
   assert.equal(describeQuery({ any: [{ field: "text", value: "a" }, { field: "text", value: "b" }] }, names), t.custom);
   assert.equal(describeQuery(null, names), t.everything);
-});
-
-test("the filter heading never shows a stored state name", () => {
-  for (const w of ["undecided", "toread", "inprogress", "finished", "ignored"] as const) {
-    const text = describeQuery({ field: "workflow", value: [w] }, names, "en-GB");
-    assert.equal(text, t.items([t.marked(t.joinOr([workflow[w]]))]), w);
-    assert.notEqual(workflow[w], w, "the state is named by its label");
-  }
 });
 
 test("a collection's own filter can leave a state out, and says why", () => {

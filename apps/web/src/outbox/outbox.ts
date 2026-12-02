@@ -431,8 +431,12 @@ export class Outbox {
   settled(): Promise<void> { return this.running ?? Promise.resolve(); }
 
   /** Send everything now, including changes that were waiting out a pause after a fault. */
-  sendNow(): Promise<void> {
-    for (const e of this.mem) e.notBefore = 0;
+  async sendNow(): Promise<void> {
+    // The wait is cleared on disk too: the pass reads the entries back from the device before sending.
+    const waiting = this.mem.filter((e) => e.notBefore > 0 && !this.gone.has(e.id));
+    for (const e of waiting) e.notBefore = 0;
+    this.puts++;
+    try { await Promise.all(waiting.map((e) => this.store.put(e).catch(() => undefined))); } finally { this.puts--; }
     this.resume();
     return this.running ?? Promise.resolve();
   }

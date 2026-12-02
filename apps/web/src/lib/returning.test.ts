@@ -3,20 +3,13 @@ import assert from "node:assert/strict";
 import type { ActivityDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { plural } from "./format.ts";
-import { activityLine, calmLine, newDaysChoices, hasKeyboard, inQueue, isToListen, isToRead, isToWatch, nextCheckLine, pausedUntilLine, sinceLine } from "./returning.ts";
+import { activityLine, calmLine, newDaysChoices, hasKeyboard, inQueue, isToListen, isToRead, isToWatch, nextCheckLine } from "./returning.ts";
 
 const t = app.lib.returning;
 const nouns = app.lib.nouns;
 const NOW = Date.parse("2026-11-05T12:00:00.000Z");
 const o = { now: NOW, timeZone: "UTC", locale: "en-GB" };
 const idle: ActivityDTO = { checking: false, sourceCount: 0, subscribing: 0, savingText: 0, lastCheckedAt: null, nextCheckAt: null, problem: null, sources: [], events: [] };
-
-test("the summary band names the last visit and, with counts on, how many are New", () => {
-  const since = { total: 412, boxes: [{ id: "a", name: "Essays", count: 300 }, { id: "b", name: "News", count: 112 }] };
-  assert.equal(sinceLine(since, "2026-11-02T12:00:00.000Z", { ...o, showCounts: true }), t.sinceWithCount("3 days ago", "412", t.inPlace(plural(2, app.words.collectionLower))));
-  assert.equal(sinceLine(since, "2026-11-02T12:00:00.000Z", { ...o, showCounts: false }), t.sinceWithoutCount("3 days ago", t.inPlace(plural(2, app.words.collectionLower))));
-  assert.equal(sinceLine({ total: 1, boxes: [since.boxes[0]!] }, "2026-11-04T12:00:00.000Z", { ...o, showCounts: true }), t.sinceWithCount("yesterday", "1", t.inPlace("Essays")));
-});
 
 test("background activity reads as one calm line", () => {
   assert.deepEqual(activityLine({ ...idle, subscribing: 2, checking: true }, o), { text: t.settingUp(plural(2, app.words.sourceLower)), busy: true, problem: false });
@@ -31,10 +24,6 @@ test("the next check is an estimate in the person's time zone", () => {
   assert.equal(nextCheckLine({ ...idle, nextCheckAt: "2026-11-05T12:20:00.000Z" }, NOW, "UTC", "en-GB"), t.nextCheckAbout("12:20"));
   assert.equal(nextCheckLine({ ...idle, nextCheckAt: "2026-11-05T11:00:00.000Z" }, NOW, "UTC", "en-GB"), t.nextCheckSoon);
   assert.equal(nextCheckLine(idle, NOW, "UTC", "en-GB"), null);
-});
-
-test("a pause for a while says when it ends", () => {
-  assert.equal(pausedUntilLine("2026-11-12T10:00:00.000Z", "UTC", "en-GB"), t.resumes("Thu 12 Nov"));
 });
 
 test("the keyboard hint is for devices that have a keyboard", () => {

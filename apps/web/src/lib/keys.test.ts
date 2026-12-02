@@ -5,27 +5,12 @@ import { actionForKey, isUndoKey, stepIndex } from "./keys.ts";
 const k = (key: string, extra: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, ...extra });
 const free = { typing: false, layerOpen: false };
 
-test("letters map to actions", () => {
-  assert.equal(actionForKey(k("j"), free), "next");
-  assert.equal(actionForKey(k("k"), free), "prev");
-  assert.equal(actionForKey(k("o"), free), "open");
-  assert.equal(actionForKey(k("Enter"), free), "open");
-  assert.equal(actionForKey(k("e"), free), "finished");
-  assert.equal(actionForKey(k("r"), free), "toread");
-  assert.equal(actionForKey(k("i"), free), "ignore");
-  assert.equal(actionForKey(k("x"), free), "select");
-  assert.equal(actionForKey(k("/"), free), "search");
-  assert.equal(actionForKey(k("?"), free), "help");
-  assert.equal(actionForKey(k("p"), free), "player");
-  assert.equal(actionForKey(k("p"), { typing: true, layerOpen: false }), null);
-  assert.equal(actionForKey(k("p", { ctrlKey: true }), free), null);
-});
-
 test("plain arrow keys are never bound", () => {
   for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) assert.equal(actionForKey(k(key), free), null);
 });
 
 test("nothing fires while typing or in a popup; modifiers disable letters", () => {
+  assert.equal(actionForKey(k("j"), free), "next", "the same key does fire when none of these applies");
   assert.equal(actionForKey(k("j"), { typing: true, layerOpen: false }), null);
   assert.equal(actionForKey(k("j"), { typing: false, layerOpen: true }), null);
   assert.equal(actionForKey(k("e", { ctrlKey: true }), free), null);

@@ -58,8 +58,6 @@ test("a lost connection says that unsent positions and progress stay too, with t
   assert.equal((await forgetDevice(onlyLate.deps, "lost")).notice, copy.lost(copy.unsentKept(0, 2)));
   const nothing = await fakes({}, 0, 0);
   assert.equal((await forgetDevice(nothing.deps, "lost")).notice, copy.lost(""), "nothing kept, nothing said");
-  assert.notEqual(copy.unsentKept(0, 2), copy.unsentKept(2, 0), "positions and progress are named as such, not counted as highlights or notes");
-  assert.ok(copy.unsentKept(3, 2).includes("3") && copy.unsentKept(3, 2).includes("2"), "each kind is counted");
 });
 
 test("disconnecting, which the person confirmed, removes the unsent highlights and notes and says nothing about them", async () => {

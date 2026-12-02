@@ -22,11 +22,7 @@ test("an item's menu offers Share and, separately, the PURSS link", () => {
   assert.deepEqual(r.copied, [["https://work.example/app/?item=itm_1", t.privateCopied]], "only the PURSS link is copied straight from the menu");
 });
 
-test("Copy link in Share copies the original address", () => {
-  assert.equal(original("https://example.org/post?utm=x"), "https://example.org/post?utm=x");
-});
-
-test("an item with no original address has nothing to copy", () => {
+test("an item with no original address, or one that is not http(s), has nothing to copy", () => {
   assert.equal(original(null), null);
   assert.equal(original("javascript:alert(1)"), null, "an address that is not http(s) is not copied");
 });

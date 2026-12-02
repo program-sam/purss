@@ -32,6 +32,25 @@ class FakeBackend implements PlayerBackend {
 const media: ItemMedia = { url: "https://cdn.example.org/a.mp3", kind: "audio", type: "audio/mpeg", length: null };
 const item = (over: Partial<PlayableItem> = {}): PlayableItem => ({ id: "itm_1", title: "Episode", sourceTitle: "Slow Radio", imageUrl: "https://img.example.org/c.jpg", media, playback: null, workflow: "undecided", workflowRevision: 0, ...over });
 const tick = () => new Promise((r) => setImmediate(r));
+/** Wait for something the player does on its own; only a hang (it never happens) ends the wait. */
+async function until(done: () => boolean): Promise<void> {
+  for (let turns = 0; !done(); turns++) {
+    if (turns > 10_000) throw new Error("the player never did what the test waited for");
+    await tick();
+  }
+}
+/** Wait until what `read` shows has stopped changing for a few turns of the event loop: the player has nothing more in flight. */
+async function quiet(read: () => unknown): Promise<void> {
+  let last = "";
+  let same = 0;
+  for (let turns = 0; same < 3; turns++) {
+    if (turns > 10_000) throw new Error("the player never settled");
+    await tick();
+    const now = JSON.stringify(read());
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+}
 
 function make(opts: { now?: () => number; playbackNow?: () => number; setPlaybackWorkflow?: PlayerDeps["setPlaybackWorkflow"] } = {}) {
   const backend = new FakeBackend();
@@ -255,7 +274,8 @@ test("the end reached while In progress is still being saved finishes the item o
   await s.end();
   held = false;
   open!();
-  for (let i = 0; i < 5; i++) await tick();
+  await until(() => s.sent().length >= 2);
+  await tick();
   assert.deepEqual(s.sent().map((c) => c.to), ["inprogress", "finished"]);
   await s.player.close();
 });
@@ -595,7 +615,10 @@ function queued(items: Record<string, PlayableItem | null>, opts: { now?: () => 
     savePosition: async (itemId, position) => { saves.push({ itemId, position }); },
     nextItem: async (id) => { asked.push(id); await opts.gate?.(); if (!(id in items)) throw new Error("offline"); return items[id]!; },
   });
-  const end = async () => { backend.set({ ...backend.state(), position: 600, playing: false, ended: true }); for (let i = 0; i < 6; i++) await tick(); };
+  const end = async () => {
+    backend.set({ ...backend.state(), position: 600, playing: false, ended: true });
+    await quiet(() => [player.getSnapshot().now?.itemId, saves.length, asked.length, backend.loaded?.source.url, backend.state()]);
+  };
   return { backend, player, saves, asked, end };
 }
 
@@ -646,7 +669,7 @@ test("with no list, a pause, the sleep timer, closing, or another item opened me
     const doing = act === "pause" ? q.player.pause() : act === "close" ? q.player.close() : q.player.open(item({ id: "chosen" }));
     release();
     await doing;
-    for (let i = 0; i < 6; i++) await tick();
+    await quiet(() => [q.player.getSnapshot().now?.itemId, q.backend.loaded?.source.url, q.backend.state()]);
     assert.notEqual(q.player.getSnapshot().now?.itemId, "itm_2", act);
   }
 
@@ -672,7 +695,7 @@ test("the finished item is marked before the next one starts", async () => {
   await player.open(item({ workflow: "toread", playback: { positionSeconds: 560, durationSeconds: 600, updatedAt: "" } }), { queue: ["itm_2"] });
   for (let i = 0; i < 40; i++) { time += 1000; backend.set({ ...backend.state(), position: 560 + i + 1 }); }
   backend.set({ ...backend.state(), playing: false, ended: true });
-  for (let i = 0; i < 12; i++) await tick();
+  await until(() => order.at(-1) === "next itm_2");
   assert.equal(order.at(-1), "next itm_2");
   assert.ok(order.indexOf("itm_1 finished") >= 0 && order.indexOf("itm_1 finished") < order.indexOf("next itm_2"));
 });
@@ -685,15 +708,14 @@ test("a pause while the next item is being prepared stops it from starting", asy
   const player = new Player({ backend, savePosition: async () => {}, nextItem: async (id) => item({ id }), deviceCopy: () => (asked++ ? copies : Promise.resolve(null)) });
   await player.open(item(), { queue: ["itm_2"] });
   backend.set({ ...backend.state(), position: 600, playing: false, ended: true });
-  for (let i = 0; i < 8; i++) await tick();
-  assert.equal(asked, 2, "its download is being looked for");
+  await until(() => asked === 2);
   player.pause();
   release();
-  for (let i = 0; i < 8; i++) await tick();
-  assert.equal(player.getSnapshot().now?.itemId, "itm_1");
+  await quiet(() => [player.getSnapshot().now?.itemId, backend.state()]);
+  assert.equal(player.getSnapshot().now?.itemId, "itm_1", "its download was being looked for, and the pause stopped it");
   // Played to its end again, the same next one starts.
   backend.set({ ...backend.state(), ended: false, playing: true, position: 590 });
   backend.set({ ...backend.state(), ended: true, playing: false, position: 600 });
-  for (let i = 0; i < 8; i++) await tick();
+  await until(() => player.getSnapshot().now?.itemId === "itm_2");
   assert.equal(player.getSnapshot().now?.itemId, "itm_2");
 });

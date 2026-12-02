@@ -263,7 +263,7 @@ test("an answer that was on its way during a wipe is not kept afterwards", async
   let release!: () => void;
   t.network.routes.set("/api/items/a", () => new Promise((r) => { release = () => r(json({ v: 1 })); }));
   const pending = t.get("/api/items/a");
-  await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setImmediate(r));
   await t.worker.message({ type: "wipe" });
   release();
   assert.equal((await pending).status, 200);
@@ -276,7 +276,7 @@ test("an answer for one account is not filed under another that signed in meanwh
   let release!: () => void;
   t.network.routes.set("/api/items/a", () => new Promise((r) => { release = () => r(json({ v: 1 })); }));
   const pending = t.get("/api/items/a");
-  await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setImmediate(r));
   await t.worker.message(on("acc_2"));
   release();
   await pending;
@@ -412,7 +412,7 @@ test("a bell copy is not served once the session turns out to be a shared comput
   t.network.routes.set("/api/notifications", () => new Promise((resolve) => setTimeout(() => resolve(json(notes)), 300)));
   t.network.routes.set("/api/session", () => sharedSession("acc_1"));
   const bell = t.get("/api/notifications");
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setImmediate(resolve));
   await t.get("/api/session");
   assert.deepEqual(((await (await bell).json()) as typeof notes).map((n) => n.id), ["ntf_1", "ntf_2"], "the live answer, not the copy that had no card but was kept for a shared computer");
   assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined);
@@ -438,7 +438,7 @@ test("a saved copy is not served when the account changed, the setting was turne
     cache.match = async (input) => { const hit = await read(input); await gate; return hit; };
     const asked = t.worker.handle("api", req(c.path), t.w.wait);
     const outcome = asked.then((r) => `served ${r.status}`, (e: Error) => e.message);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setImmediate(resolve));
     await c.flip(t);
     release();
     assert.equal(await outcome, "Failed to fetch", `${c.what}: nothing of the old account is served`);
@@ -456,7 +456,7 @@ test("a saved picture is not served when the account changed while the cache was
   const gate = new Promise<void>((resolve) => { release = resolve; });
   cache.match = async (input) => { const hit = await read(input); await gate; return hit; };
   const asked = t.worker.handle("picture", req("/api/items/itm_1/images/img_1"), t.w.wait).then((r) => `served ${r.status}`, (e: Error) => e.message);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setImmediate(resolve));
   await t.worker.message(on("acc_2"));
   release();
   assert.equal(await asked, "Failed to fetch", "the first account's picture is not served to the second");

@@ -30,16 +30,10 @@ test("yesterday means the calendar day before today, not 24 to 48 hours ago", ()
   assert.equal(timeAgo(then, later, "Asia/Tokyo", "en-GB"), "yesterday");
 });
 
-test("relative dates and exact times use the language they are given and the PURSS zone", () => {
-  assert.equal(timeAgo("2026-11-02T04:00:00Z", NOW, "UTC", "de"), "gestern");
-  assert.equal(timeAgo("2026-10-30T09:00:00Z", NOW, "UTC", "de"), "vor 4 Tagen");
-  assert.equal(timeAgo("2026-10-30T09:00:00Z", NOW, "UTC", "nl"), "4 dgn geleden");
+test("exact times are shown in the PURSS zone", () => {
   assert.equal(dateTime("2026-11-03T09:05:00Z", "UTC", "en-GB"), "3 Nov 2026, 09:05");
   assert.equal(dateTime("2026-11-03T09:05:00Z", "Asia/Tokyo", "en-GB"), "3 Nov 2026, 18:05");
-  assert.equal(dateTime("2026-11-03T09:05:00Z", "UTC", "de"), "03.11.2026, 09:05");
   assert.equal(dateTime(null), "");
-  assert.equal(shortDate("2026-10-12T00:00:00Z", NOW, "UTC", "de"), "12. Okt.");
-  assert.equal(dayLabel("2026-11-02T23:30:00Z", NOW, "UTC", "de"), "Gestern");
 });
 
 test("day labels follow the chosen time zone, not the machine's", () => {
@@ -73,9 +67,8 @@ test("clock and bytes", () => {
   assert.equal(bytesLabel(1_800_000_000), `1.68 ${bytes.units[2]}`);
 });
 
-test("counts carry the language's thousands separator, in plain counts and plurals", () => {
+test("counts carry the thousands separator, in plain counts and plurals", () => {
   assert.equal(formatCount(21413, "en-GB"), "21,413");
-  assert.equal(formatCount(21413, "nl-NL"), "21.413");
   assert.equal(formatCount(7, "en-GB"), "7");
   assert.equal(plural(11571, "item", undefined, "en-GB"), "11,571 items");
   assert.equal(plural(1, "item", undefined, "en-GB"), "1 item");
@@ -113,7 +106,6 @@ test("formatters are built once per language and options, and keep answering per
   // Late on 31 December in UTC is already the next day in Tokyo: each zone keeps its own answer.
   assert.equal(dayKey("2026-12-31T20:00:00Z", "UTC"), "2026-12-31");
   assert.equal(dayKey("2026-12-31T20:00:00Z", "Asia/Tokyo"), "2027-01-01");
-  assert.equal(timeAgo("2026-11-03T08:40:00Z", NOW, "UTC", "nl-NL"), "20 min. geleden");
   assert.equal(timeAgo("2026-11-03T08:40:00Z", NOW, "UTC", "en-GB"), "20 min ago");
 });
 

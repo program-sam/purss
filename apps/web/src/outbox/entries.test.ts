@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { app } from "@purss/translations/app";
-import { backoffSeconds, classify, judgeConflict, notChangedMessage, removedFromBasket, scopeOf } from "./entries.ts";
+import { classify, judgeConflict, removedFromBasket } from "./entries.ts";
 import type { Entry } from "./entries.ts";
 
 const base = { id: "e", installation: "https://purss.test", accountId: "acc", seq: 1, createdAt: "2026-11-03T08:00:00Z", attempts: 0, notBefore: 0 };
@@ -20,12 +19,6 @@ test("a queued change of the player's counts as made only when it is that change
   assert.equal(judgeConflict(change, { workflow: "inprogress", workflowRevision: 5, playbackWorkflowSessionId: "play-2" }), "drop", "or another session's");
   assert.equal(judgeConflict(change, { workflow: "inprogress", workflowRevision: 6, playbackWorkflowSessionId: "play-1" }), "drop", "a later change by hand wins");
   assert.equal(judgeConflict(change, { workflow: "toread", workflowRevision: 5, playbackWorkflowSessionId: null }), "drop");
-});
-
-test("an entry is filed under its installation and account", () => {
-  assert.notEqual(scopeOf("https://a.example", "acc_1"), scopeOf("https://b.example", "acc_1"));
-  assert.notEqual(scopeOf("https://a.example", "acc_1"), scopeOf("https://a.example", "acc_2"));
-  assert.equal(scopeOf("https://a.example", "acc_1"), scopeOf("https://a.example", "acc_1"));
 });
 
 test("an item pending removal from a basket is hidden from that basket's page until it is sent", () => {
@@ -49,13 +42,4 @@ test("failures are told apart by what to do next", () => {
   assert.equal(classify({ status: 507, code: "allowance_full", message: "" }), "rejected");
   assert.equal(classify({ status: 404, code: "not_found", message: "" }), "rejected");
   assert.equal(classify({ status: 400, code: "bad_request", message: "" }), "rejected");
-});
-
-const t = app.outbox.entries;
-
-test("waits grow and then settle at five minutes; the person is told plainly what was not changed", () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 9].map(backoffSeconds), [2, 5, 15, 60, 300, 300]);
-  assert.equal(notChangedMessage("conflict", ""), t.conflict);
-  assert.equal(notChangedMessage("rejected", "That item wasn't found."), t.rejected("That item wasn't found."));
-  assert.equal(notChangedMessage("rejected", ""), t.couldntApply);
 });

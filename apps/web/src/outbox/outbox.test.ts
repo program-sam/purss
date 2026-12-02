@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { ItemDTO, WorkflowState } from "@purss/domain";
+import type { WorkflowState } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Outbox } from "./outbox.ts";
 import type { Deps, Outcome, Sender } from "./outbox.ts";
@@ -8,78 +8,8 @@ import { scopeOf } from "./entries.ts";
 import type { Entry } from "./entries.ts";
 import { signOutGate } from "./sign-out.ts";
 import { FallbackStore, MemoryStore } from "./store.ts";
-
-type Fail = { status: number; code: string; message: string };
-const offline: Fail = { status: 0, code: "offline", message: "Can't reach PURSS right now." };
-const conflict: Fail = { status: 409, code: "conflict", message: "This item changed in another tab or device." };
-
-function dto(id: string, workflow: WorkflowState, revision: number, basketIds: string[] = [], workflowRevision = 0, playbackWorkflowSessionId: string | null = null): ItemDTO {
-  return {
-    id, number: 1, sourceId: "src_a", sourceTitle: "S", keptByHand: false, kind: "article", title: id, url: null, author: null, excerpt: null, imageUrl: null, durationSeconds: null, readMinutes: null,
-    doi: null, publishedAt: null, discoveredAt: "2026-11-03T08:00:00Z", listedAt: "2026-11-03T08:00:00Z", workflow, revision, workflowRevision, playbackWorkflowSessionId, stateVersion: 4, isNew: false, progress: 0, opened: false, basketIds, curatorNote: null, media: null, annotatedAt: null,
-  };
-}
-
-/** A PURSS in a box: items with a workflow and a revision, a log of requests, and failures to inject. */
-class Fake {
-  items = new Map<string, { workflow: WorkflowState; revision: number; baskets: Set<string>; isNew: boolean; workflowRevision: number; session: string | null }>();
-  /** Requests to hold back: `keep <item>` waits for the promise before it is answered (it has been received, and counts in the log). */
-  holds = new Map<string, Promise<void>>();
-  log: string[] = [];
-  /** Failures to throw, in order, for the next requests that match `when`. */
-  failures: { when: (call: string) => boolean; error: Fail; applied?: boolean }[] = [];
-  down = false;
-  /** Runs when an item is read, before the request is answered: a test holds the read open here, or makes it fail. */
-  beforeRead?: (id: string) => Promise<void>;
-  constructor(items: Record<string, WorkflowState> = {}) { for (const [id, w] of Object.entries(items)) this.items.set(id, { workflow: w, revision: 5, baskets: new Set(), isNew: true, workflowRevision: 0, session: null }); }
-  private gate(call: string): void {
-    this.log.push(call);
-    if (this.down) throw offline;
-    const i = this.failures.findIndex((f) => f.when(call));
-    if (i < 0) return;
-    const [f] = this.failures.splice(i, 1);
-    if (f!.applied) this.applyHidden = true;
-    throw f!.error;
-  }
-  applyHidden = false;
-  sender: Sender = {
-    workflow: async (id, workflow, expectedRevision, playback) => {
-      const hidden = () => { const it = this.items.get(id)!; it.workflow = workflow; it.revision += 1; it.workflowRevision += 1; it.session = playback?.sessionId ?? null; };
-      try { this.gate(`workflow ${id} ${workflow} @${expectedRevision}`); } catch (err) { if (this.applyHidden) { this.applyHidden = false; hidden(); } throw err; }
-      const it = this.items.get(id);
-      if (!it) throw { status: 404, code: "not_found", message: "That item wasn't found." } satisfies Fail;
-      if (playback) {
-        // PURSS's rule for the player's own changes (changeState): only if nothing moved the workflow since playback started or since the session's last step.
-        const chain = it.workflowRevision === playback.expectedWorkflowRevision && (it.workflowRevision === playback.startedWorkflowRevision || it.session === playback.sessionId);
-        const forward = workflow === "inprogress" ? it.workflow === "undecided" || it.workflow === "toread" : it.workflow === "undecided" || it.workflow === "toread" || it.workflow === "inprogress";
-        if (!chain || !forward) throw conflict;
-      } else if (it.revision !== expectedRevision) throw conflict;
-      hidden();
-      return { item: dto(id, it.workflow, it.revision, [...it.baskets], it.workflowRevision, it.session), undoToken: `und_${id}_${it.revision}` };
-    },
-    keep: async (id, basketId, on) => {
-      this.gate(`${on ? "keep" : "unkeep"} ${id} ${basketId}`);
-      await this.holds.get(`keep ${id}`);
-      const it = this.items.get(id);
-      if (!it) throw { status: 404, code: "not_found", message: "That item wasn't found." } satisfies Fail;
-      if (on) it.baskets.add(basketId); else it.baskets.delete(basketId);
-      return { item: dto(id, it.workflow, it.revision, [...it.baskets]), undoToken: `und_keep_${id}`, captureNote: null };
-    },
-    clearNew: async (ids) => {
-      // Like PURSS: only items that are New change, and the New marker is separate from the revision, which stays put.
-      const apply = () => { let changed = 0; for (const id of ids) { const it = this.items.get(id); if (it?.isNew) { it.isNew = false; changed++; } } return changed; };
-      try { this.gate(`clearNew ${ids.join(",")}`); } catch (err) { if (this.applyHidden) { this.applyHidden = false; apply(); } throw err; }
-      return { changed: apply(), undoToken: "und_fresh" };
-    },
-    workflowOf: async (id) => {
-      await this.beforeRead?.(id);
-      this.gate(`get ${id}`);
-      const it = this.items.get(id);
-      if (!it) throw { status: 404, code: "not_found", message: "That item wasn't found." } satisfies Fail;
-      return { workflow: it.workflow, revision: it.revision, workflowRevision: it.workflowRevision, playbackWorkflowSessionId: it.session };
-    },
-  };
-}
+import { FakePurss as Fake, itemDto, offline } from "./fake-purss.ts";
+import type { Fail } from "./fake-purss.ts";
 
 function make(fake: Fake, store = new MemoryStore(), account: string | null = "acc_1", installation = "https://purss.test", extra: Partial<Deps> = {}) {
   let t = 1_000_000;
@@ -102,7 +32,7 @@ test("a change that reaches PURSS is confirmed and leaves nothing behind", async
   const { outbox, store } = make(fake);
   const out = await outbox.submit(workflow("a", "undecided", "toread"));
   assert.equal(out.status, "sent");
-  assert.equal(out.status === "sent" && out.result.kind === "workflow" ? out.result.undoToken : null, "und_a_6");
+  assert.equal(out.status === "sent" && out.result.kind === "workflow" ? out.result.undoToken : null, "und_workflow_a_6");
   assert.deepEqual(fake.log, ["workflow a toread @5"]);
   assert.equal(outbox.pendingCount(), 0);
   assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
@@ -116,7 +46,7 @@ test("a change is on disk before it is sent, and stays while PURSS is out of rea
   assert.equal(out.status, "deferred");
   assert.deepEqual([...outbox.pendingItemIds()], ["a"]);
   assert.equal((await store.load(scopeOf("https://purss.test", "acc_1"))).length, 1);
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
 });
 
 test("a lost connection stops the pass: nothing is sent out of order and nothing is dropped", async () => {
@@ -162,7 +92,7 @@ test("changes kept on disk are found and sent after a reload, by a new outbox", 
   assert.deepEqual([...second.outbox.pendingItemIds()], ["a"], "the pending mark comes back with the page");
   await second.outbox.drain();
   assert.deepEqual(fake.log, ["workflow a finished @5"]);
-  assert.equal(fake.items.get("a")!.workflow, "finished");
+  assert.equal(fake.rows.get("a")!.workflow, "finished");
   assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
   assert.equal(second.seen.length, 1);
   assert.equal(second.seen[0]!.status === "sent" && second.seen[0]!.late, true);
@@ -175,7 +105,7 @@ test("a request lost mid-flight is sent again without being counted as a conflic
   const store = new MemoryStore();
   const first = make(fake, store);
   assert.equal((await first.outbox.submit(workflow("a", "undecided", "toread"))).status, "deferred");
-  assert.equal(fake.items.get("a")!.workflow, "toread", "PURSS has it");
+  assert.equal(fake.rows.get("a")!.workflow, "toread", "PURSS has it");
   await first.outbox.settled();
   fake.log.length = 0;
   const second = make(fake, store);
@@ -190,13 +120,13 @@ test("a request lost mid-flight is sent again without being counted as a conflic
 
 test("an item that went new, finished, new elsewhere is not 'unchanged': the stale change is dropped with a message", async () => {
   const fake = new Fake({ a: "undecided" });
-  fake.items.get("a")!.revision = 9; // elsewhere: new -> finished -> new
+  fake.rows.get("a")!.revision = 9; // elsewhere: new -> finished -> new
   const { outbox } = make(fake);
   const out = await outbox.submit(workflow("a", "undecided", "toread", 5));
   assert.equal(out.status, "dropped");
   assert.equal(out.status === "dropped" ? out.message : "", app.outbox.entries.conflict);
   assert.deepEqual(fake.log, ["workflow a toread @5", "get a"], "resent once with its own revision, then the item was read; no second try");
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
 });
 
 test("the page's own writes to an item (opening it, progress) carry the waiting change along to the new revision", async () => {
@@ -205,13 +135,13 @@ test("the page's own writes to an item (opening it, progress) carry the waiting 
   const { outbox } = make(fake);
   await outbox.submit(workflow("a", "undecided", "toread", 5));
   await outbox.settled();
-  fake.items.get("a")!.revision = 6; // the page opened the item meanwhile
+  fake.rows.get("a")!.revision = 6; // the page opened the item meanwhile
   outbox.noteOwnWrite("a", 5, 6);
   fake.down = false; fake.log.length = 0;
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, ["workflow a toread @6"], "no refusal, no look at the item");
-  assert.equal(fake.items.get("a")!.workflow, "toread");
+  assert.equal(fake.rows.get("a")!.workflow, "toread");
 });
 
 test("a lost answer followed by a second change to the item: the first counts as done, the second goes through", async () => {
@@ -227,27 +157,27 @@ test("a lost answer followed by a second change to the item: the first counts as
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, ["workflow a toread @5", "get a", "workflow a inprogress @6"]);
-  assert.equal(fake.items.get("a")!.workflow, "inprogress");
+  assert.equal(fake.rows.get("a")!.workflow, "inprogress");
   assert.deepEqual(seen.map((o) => o.status), ["sent", "sent"]);
   assert.equal(outbox.pendingCount(), 0);
 });
 
 test("a workflow change is dropped, with a plain message, if the workflow changed elsewhere", async () => {
   const fake = new Fake({ a: "finished" }); // another device finished it
-  fake.items.get("a")!.revision = 9;
+  fake.rows.get("a")!.revision = 9;
   const { outbox, store } = make(fake);
   const out = await outbox.submit(workflow("a", "undecided", "toread", 5));
   assert.equal(out.status, "dropped");
   assert.equal(out.status === "dropped" ? out.message : "", app.outbox.entries.conflict);
   assert.equal(out.status === "dropped" ? out.reason : "", "conflict");
-  assert.equal(fake.items.get("a")!.workflow, "finished", "the other device's choice stands");
+  assert.equal(fake.rows.get("a")!.workflow, "finished", "the other device's choice stands");
   assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
   assert.equal(outbox.pendingCount(), 0);
 });
 
 test("a change that depended on a dropped one is dropped too", async () => {
   const fake = new Fake({ a: "finished" });
-  fake.items.get("a")!.revision = 9;
+  fake.rows.get("a")!.revision = 9;
   fake.down = true;
   const { outbox, seen } = make(fake);
   await outbox.submit(workflow("a", "undecided", "toread"));
@@ -257,7 +187,7 @@ test("a change that depended on a dropped one is dropped too", async () => {
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(seen.map((o) => o.status), ["dropped", "dropped"]);
-  assert.equal(fake.items.get("a")!.workflow, "finished");
+  assert.equal(fake.rows.get("a")!.workflow, "finished");
 });
 
 test("two quick changes to one item are sent in order, each with the revision the last one produced", async () => {
@@ -298,6 +228,19 @@ test("a server fault holds back only that item; other items carry on, and it is 
   assert.equal((await third).status, "deferred");
   assert.deepEqual(fake.log.filter((l) => l.startsWith("workflow a")), ["workflow a toread @5", "workflow a toread @5", "workflow a inprogress @6"]);
   assert.equal(outbox.pendingCount(), 0);
+});
+
+test("\"Send them first\" sends a change that is waiting out a server fault, without waiting for its retry", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.failures.push({ when: (c) => c.startsWith("workflow a"), error: { status: 503, code: "error", message: "" } });
+  const { outbox, store } = make(fake);
+  assert.equal((await outbox.submit(workflow("a", "undecided", "toread"))).status, "deferred");
+  const asked: boolean[] = [];
+  assert.equal(await signOutGate(outbox, async (i) => { asked.push(i.failed); return asked.length === 1 ? "send" : "stay"; }), "go");
+  assert.deepEqual(asked, [false], "asked once: it was sent, not reported as failed");
+  assert.deepEqual(fake.log, ["workflow a toread @5", "workflow a toread @5"]);
+  assert.equal(outbox.pendingCount(), 0);
+  assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
 });
 
 test("a signed-out session sends nothing and drops nothing; signing in sends it", async () => {
@@ -362,13 +305,67 @@ test("switching accounts while a change is in flight leaves it filed for its own
   const store = new MemoryStore();
   const { outbox, seen } = make(fake, store, "acc_1");
   const pending = outbox.submit(workflow("a", "undecided", "toread"));
-  await new Promise((r) => setTimeout(r, 5));
+  await tick();
   outbox.setAccount("acc_2"); // the answer will come back under the other session
   release();
   await outbox.settled();
   assert.equal((await pending).status, "deferred", "the person who was waiting is told it is kept for later");
   assert.deepEqual(seen, [], "no outcome is reported to account 2");
   assert.equal((await store.load(scopeOf("https://purss.test", "acc_1"))).length, 1);
+});
+
+test("a change PURSS confirms after another account signed in leaves nothing on disk, and is not sent again when its own account comes back", async () => {
+  const fake = new Fake({ a: "undecided" });
+  let release!: () => void;
+  fake.holds.set("workflow a", new Promise<void>((r) => { release = r; }));
+  const store = new MemoryStore();
+  const { outbox, seen } = make(fake, store, "acc_1");
+  const pending = outbox.submit(workflow("a", "undecided", "toread"));
+  await tick(); // the request is out and PURSS has not answered
+  outbox.setAccount("acc_2");
+  release();
+  await outbox.settled();
+  assert.equal((await pending).status, "deferred", "the person who was waiting is told it is kept for later");
+  assert.equal(fake.rows.get("a")!.workflow, "toread", "PURSS made the change");
+  assert.deepEqual(seen, [], "no outcome is reported to account 2");
+  assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), [], "it went through: nothing of it stays on disk");
+  outbox.setAccount("acc_1");
+  await outbox.drain();
+  assert.deepEqual(fake.log, ["workflow a toread @5"], "so account 1 does not send it again");
+  assert.equal(outbox.pendingCount(), 0);
+});
+
+/** A device that holds what it is given but refuses to let go of it. */
+class RefusesRemoves extends MemoryStore {
+  override async remove(): Promise<void> { throw new Error("the device refuses"); }
+}
+
+test("a change PURSS confirmed stays confirmed when the device will not remove it: it is not sent again", async () => {
+  const fake = new Fake({ a: "undecided" });
+  const store = new RefusesRemoves();
+  const { outbox } = make(fake, store);
+  const out = await outbox.submit(workflow("a", "undecided", "toread"));
+  assert.equal(out.status, "sent");
+  assert.equal((await store.load(scopeOf("https://purss.test", "acc_1"))).length, 1, "the device still holds it");
+  assert.equal(outbox.pendingCount(), 0, "but it is not waiting any more");
+  await outbox.drain();
+  await outbox.drain();
+  assert.deepEqual(fake.log, ["workflow a toread @5"], "what the device kept is not sent a second time");
+});
+
+test("a change taken back stays taken back when the device will not remove it: it is not sent later", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.down = true;
+  const { outbox, store } = make(fake, new RefusesRemoves(), "acc_1", "https://purss.test", { online: () => false });
+  const out = await outbox.submit(workflow("a", "undecided", "toread"));
+  await outbox.settled();
+  assert.deepEqual(await outbox.cancel(out.status === "deferred" ? out.entry.id : ""), { status: "cancelled" });
+  assert.equal((await store.load(scopeOf("https://purss.test", "acc_1"))).length, 1, "the device still holds it");
+  fake.down = false; fake.log.length = 0;
+  outbox.resume();
+  await outbox.drain();
+  assert.deepEqual(fake.log, [], "what the device kept is not sent");
+  assert.equal(outbox.pendingCount(), 0);
 });
 
 test("signing out asks what to do with changes that were not sent", async () => {
@@ -414,7 +411,7 @@ test("signing out asks what to do with changes that were not sent", async () => 
   assert.deepEqual(fake.log, []);
 });
 
-test("a change that never left can be taken back, once", async () => {
+test("a change that never left can be taken back, once, and nothing is sent for it later", async () => {
   const fake = new Fake({ a: "undecided" });
   fake.down = true;
   const { outbox, store } = make(fake, new MemoryStore(), "acc_1", "https://purss.test", { online: () => false });
@@ -422,11 +419,13 @@ test("a change that never left can be taken back, once", async () => {
   assert.equal(out.status, "deferred");
   await outbox.settled();
   const id = out.status === "deferred" ? out.entry.id : "";
+  assert.notEqual((await store.load(scopeOf("https://purss.test", "acc_1")))[0]?.tried, true, "no connection: it cannot have reached PURSS");
   assert.deepEqual(await outbox.cancel(id), { status: "cancelled" });
   assert.equal(outbox.pendingCount(), 0);
   assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
   assert.deepEqual(await outbox.cancel(id), { status: "undo" }, "a second Undo finds nothing to take back: whatever happened to it, the opposite change is the only way");
   fake.down = false; fake.log.length = 0;
+  outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, []);
 });
@@ -441,7 +440,7 @@ test("pending items are shown as they will look, and the view tells its watchers
   await outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true });
   assert.notEqual(outbox.pendingItemIds(), before);
   assert.equal(views > 0, true);
-  const shown = outbox.overlay([dto("a", "undecided", 5), dto("other", "undecided", 5)]);
+  const shown = outbox.overlay([itemDto({ id: "a", workflow: "undecided", revision: 5 }), itemDto({ id: "other", workflow: "undecided", revision: 5 })]);
   assert.deepEqual(shown[0]!.basketIds, ["bkt_1"]);
   assert.deepEqual(shown[1]!.basketIds, []);
 });
@@ -464,8 +463,8 @@ test("a clear of the New marker whose answer was lost does not strand a change q
   const { outbox, seen } = make(fake);
   assert.equal((await outbox.submit({ kind: "clearNew", itemIds: ["a"] })).status, "deferred");
   await outbox.settled();
-  assert.equal(fake.items.get("a")!.isNew, false, "PURSS cleared it");
-  assert.equal(fake.items.get("a")!.revision, 5, "and the clear did not move the revision");
+  assert.equal(fake.rows.get("a")!.isNew, false, "PURSS cleared it");
+  assert.equal(fake.rows.get("a")!.revision, 5, "and the clear did not move the revision");
   fake.down = true; // still no signal when the second change is made, on the revision from before the clear
   assert.equal((await outbox.submit(workflow("a", "undecided", "toread", 5))).status, "deferred");
   await outbox.settled();
@@ -473,7 +472,7 @@ test("a clear of the New marker whose answer was lost does not strand a change q
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, ["clearNew a", "workflow a toread @5"], "the clear finds nothing left to do, and the change goes out on its own revision");
-  assert.equal(fake.items.get("a")!.workflow, "toread");
+  assert.equal(fake.rows.get("a")!.workflow, "toread");
   assert.deepEqual(seen.map((o) => o.status), ["sent", "sent"]);
   assert.equal(outbox.pendingCount(), 0);
 });
@@ -485,18 +484,18 @@ test("a write made elsewhere is still caught behind a clear of the New marker", 
   await outbox.submit({ kind: "clearNew", itemIds: ["a"] });
   await outbox.submit(workflow("a", "undecided", "toread", 5));
   await outbox.settled();
-  fake.items.get("a")!.revision = 8; // elsewhere, the item was changed and came back to Undecided
+  fake.rows.get("a")!.revision = 8; // elsewhere, the item was changed and came back to Undecided
   fake.down = false; fake.log.length = 0;
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, ["clearNew a", "workflow a toread @5", "get a"], "the conflict is found and the change dropped");
   assert.deepEqual(seen.map((o) => o.status), ["sent", "dropped"]);
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
 });
 
 test("several changes made at once are each kept on disk with their own revision, and all go out after a lost connection", async () => {
   const fake = new Fake({ a: "undecided", b: "toread", c: "undecided" });
-  fake.items.get("b")!.revision = 9;
+  fake.rows.get("b")!.revision = 9;
   fake.down = true;
   const { outbox, store } = make(fake);
   const outs = await outbox.submitMany([workflow("a", "undecided", "finished", 5), workflow("b", "toread", "finished", 9), workflow("c", "undecided", "finished", 5)]);
@@ -508,18 +507,18 @@ test("several changes made at once are each kept on disk with their own revision
   const reloaded = make(fake, store); // the page was closed and opened again
   await reloaded.outbox.drain();
   assert.deepEqual(fake.log, ["workflow a finished @5", "workflow b finished @9", "workflow c finished @5"]);
-  assert.deepEqual([...fake.items.values()].map((i) => i.workflow), ["finished", "finished", "finished"]);
+  assert.deepEqual([...fake.rows.values()].map((i) => i.workflow), ["finished", "finished", "finished"]);
 });
 
 test("one of several changes made against an old revision is dropped on its own, the others go through", async () => {
   const fake = new Fake({ a: "undecided", b: "undecided" });
-  fake.items.get("b")!.revision = 8;
-  fake.items.get("b")!.workflow = "ignored"; // changed elsewhere meanwhile
+  fake.rows.get("b")!.revision = 8;
+  fake.rows.get("b")!.workflow = "ignored"; // changed elsewhere meanwhile
   const { outbox } = make(fake);
   const outs = await outbox.submitMany([workflow("a", "undecided", "toread", 5), workflow("b", "undecided", "toread", 5)]);
   assert.deepEqual(outs.map((o) => o.status), ["sent", "dropped"]);
-  assert.equal(fake.items.get("a")!.workflow, "toread");
-  assert.equal(fake.items.get("b")!.workflow, "ignored", "the other device's choice stands");
+  assert.equal(fake.rows.get("a")!.workflow, "toread");
+  assert.equal(fake.rows.get("b")!.workflow, "ignored", "the other device's choice stands");
 });
 
 /** Two tabs of one browser share the store and take turns on one lock. */
@@ -536,7 +535,11 @@ function sharedLock() {
     },
   };
 }
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+/**
+ * One turn of the event loop. Everything here runs on promises that settle at once, so after a turn nothing can move on without
+ * the test releasing something: it is how a test shows that a step is waiting, and lets the steps that can run, run.
+ */
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });
@@ -559,21 +562,21 @@ test("taking a change back while another tab is sending it waits for that tab, a
   void tabB.outbox.drain();
   letGo();
   await first;
-  await tick(20);
+  await tick();
   assert.ok(fake.log.includes("keep a bkt_1"), "tab B has taken tab A's keep to PURSS");
   // Undo in tab A, while that request is in the air.
   const undo = tabA.outbox.cancel(entryId);
   let settledEarly = false;
   void undo.then(() => { settledEarly = true; });
-  await tick(20);
+  await tick();
   assert.equal(settledEarly, false, "Undo waits for the tab that is sending");
   letGoA();
   const result = await undo;
   assert.deepEqual(result, { status: "undo" }, "it was sent, so it is not simply cancelled");
-  assert.deepEqual([...fake.items.get("a")!.baskets], ["bkt_1"], "PURSS has it kept");
+  assert.deepEqual([...fake.rows.get("a")!.baskets], ["bkt_1"], "PURSS has it kept");
   // The caller sends the opposite change; afterwards nothing is kept and no queue holds anything.
   assert.equal((await tabA.outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: false })).status, "sent");
-  assert.deepEqual([...fake.items.get("a")!.baskets], []);
+  assert.deepEqual([...fake.rows.get("a")!.baskets], []);
   assert.equal(tabA.outbox.pendingCount() + tabB.outbox.pendingCount(), 0);
 });
 
@@ -593,24 +596,7 @@ test("an answer lost after the request left is not taken back as if it never wen
   assert.equal(outbox.pendingCount(), 0);
   // The opposite change, on that revision, restores the workflow.
   assert.equal((await outbox.submit(workflow("a", "toread", "undecided", 6))).status, "sent");
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
-});
-
-test("a change that never left is simply cancelled, and nothing is sent for it later", async () => {
-  const fake = new Fake({ a: "undecided" });
-  fake.down = true;
-  const { outbox, store } = make(fake, new MemoryStore(), "acc_1", "https://purss.test", { online: () => false });
-  const out = await outbox.submit(workflow("a", "undecided", "toread"));
-  assert.equal(out.status, "deferred");
-  await outbox.settled();
-  const entryId = out.status === "deferred" ? out.entry.id : "";
-  assert.notEqual((await store.load(scopeOf("https://purss.test", "acc_1")))[0]?.tried, true, "no connection: it cannot have reached PURSS");
-  assert.deepEqual(await outbox.cancel(entryId), { status: "cancelled" });
-  assert.equal(outbox.pendingCount(), 0);
-  fake.down = false; fake.log.length = 0;
-  outbox.resume();
-  await outbox.drain();
-  assert.deepEqual(fake.log, []);
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
 });
 
 test("an answer lost after a change was sent, where the item turned out not to have it, is cancelled after all", async () => {
@@ -621,7 +607,7 @@ test("an answer lost after a change was sent, where the item turned out not to h
   await outbox.settled();
   const entryId = out.status === "deferred" ? out.entry.id : "";
   assert.deepEqual(await outbox.cancel(entryId), { status: "cancelled" }, "the item does not have the workflow, so nothing needs undoing");
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
 });
 
 test("Undo in a tab whose queued workflow change another tab already sent reads the item and gets the revision to undo on", async () => {
@@ -645,7 +631,7 @@ test("Undo in a tab whose queued workflow change another tab already sent reads 
   letGo();
   await first;
   await tabB.outbox.settled();
-  assert.equal(fake.items.get("a")!.workflow, "toread", "tab B has sent it");
+  assert.equal(fake.rows.get("a")!.workflow, "toread", "tab B has sent it");
   assert.equal((await store.load(scopeOf("https://purss.test", "acc_1"))).length, 0, "and removed it");
   // Tab A's Undo: the entry is gone, but A still knows what the change was, so the item is read.
   fake.log.length = 0;
@@ -654,9 +640,9 @@ test("Undo in a tab whose queued workflow change another tab already sent reads 
   assert.deepEqual(fake.log, ["get a"]);
   // The opposite change on that revision restores the workflow (on the page's stale revision 5 it would have conflicted).
   assert.equal((await tabA.outbox.submit(workflow("a", "toread", "undecided", 6))).status, "sent");
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
   // And when the item turns out not to have the target workflow, there is nothing to undo.
-  fake.items.get("a")!.workflow = "finished";
+  fake.rows.get("a")!.workflow = "finished";
   assert.deepEqual(await tabA.outbox.cancel("ent_gone", change), { status: "cancelled" });
 });
 
@@ -678,7 +664,7 @@ async function otherTabSent(store: MemoryStore = new MemoryStore()) {
   letGo();
   await first;
   await tabB.outbox.settled();
-  assert.equal(fake.items.get("a")!.workflow, "toread", "tab B sent it");
+  assert.equal(fake.rows.get("a")!.workflow, "toread", "tab B sent it");
   return { fake, store, tabA, change, entryId };
 }
 
@@ -690,13 +676,13 @@ test("Undo in a tab, with no connection to read the item, is kept and restores t
   const kept = await store.load(scopeOf("https://purss.test", "acc_1"));
   assert.deepEqual(kept.map((e) => (e.kind === "undoWorkflow" ? [e.itemId, e.applied, e.restore] : e.kind)), [["a", "toread", "undecided"]], "kept on disk as its own entry");
   assert.equal(tabA.outbox.pendingCount(), 1);
-  assert.equal(tabA.outbox.overlay([dto("a", "toread", 6)])[0]!.workflow, "undecided", "meanwhile the item shows as restored");
+  assert.equal(tabA.outbox.overlay([itemDto({ id: "a", workflow: "toread", revision: 6 })])[0]!.workflow, "undecided", "meanwhile the item shows as restored");
   await tabA.outbox.settled();
   fake.down = false; fake.log.length = 0;
   tabA.outbox.resume();
   await tabA.outbox.drain();
   assert.deepEqual(fake.log, ["get a", "workflow a undecided @6"], "read first, then put back on the revision just read");
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
   assert.equal(tabA.outbox.pendingCount(), 0);
   assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
 });
@@ -706,14 +692,14 @@ test("a kept Undo does nothing, quietly, if the item no longer has the workflow 
   fake.down = true;
   assert.deepEqual(await tabA.outbox.cancel(entryId, change), { status: "pending" });
   await tabA.outbox.settled();
-  fake.items.get("a")!.workflow = "finished"; // changed elsewhere meanwhile
+  fake.rows.get("a")!.workflow = "finished"; // changed elsewhere meanwhile
   fake.down = false; fake.log.length = 0;
   const seen: Outcome[] = [];
   tabA.outbox.onOutcome((o) => seen.push(o));
   tabA.outbox.resume();
   await tabA.outbox.drain();
   assert.deepEqual(fake.log, ["get a"], "nothing is written");
-  assert.equal(fake.items.get("a")!.workflow, "finished", "the other change stands");
+  assert.equal(fake.rows.get("a")!.workflow, "finished", "the other change stands");
   assert.deepEqual(seen.map((o) => (o.status === "sent" && o.result.kind === "undoWorkflow" ? o.result.item : "x")), [null], "finished with nothing to say");
   assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
 });
@@ -731,7 +717,7 @@ test("changes queued behind a kept Undo are carried to the revision the Undo pro
   tabA.outbox.resume();
   await tabA.outbox.drain();
   assert.deepEqual(fake.log, ["get a", "workflow a undecided @6", "workflow a finished @7"], "the later change is sent on the revision the Undo's write produced");
-  assert.equal(fake.items.get("a")!.workflow, "finished");
+  assert.equal(fake.rows.get("a")!.workflow, "finished");
   assert.deepEqual(seen.map((o) => o.status), ["sent", "sent"], "nothing was dropped");
   assert.equal(tabA.outbox.pendingCount(), 0);
 });
@@ -767,7 +753,7 @@ test("an Undo whose read is out when another account signs in is not done for th
   tabA.outbox.setAccount("acc_1");
   await tabA.outbox.ready;
   await tabA.outbox.drain();
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
   assert.deepEqual(await store.load(SCOPE_1), []);
 });
 
@@ -783,7 +769,7 @@ for (const reads of ["fails", "answers"] as const) {
     assert.deepEqual(await cancelling, { status: "away" }, reads === "fails" ? "there is no queue to keep it in" : "the opposite change must not be sent by whoever signs in next");
     assert.equal(tabA.outbox.pendingCount(), 0);
     assert.deepEqual(await store.load(SCOPE_2), []);
-    assert.equal(fake.items.get("a")!.workflow, "toread", "nothing was sent");
+    assert.equal(fake.rows.get("a")!.workflow, "toread", "nothing was sent");
   });
 }
 
@@ -884,7 +870,7 @@ test("an Undo taking a change that never left off the disk when another account 
  */
 async function undoneWithoutConnection() {
   const fake = new Fake({ a: "undecided" });
-  fake.items.get("a")!.revision = 0;
+  fake.rows.get("a")!.revision = 0;
   fake.failures.push({ when: (c) => c.startsWith("workflow a"), error: offline, applied: true });
   const { outbox, seen, store } = make(fake);
   const change = workflow("a", "undecided", "toread", 0);
@@ -895,7 +881,7 @@ async function undoneWithoutConnection() {
   assert.deepEqual(await outbox.cancel(sent.status === "deferred" ? sent.entry.id : "", change), { status: "pending" });
   assert.equal((await outbox.submit(workflow("a", "undecided", "finished", 0))).status, "deferred");
   await outbox.settled();
-  assert.equal(fake.items.get("a")!.revision, 1);
+  assert.equal(fake.rows.get("a")!.revision, 1);
   fake.log.length = 0; seen.length = 0;
   return { fake, outbox, seen, store };
 }
@@ -906,19 +892,19 @@ test("changes made after a kept Undo are sent on the revision the Undo produced,
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, ["get a", "workflow a undecided @1", "workflow a finished @2"], "the later change goes out on the Undo's result, not on the revision it was made against");
-  assert.equal(fake.items.get("a")!.workflow, "finished");
+  assert.equal(fake.rows.get("a")!.workflow, "finished");
   assert.deepEqual(seen.map((o) => o.status), ["sent", "sent"]);
   assert.equal(outbox.pendingCount(), 0);
 });
 
 test("a write made elsewhere is still caught behind a kept Undo: the Undo does nothing and the later change is refused", async () => {
   const { fake, outbox, seen } = await undoneWithoutConnection();
-  Object.assign(fake.items.get("a")!, { workflow: "ignored", revision: 2 }); // someone else's change, before the Undo could run
+  Object.assign(fake.rows.get("a")!, { workflow: "ignored", revision: 2 }); // someone else's change, before the Undo could run
   fake.down = false;
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, ["get a", "workflow a finished @0", "get a"], "nothing was written by the Undo, so nothing was rebased");
-  assert.equal(fake.items.get("a")!.workflow, "ignored");
+  assert.equal(fake.rows.get("a")!.workflow, "ignored");
   assert.deepEqual(seen.map((o) => o.status), ["sent", "dropped"]);
 });
 
@@ -934,14 +920,14 @@ test("the player's changes made without a connection are kept, shown meanwhile, 
   assert.equal((await outbox.submit(playback("a", "inprogress", 0))).status, "deferred");
   assert.equal((await outbox.submit(playback("a", "finished", 1, "inprogress"))).status, "deferred");
   await outbox.settled();
-  const shown = outbox.overlay([dto("a", "undecided", 5)])[0]!;
+  const shown = outbox.overlay([itemDto({ id: "a", workflow: "undecided", revision: 5 })])[0]!;
   assert.deepEqual([shown.workflow, shown.workflowRevision, shown.playbackWorkflowSessionId], ["finished", 2, "play-1"], "what PURSS will have once they are sent");
-  assert.equal(fake.items.get("a")!.workflow, "undecided");
+  assert.equal(fake.rows.get("a")!.workflow, "undecided");
   fake.down = false; fake.log.length = 0;
   outbox.resume();
   await outbox.drain();
   assert.deepEqual(fake.log, ["workflow a inprogress @5", "workflow a finished @6"], "the second waits for the first, then goes on the revision it produced, as any change queued behind another");
-  assert.equal(fake.items.get("a")!.workflow, "finished");
+  assert.equal(fake.rows.get("a")!.workflow, "finished");
   assert.deepEqual(seen.map((o) => o.status), ["sent", "sent"]);
   assert.equal(outbox.pendingCount(), 0);
 });
@@ -953,11 +939,11 @@ test("a state set by hand elsewhere while the player's changes waited is kept: t
   await outbox.submit(playback("a", "inprogress", 0));
   await outbox.submit(playback("a", "finished", 1, "inprogress"));
   await outbox.settled();
-  Object.assign(fake.items.get("a")!, { workflow: "toread", revision: 6, workflowRevision: 1, session: null }); // on another device, by hand
+  Object.assign(fake.rows.get("a")!, { workflow: "toread", revision: 6, workflowRevision: 1, session: null }); // on another device, by hand
   fake.down = false;
   outbox.resume();
   await outbox.drain();
-  assert.equal(fake.items.get("a")!.workflow, "toread");
+  assert.equal(fake.rows.get("a")!.workflow, "toread");
   assert.deepEqual(seen.map((o) => (o.status === "dropped" ? o.reason : o.status)), ["conflict", "conflict"]);
   assert.equal(outbox.pendingCount(), 0);
 });
@@ -968,7 +954,7 @@ test("the same state set by hand is not taken for the player's own change, but i
   const first = make(lost);
   assert.equal((await first.outbox.submit(playback("a", "inprogress", 0))).status, "deferred");
   await first.outbox.settled();
-  assert.equal(lost.items.get("a")!.workflow, "inprogress", "PURSS has it");
+  assert.equal(lost.rows.get("a")!.workflow, "inprogress", "PURSS has it");
   lost.log.length = 0;
   await first.outbox.drain();
   assert.deepEqual(lost.log, ["workflow a inprogress @5", "get a"]);
@@ -979,7 +965,7 @@ test("the same state set by hand is not taken for the player's own change, but i
   const second = make(byHand);
   await second.outbox.submit(playback("a", "inprogress", 0));
   await second.outbox.settled();
-  Object.assign(byHand.items.get("a")!, { workflow: "inprogress", revision: 6, workflowRevision: 1, session: null });
+  Object.assign(byHand.rows.get("a")!, { workflow: "inprogress", revision: 6, workflowRevision: 1, session: null });
   byHand.down = false;
   second.outbox.resume();
   await second.outbox.drain();
@@ -1024,7 +1010,7 @@ test("forgetting the device waits for a send in another tab, so what that send w
   await answer.arrived;
   let cleared = false;
   const clearing = leaving.outbox.clearAll().then(() => { cleared = true; });
-  await tick(20);
+  await tick();
   assert.equal(cleared, false, "it waits for the tab that is sending");
   assert.equal(await store.count(), 1, "and takes nothing out from under it");
   answer.release();
@@ -1047,7 +1033,7 @@ test("forgetting the device waits for a write of this page that is still on its 
   await store.point.arrived; // the write has started, and the entry is not on disk yet
   let cleared = false;
   const clearing = outbox.clearAll().then(() => { cleared = true; });
-  await tick(20);
+  await tick();
   assert.equal(cleared, false, "the write started first, so it is waited for");
   store.point.release();
   await clearing;

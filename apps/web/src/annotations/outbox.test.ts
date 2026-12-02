@@ -79,7 +79,7 @@ test("a change made while an older one is being sent isn't lost or held up, and 
     return done(e);
   };
   const flushing = o.flush("acc_a", send, () => undefined);
-  await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setImmediate(r));
   await o.record(put("ann_1", "new", "2026-11-01T10:01:00.000Z"));
   assert.deepEqual(bodies(o), ["ann_1:new"], "recorded at once, while the old one is still in flight");
   void o.flush("acc_a", send, () => undefined);
@@ -89,8 +89,9 @@ test("a change made while an older one is being sent isn't lost or held up, and 
   assert.equal(o.snapshot().length, 0);
 });
 
-test("only the signed-in account's changes are sent, and another account's are deleted on change of account", async () => {
-  const o = new Outbox(new MemoryOutboxStore());
+test("only the signed-in account's changes are sent, and another account's are deleted from the device on change of account", async () => {
+  const store = new MemoryOutboxStore();
+  const o = new Outbox(store);
   await o.record(put("ann_1", "mine", undefined, "acc_a"));
   await o.record(put("ann_2", "theirs", undefined, "acc_b"));
   const sent: string[] = [];
@@ -98,8 +99,10 @@ test("only the signed-in account's changes are sent, and another account's are d
   assert.deepEqual(sent, ["ann_2"]);
   await o.clearExcept("acc_b");
   assert.deepEqual(bodies(o), ["ann_2:theirs"]);
+  assert.deepEqual((await store.all()).map((e) => [e.accountId, e.annotationId]), [["acc_b", "ann_2"]], "acc_a's change is gone from the device, the signed-in account's is still there");
   await o.clearAll();
   assert.equal(o.snapshot().length, 0, "sign-out deletes everything");
+  assert.deepEqual(await store.all(), [], "from the device too");
 });
 
 test("changing account deletes the other accounts' changes this page has read, and never what another tab recorded for an account it signed in meanwhile", async () => {

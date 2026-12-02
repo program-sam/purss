@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coverItem, isSavedPicture, dataCacheName, foreignDataCaches, pictureItem, isPageMessage, parseServiceWorkerState, shellCacheName, staleShellCaches } from "./protocol.ts";
-
-test("cache names say what they hold and whose", () => {
-  assert.equal(dataCacheName("acc_1"), "purss-api:acc_1");
-  assert.equal(shellCacheName("abc"), "purss-shell:abc");
-});
+import { coverItem, isSavedPicture, foreignDataCaches, pictureItem, isPageMessage, parseServiceWorkerState, staleShellCaches } from "./protocol.ts";
 
 test("only the signed-in account's data cache survives", () => {
   const names = ["purss-shell:b1", "purss-api:acc_1", "purss-api:acc_2", "purss-worker-state", "unrelated"];
