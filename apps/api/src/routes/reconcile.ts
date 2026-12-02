@@ -13,12 +13,14 @@ export function reconcileRouter(): Router<Ctx> {
   });
   // The literal route is registered before the `:id` route so it is not read as an entry id.
   r.post("/api/reconcile/accept-suggested", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const { ids } = parse(z.object({ ids: z.array(z.string().max(60)).max(500).optional() }), req.body);
-    return acceptSuggested(ctx.app, requirePrincipal(ctx), ids);
+    return acceptSuggested(ctx.app, p, ids);
   });
   r.post("/api/reconcile/:id", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const body = parse(z.object({ action: z.enum(["match", "new", "dismiss"]), itemId: z.string().max(60).optional() }), req.body);
-    return resolveEntry(ctx.app, requirePrincipal(ctx), req.params.id!, body.action, body.itemId);
+    return resolveEntry(ctx.app, p, req.params.id!, body.action, body.itemId);
   });
   return r;
 }

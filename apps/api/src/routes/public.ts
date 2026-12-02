@@ -478,9 +478,10 @@ export function publicRouter(): Router<Ctx> {
   });
   /** "Select all" on a list: every item it shows, in its order (not Home's lists, which aren't selected from). */
   r.get("/api/items/ids", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const q = parse(itemIdsQuerySchema, Object.fromEntries(req.query));
     if (q.mix) throw badRequest(server.api.publicRoute.homeListsSelect);
-    return listItemIds(ctx.app, requirePrincipal(ctx), q);
+    return listItemIds(ctx.app, p, q);
   });
   /** What the PURSS has for a page (the browser extension asks this). Before /api/items/:id, which would match it too. */
   r.get("/api/items/lookup", (req, ctx) => {
@@ -491,8 +492,9 @@ export function publicRouter(): Router<Ctx> {
   });
   /** Which item a short link (/app/i/<number>) names. */
   r.get("/api/items/number/:number", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const { number } = parse(z.object({ number: z.string().regex(/^[1-9][0-9]{0,14}$/).transform(Number) }), { number: req.params.number });
-    return itemIdByNumber(ctx.app, requirePrincipal(ctx), number);
+    return itemIdByNumber(ctx.app, p, number);
   });
   r.get("/api/items/:id", (req, ctx) => {
     const item = getItemDetail(ctx.app, requirePrincipal(ctx), req.params.id!);
@@ -513,8 +515,9 @@ export function publicRouter(): Router<Ctx> {
   r.post("/api/items/clear-new", (req, ctx) => clearNewAll(ctx.app, requirePrincipal(ctx), parse(clearNewSchema, req.body).scope));
   r.post("/api/undo", (req, ctx) => applyUndo(ctx.app, requirePrincipal(ctx), parse(undoSchema, req.body).undoToken));
   r.post("/api/items/delete-preview", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const { itemIds } = parse(z.object({ itemIds: z.array(z.string()).min(1).max(MAX_BULK_ITEMS) }), req.body);
-    return deletePreview(ctx.app, requirePrincipal(ctx), itemIds);
+    return deletePreview(ctx.app, p, itemIds);
   });
   r.post("/api/items/delete", (req, ctx) => {
     const p = requirePrincipal(ctx);
@@ -612,8 +615,9 @@ export function publicRouter(): Router<Ctx> {
   // ---------- notifications ----------
   r.get("/api/notifications", (_req, ctx) => listNotifications(ctx.app, requirePrincipal(ctx)));
   r.post("/api/notifications/seen", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const { ids } = parse(z.object({ ids: z.union([z.array(z.string()).max(200), z.literal("all")]) }), req.body);
-    return { changed: markNotificationsRead(ctx.app, requirePrincipal(ctx), ids) };
+    return { changed: markNotificationsRead(ctx.app, p, ids) };
   });
 
   return r;

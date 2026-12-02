@@ -127,8 +127,8 @@ export function portabilityRouter(): Router<Ctx> {
     }
   }, { bodyLimit: IMPORT_LIMIT, ownBody: true });
   r.post("/api/import", (req, ctx) => {
-    const { token } = parse(z.object({ token: z.string().min(1).max(200) }), req.body);
     const p = requirePrincipal(ctx);
+    const { token } = parse(z.object({ token: z.string().min(1).max(200) }), req.body);
     // Applying runs in one transaction on the API's own thread, so a large import holds everything else for its length.
     rateLimit(`import-apply:${p.accountId}`, 5, 86_400_000);
     return oneImportAtATime(() => {
@@ -150,10 +150,11 @@ export function portabilityRouter(): Router<Ctx> {
     return undefined;
   });
   r.post("/api/opml/preview", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const body = req.body;
     const text = typeof body === "string" ? body : body && typeof body === "object" && typeof (body as { opml?: unknown }).opml === "string" ? (body as { opml: string }).opml : null;
     if (text === null) throw badRequest(server.api.portabilityRoute.chooseOpmlFile);
-    return previewOpml(ctx.app, requirePrincipal(ctx), text);
+    return previewOpml(ctx.app, p, text);
   });
 
   /**
@@ -174,8 +175,9 @@ export function portabilityRouter(): Router<Ctx> {
   });
 
   r.post("/api/sources/:id/reconnect", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const { token } = parse(z.object({ token: z.string().min(1).max(200) }), req.body);
-    return reconnectSource(ctx.app, requirePrincipal(ctx), req.params.id!, token);
+    return reconnectSource(ctx.app, p, req.params.id!, token);
   });
   return r;
 }

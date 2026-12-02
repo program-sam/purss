@@ -8,9 +8,10 @@ import { server } from "@purss/translations/server";
 export function frameCheckRouter(): Router<Ctx> {
   const r = new Router<Ctx>();
   r.get("/api/frame-check", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const url = req.query.get("url");
     if (!url || url.length > 2048) throw badRequest(server.api.frameCheckRoute.webAddressNeeded);
-    return frameCheck(ctx.app, requirePrincipal(ctx), url);
+    return frameCheck(ctx.app, p, url);
   });
   return r;
 }
