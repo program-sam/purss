@@ -23,11 +23,11 @@ and released.
 | `packages/ui` | Design tokens and UI primitives |
 | `packages/translations` | Every word people read, in translation files: one each for the public site, the app, the UI kit, the extension, the server and shared text (see its README) |
 | `infra` | Compose files, product image, engine image and its admin helper |
-| `scripts` | Dev runner, engine lifecycle, backup and restore, repository check, allowlist generator, dataset generator (size guard) |
+| `scripts` | Dev runner, engine lifecycle, backup and restore, repository check, test preflight, mutation probes, allowlist generator, dataset generator (size guard) |
 | `tests/engine` | Contract tests against the pinned FreshRSS container |
 | `tests/acceptance` | Browser journeys: one against the whole stack, the rest against the API alone |
 | `docs` | These pages; each app and package has its own README next to its code |
-| `.github/workflows` | Test and deploy, the monthly dependency update, the desktop and Android apps, the browser extension |
+| `.github/workflows` | Test and deploy, the monthly dependency update, the engine contract tests, the mutation probes, the desktop and Android apps, the browser extension |
 
 The npm workspaces are `apps/*` and `packages/*`, all private.
 
@@ -35,10 +35,10 @@ The npm workspaces are `apps/*` and `packages/*`, all private.
 
 ```sh
 npm install
-npm run check        # repository layout, Markdown links, tsc --noEmit over everything, then oxlint
-npm test             # unit and SQLite integration tests (node:test, hermetic)
+npm run check        # test preflight, repository layout, Markdown links, tsc --noEmit over everything, then oxlint
+npm test             # test preflight, then unit and SQLite integration tests (node:test, hermetic)
 npm run test:engine  # contract tests against isolated FreshRSS containers (podman, a few minutes)
-npm run test:e2e     # builds the web app and the extension, then the real-stack journey and the hermetic journeys in Chromium (podman, network)
+npm run test:e2e     # builds the web app and the extension, then every browser journey in Chromium; the core one needs podman and network
 npm run build        # web app to apps/web/dist (the API serves it)
 npm run build:extension  # browser extension: apps/extension/dist/<browser>/ and a .zip per browser
 npm run dev          # whole stack locally; see self-hosting.md
@@ -46,6 +46,8 @@ node scripts/version.ts                      # this checkout's version (see Vers
 node scripts/release-notes.ts 2631201        # what changed after a version, as Markdown for an update post
 node scripts/journal-feeds-check.ts          # live check that journal pages, society pages and DOIs still find their journal's feed (network)
 node scripts/dataset.ts                      # a 100,000-item account for the size guard (see Testing and acceptance)
+node tests/acceptance/all.ts --hermetic      # the browser journeys that need no podman or network, after the two builds; --only offline,home runs just those
+node scripts/mutation-probes.ts              # breaks each guard in turn and checks its test notices (see Mutation probes)
 ```
 
 [Testing and acceptance](#testing-and-acceptance) says what to run for which change. For a web-only
@@ -87,13 +89,24 @@ works on realistic data, not when its own fixtures pass.
 
 | Command | What it covers | Needs |
 | --- | --- | --- |
-| `npm run check` | Package manifests (named, private), the required README files and the pages in `docs`, every local Markdown link, then `tsc --noEmit` over the apps, packages, scripts and tests, then the type-aware lint (`.oxlintrc.json`) | Node 26 |
-| `npm test` | The tests next to the code, four files at a time: domain transitions and parsing, fetching and its address rules, API services and routes on a real SQLite database, worker handlers, the web app's logic, the extension, the packaging scripts. Hermetic: no network, containers or browser | Node 26 |
+| `npm run check` | The test preflight (below), then package manifests (named, private), the required README files and the pages in `docs`, every local Markdown link, then `tsc --noEmit` over the apps, packages, scripts and tests, then the type-aware lint (`.oxlintrc.json`) | Node 26 |
+| `npm test` | The test preflight, then the tests next to the code, four files at a time: domain transitions and parsing, fetching and its address rules, API services and routes on a real SQLite database, worker handlers, the web app's logic, the extension, the packaging scripts. Hermetic: no network, containers or browser | Node 26 |
 | `npm run test:engine` | Contract tests of the FreshRSS boundary against the pinned engine container, one file at a time: provisioning, restart and replacement, every feed fetch going through the egress proxy and never directly, subscribing, entry paging, resume, upstream edits and late arrivals, read mirroring, one upstream fetch for many accounts, scheduled refresh, an interrupted first run, feeds too big for the engine through the feed gateway | podman, a few minutes |
-| `npm run test:e2e` | Builds the web app and the extension, then drives Chromium: the core journey against the real stack (sign-up, passkey, two real public sources, every view, keeping with a readable-text capture, search, restart, sign-in again, an invited account that asks to be deleted), then hermetic journeys for offline reading, Home, right-to-left text, plan limits, connected apps, assistants signing in with OAuth, the player, the e-ink display, account email, Send, sign-in with Google and the extension. Each journey is described in the [acceptance README](../tests/acceptance/README.md) | The core journey needs podman and network; all need Playwright's Chromium |
+| `npm run test:e2e` | Builds the web app and the extension, then `tests/acceptance/all.ts` runs the journeys in Chromium one after the other, each in its own process, and goes on after one fails: the core journey against the real stack (sign-up, passkey, two real public sources, every view, keeping with a readable-text capture, search, restart, sign-in again, an invited account that asks to be deleted), then hermetic journeys for offline reading, Home with plan limits, right-to-left text, connected apps, assistants signing in with OAuth, the player, the e-ink display, account email, Send, sign-in with Google and the extension. `--hermetic` leaves the core journey out and `--only a,b` runs just those. Each journey is described in the [acceptance README](../tests/acceptance/README.md) | The core journey needs podman and network; all need Playwright's Chromium |
 
-The workflow that deploys `main` runs `check`, `test` and the build. `test:engine` and `test:e2e`
-need podman and network, so they run by hand before a push that needs them.
+`npm test` and `npm run check` start with `scripts/test-preflight.ts`, which stops with the reason when Node is older than
+`engines.node` in `package.json`, or when `node_modules` doesn't match the workspace: a package without its link, a link that leads
+somewhere else, a declared package that isn't installed. `.node-version` names Node 26 and `.npmrc` sets `engine-strict`, so npm
+refuses to install under an older one.
+
+The workflow that deploys `main` runs `check`, `test` and the build, and the hermetic journeys
+(`node tests/acceptance/all.ts --hermetic`, with the extension built and Chromium installed), and deploys only when all pass; a
+failing journey's screenshot is kept as a run artifact (`PURSS_FAILURE_DIR`). The monthly dependency update runs the same journeys on
+the updated tree before it pushes. `desktop.yml` runs the Android unit tests (`testFullDebugUnitTest`) before it builds the APK.
+[engine.yml](../.github/workflows/engine.yml) runs `test:engine` on a runner with rootless podman every week, on demand, and on a push
+to `main` that touches `packages/freshrss`, `apps/worker`, `apps/egress`, `infra/engine` or `tests/engine`;
+[mutation-probes.yml](../.github/workflows/mutation-probes.yml) runs the mutation probes monthly. No workflow runs the core journey,
+which needs podman and network: run it, and `test:engine`, by hand before a push that changes the engine path or a journey.
 
 ### Realistic data
 
@@ -128,13 +141,23 @@ the backlog and settling rules, Keep, bulk state changes, captures and notificat
 | A busy host | `node scripts/dataset.ts --accounts 20`: 20 such accounts, about 2 million items; allow an hour and several GB of disk |
 | A large account followed from now | `node scripts/dataset.ts --start-from now`: the large account with its sources followed from now, so most items arrived Ignored, as a backlog does |
 
-`npm test` guards the queries on generated data
-([performance.test.ts](../apps/api/src/services/performance.test.ts)):
+`npm test` guards the queries on generated accounts of a thousand or two thousand items. The database keeps no statistics, so a plan does
+not depend on how many rows there are, and these accounts have every state, kept items, captures and notifications for each query to run on.
+[performance.test.ts](../apps/api/src/services/performance.test.ts) asks the real server, in process, for `GET /api/bootstrap`,
+`GET /api/home` and `GET /api/items`, records every query it runs and asserts how the database plans each:
 
-- No query behind `GET /api/bootstrap` or the sync path reads a whole table to find rows.
-- The counts, Home's queries and the default, title, kept-time and source orders
-  plan as designed: a partial or covering index, or an ordered index read with no sort.
-- On a generated 20,000-item account the median bootstrap queries take under 1.5 s.
+- No query behind opening the app, Home, a page of a list or a sync batch reads a whole large table, or a whole index of one, to find
+  rows; a partial index of the rare rows may be read whole.
+- The counts of items and states come from a covering index alone, the count of states from the partial index of the rare rows.
+- The default, title, kept-time and source orders, New, a collection of sources and the next pages of Home's queue are read from an
+  index in order, with no sort, no text index and no temporary table; a source's few items for the kept-time and source orders are
+  sorted from the source's own rows, found by the source.
+- The queue page and Home's rows find items by their state and fetch them by id, and "since the last visit" is read from the partial
+  index of the New rows.
+- A read writes only to the sessions and jobs tables, nothing about the account's items.
+- On an account followed from now, where most items arrived Ignored, Home, the counts and the lists leave them out, a collection's
+  total counted from its rows reads an index of the items alone, and a page is still read in order.
+- A sync batch finds items by source and link, and a source's newest item time is one row read from its own index.
 
 `item-view.test.ts` holds the rows, total, "Select all" and collection count of every scope and state filter to a model of the
 items (items of sources nobody follows kept or annotated, every workflow state, New and not), whichever way the total is counted;
@@ -150,6 +173,23 @@ during a sync pass. Measure with a write between requests (so no count is reused
 and cold, interleaved with the previous version when comparing, and
 record the host and the numbers.
 
+### Mutation probes
+
+A passing test shows that the code does what the test expects, not that the test would notice the code going wrong. `scripts/mutation-probes.ts`
+breaks the product's guards one at a time and runs the test that must notice. Each probe in `scripts/mutation-probes.json` is an
+object with `source` (a file of the product), `find` (text that appears in it exactly once), `replace` (what that text is changed to:
+an account filter dropped, an address check skipped, a limit moved by one) and `test` (the test file that must fail). The script
+changes the file, runs `node --test` on the test, and puts the file back, also when interrupted. A probe whose test still passes
+*survived*: the test no longer guards what it was written for. A probe whose `find` text is no longer in its file exactly once is
+*out of date*: rewrite it along with the code. Either makes the script exit non-zero, and the output names the probe.
+
+A new test that guards a rule (a scoping filter, a refusal, a limit) adds its probe to `mutation-probes.json`, so the guard is shown
+to be noticed. To run it, start from a checkout where the files the probes name have no uncommitted changes (the script refuses to touch
+one that has) and run `node scripts/mutation-probes.ts` as a heavy job under the host's work lock; `--only <text>` runs the probes
+whose source or test path contains it. It takes a while, as every probe runs a test file, and edits the checkout's source files while it
+runs, so do not work in it meanwhile. [mutation-probes.yml](../.github/workflows/mutation-probes.yml) runs it on the 8th of every month
+and on demand.
+
 ### Acceptance checks for user-journey changes
 
 For a change to a journey, show that these still hold, with the tests that cover them:
@@ -157,20 +197,20 @@ For a change to a journey, show that these still hold, with the tests that cover
 | Area | What must hold | Where it is checked |
 | --- | --- | --- |
 | Add source | A direct feed, a page with alternate links, several candidates, an unsupported address, redirects, an already-followed source and a YouTube channel or video each end in a plain answer | `packages/connectors` link lookup tests (`link-lookup.test.ts`, `discover-*.test.ts`), `sources-discovery.test.ts`, `source-identity.test.ts` (every road to a source, with the address spelled several ways), the core journey, `journal-feeds-check.ts` |
-| Fetching | Private, loopback and metadata addresses are refused, also after a redirect or a DNS answer that changes; oversized, compressed and slow bodies are cut off; no environment variable relaxes the address rules; the engine reaches feeds only through the egress proxy | `safe-fetch.test.ts`, `apps/egress` tests, the egress tests in `tests/engine` |
-| Sync | Paging, resume after a crash between pages, replaying a committed page, upstream edits and late publications; batches sized in UTF-8 bytes, so Arabic and CJK pages stay under the body limit; accounts that follow one public feed cost one upstream request while each keeps only its own items | `packages/freshrss` sync tests, `apps/api` sync tests, `tests/engine` |
+| Fetching | Private, loopback and metadata addresses are refused, also after a redirect or a DNS answer that changes; oversized, compressed and slow bodies are cut off; no environment variable relaxes the address rules; the engine reaches feeds only through the egress proxy | `safe-fetch.test.ts`, `apps/egress` tests (the address a connection ended up on is judged again, on the plain and the tunnel path), `apps/worker/src/gateway-wiring.test.ts` (the address the worker gives the engine for a big feed reaches the gateway through the proxy), the egress tests in `tests/engine` |
+| Sync | Paging, resume after a crash between pages, replaying a committed page, upstream edits and late publications; batches sized in UTF-8 bytes, so Arabic and CJK pages stay under the body limit; accounts that follow one public feed cost one upstream request while each keeps only its own items; a worker that lost its lease can't post a batch or settle its job | `packages/freshrss` sync tests, `apps/api` sync tests, `apps/worker/src/sync-idempotency.test.ts` (the worker against the real API: a replay adds once, a lost lease can't post), `tests/engine` |
 | Identity | Entries of one account never import into another's sources; an upstream edit keeps the item and adds a version; a replacement engine is adopted only after its queue is reviewed, without duplicate items | `core.test.ts`, `reconcile.test.ts`, `item-numbers.test.ts`, `tests/engine` |
 | Item store | However an item is made (an engine sync, a reconciled entry, a news post, a link kept by hand, an archive import), revised by an upstream edit or deleted, its derived columns, search entry and ledger objects match a recomputation from its current version, and a deletion leaves no row about it behind | `item-store.test.ts` |
-| Workflow | A change made against a revision the item has moved past is refused or dropped with a plain message, never applied over the newer one; a bulk action or a keep gives one undo, and undo restores | `core.test.ts`, `state-change.test.ts`, `apps/web` outbox tests |
+| Workflow | A change made against a revision the item has moved past is refused or dropped with a plain message, never applied over the newer one; a bulk action or a keep gives one undo, and undo restores | `core.test.ts`, `state-change.test.ts`, `apps/web` outbox tests (`outbox/api-contract.test.ts` holds the outbox's fake PURSS, `outbox/fake-purss.ts`, to the real API; the IndexedDB store tests) |
 | Baskets and storage | An item kept in several baskets is stored and counted once; a failed capture releases its reservation; a full storage allowance pauses new items and captures while reading, keeping and deleting still work; an import that does not fit writes nothing | `core.test.ts`, `kept-pictures.test.ts`, `used-bytes.test.ts`, `portability.test.ts` |
 | Lists and search | Full-dataset text and state combinations, stable pagination, account isolation | `search.test.ts`, `core.test.ts`, the size-guard tests above |
-| Accounts | One account never reads or changes another's items, sources or baskets; sign-in methods, recovery and account deletion | `core.test.ts` ("PURSSes are isolated"), `apps/api/src/auth` tests, deletion tests, the core journey |
-| Operations | Backup and restore on a real database (restore refuses a damaged or newer backup and leaves the target as it was), graceful shutdown with a job running, an interrupted first run | `backup.test.ts`, `transactions.test.ts`, `apps/worker` runner tests, `tests/engine/resume.test.ts` |
-| Privacy | An export holds no secret, private address or engine identifier; a link carrying a key is kept off public pages; feed gateway addresses are logged without their signature | `portability.test.ts`, `public-pages.test.ts`, `privacy.test.ts` |
-| Publishing | The review shows what becomes public; a page stops showing when the plan no longer includes publishing; anyone can report a public page and an administrator can take it down | `routes/publications.test.ts` |
-| Send | A sender sees the same whoever holds the address (an account, a block, an opt-out, receiving off, an unconfirmed, suspended or deleted account); a replay or double tap is one send; limits survive a restart; the opt-out and report pages are inert until a button is pressed and need no cookie or Origin; account mail goes first and a crash after the claim never sends again, nor does a mail server that closes or resets the connection after taking the whole message (tested against a real socket); the same request again is answered as before after a pause, hold or limit; text, addresses and bidi characters can't make a link in either part of the email; deleting, exporting, importing and restoring (through a staged copy) behave as written | `services/send-pairs.test.ts`, `sends.test.ts`, `send-fixes.test.ts`, `send-pages.test.ts`, `send-lifecycle.test.ts`, `send-admin.test.ts`, `mail/send-lane.test.ts`, `mail/send-lane-real.test.ts`, `mail/send-mail.test.ts` |
-| Send's interface | Share is a title and one button to a row, offers only what applies (Send and Copy original link for an item, and only Copy original link for a source; Copy is unavailable with a reason when there is no address to copy; Publish and Copy published link for a basket or collection, never Send) and says why an unavailable button is unavailable as its tooltip (offline, a private source, no public address, email not set up, an address not confirmed, sending paused or on hold), with no sentence in the chooser; the Send dialog shows only To, Note, one line and its two buttons, with the counter in the last 20 characters; Send sends once for a double tap and never offline; nothing is listed on focus, and matching addresses are rows of an address and a real Remove button (a combobox with a grid popup) that work with the keyboard alone (arrows, Right to Remove, Enter, Esc, Shift+Delete) and Enter never sends; cards wait at the top of the bell until dealt with and *Mark all as seen* leaves them; the page a link in an email opens takes the token out of the address first, shows the card at once, sends one request with no referrer, keeps the token in memory only (never in the history entry's state, storage or the address), so a reload, Back or Forward (also between two links opened in one tab), or a page restored from the back-forward cache finds none and says to open the link in the email again (and a replay of React's effects can't empty or desync it), and nothing is stored; Keep, Follow, Block and Report need the person's own press; administrators pause and resume a sender and clear a hold; no code but the scrubbing runs while the address still has the link's fragment (cold load and a second link in the same tab); nothing of a card goes into an address; each remembered address has its own Remove button, leaves the rows at once when the server has removed it (even if the list can't then be fetched), and says what the server answered; the highlighted row follows its address when the list changes; Settings lists them all in a scrollable box with Forget all and the blocked senders with Unblock, which stay when Send is off; every screen's text is compared with the exact words it may show; a basket's or collection's card kind is not sent; an alert opens its card; the service worker keeps no card in the saved bell and serves no saved copy or picture if the account, the setting or the shared flag changed while the cache was read; Send stays off unless PURSS_PUBLIC_ORIGIN is a plain http(s) origin | `apps/web/src/features/send/send-model.test.ts`, `sent-capture.test.ts`, `use-held-token.test.ts`, `shell/notification-target.test.ts`, `sw/offline-worker.test.ts`, `platform/open-link.test.ts`, `lib/copy-link.test.ts`, `features/data/import-summary-send.test.ts`, `apps/api/src/services/sends.test.ts` (the public origin), `tests/acceptance/send.ts` |
-| Smart filters | Previews change no post; a person's own change is final; a refused key fails open; people cannot supply a key of their own | `ai-filters.test.ts`, `filter-judge.test.ts` |
+| Accounts | One account never reads or changes another's items, sources or baskets; every `/api` route answers 401 signed out, wants the CSRF token and a same-origin request when it changes something, refuses an ordinary account on administrator routes (403) and answers another account's id as a missing one; another account can't end a session or remove a sign-in method that isn't theirs; a passkey signs in, and is registered to, its own account only, once per challenge; the internal listener refuses a request without the service token; sign-in methods, recovery and account deletion | `core.test.ts` ("PURSSes are isolated"), `routes/route-inventory.test.ts`, `auth/account-isolation.test.ts`, `auth/passkeys.test.ts`, the token test in `routes/internal.test.ts`, `apps/api/src/auth` tests, deletion tests, the core journey |
+| Operations | Backup and restore on a real database (restore refuses a damaged or newer backup and leaves the target as it was), graceful shutdown with a job running, an interrupted first run; a migration keeps the data it changes, and one that fails part-way rolls back whole | `backup.test.ts`, `db/migrations.test.ts`, `transactions.test.ts`, `apps/worker` runner tests, `tests/engine/resume.test.ts` |
+| Privacy | An export holds no secret, private address or engine identifier, and with two accounts on one installation holds only its own account's items, while an import lands in the importing account's; a link carrying a key is kept off public pages; feed gateway addresses are logged without their signature | `portability.test.ts`, `public-pages.test.ts`, `privacy.test.ts` |
+| Publishing | The review shows what becomes public; a page stops showing when the plan no longer includes publishing; another account can't publish, pause, change or delete a page that isn't theirs; anyone can report a public page and an administrator can take it down | `routes/publications.test.ts` |
+| Send | A sender sees the same whoever holds the address (an account, a block, an opt-out, receiving off, an unconfirmed, suspended or deleted account); a replay or double tap is one send; limits survive a restart; the opt-out and report pages are inert until a button is pressed and need no cookie or Origin; account mail goes first and a crash after the claim never sends again, nor does a mail server that closes or resets the connection after taking the whole message (tested against a real socket); the same request again is answered as before after a pause, hold or limit; text, addresses and bidi characters can't make a link in either part of the email; deleting, exporting, importing and restoring (through a staged copy) behave as written | `services/send-pairs.test.ts`, `sends.test.ts`, `send-pages.test.ts`, `send-lifecycle.test.ts`, `send-admin.test.ts`, `mail/send-lane.test.ts`, `mail/send-lane-real.test.ts`, `mail/send-mail.test.ts` |
+| Send's interface | Share is a title and one button to a row, offers only what applies (Send and Copy original link for an item, and only Copy original link for a source; Copy is unavailable with a reason when there is no address to copy; Publish and Copy published link for a basket or collection, never Send) and says why an unavailable button is unavailable as its tooltip (offline, a private source, no public address, email not set up, an address not confirmed, sending paused or on hold), with no sentence in the chooser; the Send dialog shows only To, Note, one line and its two buttons, with the counter in the last 20 characters; Send sends once for a double tap and never offline; nothing is listed on focus, and matching addresses are rows of an address and a real Remove button (a combobox with a grid popup) that work with the keyboard alone (arrows, Right to Remove, Enter, Esc, Shift+Delete) and Enter never sends; cards wait at the top of the bell until dealt with and *Mark all as seen* leaves them; the page a link in an email opens takes the token out of the address first, shows the card at once, sends one request with no referrer, keeps the token in memory only (never in the history entry's state, storage or the address), so a reload, Back or Forward (also between two links opened in one tab), or a page restored from the back-forward cache finds none and says to open the link in the email again, and nothing is stored; Keep, Follow, Block and Report need the person's own press; administrators pause and resume a sender and clear a hold; no code but the scrubbing runs while the address still has the link's fragment (cold load and a second link in the same tab); nothing of a card goes into an address; each remembered address has its own Remove button, leaves the rows at once when the server has removed it (even if the list can't then be fetched), and says what the server answered; the highlighted row follows its address when the list changes; Settings lists them all in a scrollable box with Forget all and the blocked senders with Unblock, which stay when Send is off; every screen's text is compared with the exact words it may show; a basket's or collection's card kind is not sent; an alert opens its card; the service worker keeps no card in the saved bell and serves no saved copy or picture if the account, the setting or the shared flag changed while the cache was read; Send stays off unless PURSS_PUBLIC_ORIGIN is a plain http(s) origin | `apps/web/src/features/send/send-model.test.ts`, `sent-capture.test.ts`, `shell/notification-target.test.ts`, `sw/offline-worker.test.ts`, `platform/open-link.test.ts`, `lib/copy-link.test.ts`, `apps/api/src/services/sends.test.ts` (the public origin), `tests/acceptance/send.ts` |
+| Smart filters | Previews change no post; a person's own change is final; a refused key fails open; only an administrator sets the server's key | `ai-filters.test.ts`, `filter-judge.test.ts` |
 | Basic filters | What each condition matches, in any script; a dropped post is never announced, captured or sent to a Smart filter; untouched posts come back only when no filter of either kind drops them | `basic-filters.test.ts`, `text-match.test.ts`, `categories.test.ts` |
 | Keyboard and display | Keyboard-only paths, focus never falling to the page, reduced motion, right-to-left text, e-ink, and phone-sized layouts | The Home, right-to-left, media, e-ink and Send journeys |
 
@@ -183,8 +223,9 @@ These have no automated check; verify them yourself when a change touches them:
 - Light and dark themes (contrast) and layouts at other sizes than the journeys' phone and desktop
   windows.
 - The mobile and desktop apps on a device: the Android app on an emulator or phone, the iOS project on
-  a Mac, the desktop app on each system. CI builds them but runs no interface test inside them. Push
-  notifications, background downloads and widgets need a device ([mobile README](../apps/mobile/README.md)).
+  a Mac, the desktop app on each system. CI builds them and runs their unit tests (Rust, Android) but
+  no interface test inside them. Push notifications, background downloads and widgets need a device
+  ([mobile README](../apps/mobile/README.md)).
 - The extension's right-click menu and address-bar keyword, which Playwright cannot drive; their logic
   has unit tests.
 - Link lookup on the live web, which changes without notice: `journal-feeds-check.ts`.
@@ -255,7 +296,7 @@ On the first of every month [.github/workflows/monthly-updates.yml](../.github/w
 | npm packages | The newest release within the major version (the minor for 0.x), kept exact or `^` as written, and indirect dependencies within their ranges | A new major version |
 | The mobile app's native plugins (all of `apps/mobile`'s dependencies) | Nothing | Any newer version: it may need an app release ([native level](../apps/mobile/README.md#live-updates-and-the-native-level)) |
 | RSS-Bridge (`infra/compose.yaml`) | The newest image, if no bridged service that works on the current image fails on it (`node scripts/bridge-check.ts`, asking a failing service three times) | |
-| FreshRSS | Nothing: the engine tests need podman networking a CI runner lacks | A new version (check the allowlist and reference commit, above) or a rebuilt image of the pinned one |
+| FreshRSS | Nothing: the engine tests run in their own workflow, not in the update's checks | A new version (check the allowlist and reference commit, above) or a rebuilt image of the pinned one |
 | GitHub Actions | Nothing: workflow files are not something an update may change | A new major version, or a pinned tag that now points at another commit, with the commit to pin |
 
 New dependency code never runs with the right to change the repository. A read-only job finds the
@@ -320,8 +361,8 @@ sentences about what people get.
 
 ## Releases
 
-A push to `main` runs [deploy.yml](../.github/workflows/deploy.yml): `npm run check`, `npm test` and
-the build, then, if they pass, the same commit is sent to the official installation ([infra](../infra/README.md#deploying-from-github)).
+A push to `main` runs [deploy.yml](../.github/workflows/deploy.yml): `npm run check`, `npm test`, the
+build and the hermetic browser journeys, then, if they pass, the same commit is sent to the official installation ([infra](../infra/README.md#deploying-from-github)).
 Deploys run one at a time, in push order. `gh run list --branch main` shows the run; start one with
 `gh workflow run deploy.yml --ref main` if a push started none.
 

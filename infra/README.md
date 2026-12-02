@@ -37,7 +37,7 @@ Backups: `docker compose -f infra/compose.yaml exec api node scripts/backup.ts`.
 ## Deploying from GitHub
 
 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) runs `npm ci`, `npm run check`,
-`npm test` and the web build on every push to `main` (or when started by hand). Only if they pass,
+`npm test`, the web build and the hermetic browser journeys (`tests/acceptance`) on every push to `main` (or when started by hand). Only if they pass,
 it sends that commit as a `git archive` over SSH to the server, where
 [deploy/purss-deploy.sh](deploy/purss-deploy.sh) unpacks it into the install directory (keeping
 `.env`), rebuilds, restarts, and waits for the API to answer. Deploys run one at a time in push
