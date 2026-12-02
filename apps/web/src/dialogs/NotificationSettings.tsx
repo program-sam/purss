@@ -76,7 +76,7 @@ export function NotificationSettings() {
             <div className="cols">{pickable.length ? pickable.map((b) => <Check key={b.id} checked={chosen.includes(b.id)} onChange={(v) => toggleBox(b.id, v)}>{b.name}</Check>) : <p className="fine">{app.words.noCollectionsYet}</p>}</div>
           ) : <p className="fine" style={{ marginLeft: 28 }}>{t.hiddenLeftOut}</p>}
           <Check checked={n.include.problems} onChange={(v) => include({ problems: v })}>{t.problems}</Check>
-          <Check checked={n.include.reminders} onChange={(v) => include({ reminders: v })} hint={t.remindersHint}>{t.reminders}</Check>
+          <Check checked={n.include.reminders} onChange={(v) => include({ reminders: v })}>{t.reminders}</Check>
           {canEmail ? <div style={{ marginLeft: 28 }}><Check checked={n.emailReminders} disabled={!n.include.reminders} onChange={(v) => set({ emailReminders: v })} hint={t.emailRemindersHint(address)}>{t.emailReminders}</Check></div> : null}
           <Check checked={n.include.onThisDay} onChange={(v) => include({ onThisDay: v })}>{t.onThisDay}</Check>
           <Check checked={n.include.captures} onChange={(v) => include({ captures: v })}>{t.captures}</Check>

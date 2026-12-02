@@ -272,7 +272,6 @@ export default {
       onlyThese: "New items only from these collections",
       hiddenLeftOut: "Collections you hide from Home in Customise Home are left out.",
       problems: "Sources that stop working",
-      remindersHint: "Your Remind me days.",
       reminders: "Reminders",
       onThisDay: "On this day",
       emailRemindersHint: (address: string) => `Also email your Remind me days to ${address}. Item titles are left out unless you show titles in notifications.`,
