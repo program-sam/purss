@@ -72,12 +72,11 @@ test("last write wins per annotation: an older write is ignored and returns what
   assert.equal(newer.applied, true);
   assert.equal(live(app, p, itemId)[0]!.body, "laptop edit, later");
   assert.equal(live(app, p, itemId)[0]!.createdAt, at(5), "creation time stays");
+  assert.throws(() => putAnnotation(app, p, itemId, id, note("now a note", 8)), (e: HttpError) => e.status === 400, "kind can't change");
   // A clock running ahead can't claim the future: its time is capped at the server's now.
   const ahead = putAnnotation(app, p, itemId, id, highlight("The estuary keeps a record of storms.", 60 * 24 * 3650, "from a fast clock"));
+  assert.equal(ahead.applied, true);
   assert.ok(Date.parse(ahead.annotation!.updatedAt) <= Date.now());
-  // Both writes are capped at the server's now; wait for the next millisecond so this one is newer.
-  for (const start = Date.now(); Date.now() === start;) { /* next millisecond */ }
-  assert.throws(() => putAnnotation(app, p, itemId, id, note("now a note", 60 * 24 * 3650 + 1)), (e: HttpError) => e.status === 400, "kind can't change");
 });
 
 test("removal leaves a text-free tombstone; late older writes don't bring it back, a newer one does; removal is idempotent", (t) => {
@@ -105,7 +104,23 @@ test("removal leaves a text-free tombstone; late older writes don't bring it bac
   assert.equal(back.annotation?.createdAt, at(4));
   assert.equal(listItems(app, p, { scope: "all", filter: "all_with_ignored", q: "restored" }).total, 1);
   assert.equal(reconcile(app, p.accountId).difference, 0);
+});
 
+test("a removal made before the stored edit, or at the same moment, is ignored and the annotation stays", (t) => {
+  const { app, p, itemId, cleanup } = setup();
+  t.after(cleanup);
+  const id = newId("ann");
+  putAnnotation(app, p, itemId, id, highlight("Mud moves with every tide.", 5, "kept edit"));
+  for (const minutes of [3, 5]) {
+    const stale = deleteAnnotation(app, p, itemId, id, at(minutes));
+    assert.equal(stale.applied, false, `a removal at minute ${minutes} is older than or equal to the edit at minute 5`);
+    assert.equal(stale.annotation?.body, "kept edit", "and returns what is stored");
+  }
+  assert.deepEqual(live(app, p, itemId).map((a) => a.body), ["kept edit"]);
+  assert.equal(app.db.get("SELECT 1 FROM annotations WHERE id = ? AND deleted_at IS NOT NULL", id), undefined, "no tombstone");
+  assert.equal(listItems(app, p, { scope: "all", filter: "all_with_ignored", q: "kept edit" }).total, 1, "still searchable");
+  assert.deepEqual(deleteAnnotation(app, p, itemId, id, at(6)), { annotation: null, applied: true }, "a later removal does apply");
+  assert.equal(live(app, p, itemId).length, 0);
 });
 
 test("a device whose clock is far behind can still make new annotations, and no write older than a removal brings it back, however long ago", (t) => {
@@ -133,22 +148,25 @@ test("the item's annotatedAt moves with every write the server accepts, in serve
   t.after(cleanup);
   const a = newId("ann");
   const b = newId("ann");
+  // Between steps the stored server time is set back to a known moment long ago, so a write that moves it is seen
+  // without waiting for the clock to tick.
+  const longAgo = (year: number) => `${year}-01-01T00:00:00.000Z`;
+  const setBack = (year: number) => app.db.run("UPDATE annotations SET received_at = ?", longAgo(year));
   putAnnotation(app, p, itemId, a, highlight("Mud moves with every tide.", 60));
-  const first = getItem(app, p, itemId).annotatedAt!;
-  assert.ok(first);
+  assert.ok(getItem(app, p, itemId).annotatedAt! > at(60), "a write made with a device time in the past is stamped with the server's now");
+  setBack(2001);
   // A second annotation written with an older device time, then a removal with an older device time.
-  const waitTick = () => { for (const start = Date.now(); Date.now() === start;) { /* next millisecond */ } };
-  waitTick();
   putAnnotation(app, p, itemId, b, note("from a device with a slow clock", 1));
   const second = getItem(app, p, itemId).annotatedAt!;
-  assert.ok(second > first, `${second} after ${first}`);
-  waitTick();
+  assert.ok(second > longAgo(2001) && Date.parse(second) <= Date.now() && second !== at(1), `${second} is server time`);
+  setBack(2002);
   deleteAnnotation(app, p, itemId, b, at(2));
   const third = getItem(app, p, itemId).annotatedAt!;
-  assert.ok(third > second, "a removal moves it too");
+  assert.ok(third > longAgo(2002) && Date.parse(third) <= Date.now(), "a removal moves it too");
   // An ignored (older) write doesn't.
-  putAnnotation(app, p, itemId, a, highlight("Mud moves with every tide.", 30));
-  assert.equal(getItem(app, p, itemId).annotatedAt, third);
+  setBack(2003);
+  assert.equal(putAnnotation(app, p, itemId, a, highlight("Mud moves with every tide.", 30)).applied, false);
+  assert.equal(getItem(app, p, itemId).annotatedAt, longAgo(2003));
 });
 
 test("another PURSS can't read, write or remove annotations on this item, or take over an annotation id", (t) => {
@@ -272,6 +290,6 @@ test("annotating doesn't keep, and keeping doesn't annotate; published pages nev
   assert.equal(live(app, p, itemId).length, 1);
   const publication = savePublication(app, p, "basket", basket.id, { curatorName: "Me", description: null, listed: false });
   const page = previewPublication(app, p, publication.id);
-  assert.ok(page.html.includes("Tidal") || page.itemCount === 1, "the kept item is on the page");
+  assert.equal(page.itemCount, 1, "the kept item is on the page");
   assert.ok(!JSON.stringify(page).includes("PRIVATE-COMMENT-1234"));
 });

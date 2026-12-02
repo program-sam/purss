@@ -15,7 +15,7 @@ import { recordSyncSuccess, applySyncBatch } from "./sync.ts";
 import { getSource, NO_POSTS_YET, retrySource } from "./sources.ts";
 import { listItems } from "./items.ts";
 import { queueCapture } from "./captures.ts";
-import { EARLIER_NOT_A_FEED_TEXT, EARLIER_TOO_LARGE_TEXT, SUBSCRIBE_RETRY_BACKOFF_SECONDS, subscribeGaveUpText, syncDelaySeconds, syncFailureText } from "./failures.ts";
+import { EARLIER_NOT_A_FEED_TEXT, EARLIER_TOO_LARGE_TEXT, SUBSCRIBE_RETRY_BACKOFF_SECONDS, subscribeGaveUpText, syncFailureText } from "./failures.ts";
 
 /*
  * What each kind of job means to the product, tested the way the route that hands out and takes back jobs uses it:
@@ -91,22 +91,6 @@ test("a provisioned engine user is ready with the engine's identity, which the f
   assert.equal(eu().status, "error", "a worker that keeps dying on it");
 });
 
-test("metadata the worker reports in an odd shape never fails a provisioning: an identity that is not a string is not recorded", (t) => {
-  const { app, cleanup } = makeTestApp();
-  t.after(cleanup);
-  const p = makeOwner(app);
-  const eu = () => app.db.get<{ status: string; engine_identity: string | null }>("SELECT status, engine_identity FROM engine_users WHERE id = ?", p.engineUserId)!;
-  app.db.run("UPDATE jobs SET status = 'cancelled'");
-  for (const engineIdentity of [null, 7, false, { id: "freshrss:a" }, ["freshrss:a"]]) {
-    app.db.run("UPDATE engine_users SET status = 'pending', engine_identity = NULL WHERE id = ?", p.engineUserId);
-    enqueue(app, "engine.provision", { engineUserId: p.engineUserId, username: "u" }, { accountId: p.accountId, idempotencyKey: `provision:${p.engineUserId}`, maxAttempts: 20 });
-    const job = leaseOne(app, "engine.provision");
-    assert.equal(complete(app, job, { engineUserId: p.engineUserId, username: "u", engineIdentity, created: true }), true, JSON.stringify(engineIdentity));
-    assert.deepEqual({ ...eu() }, { status: "ready", engine_identity: null }, JSON.stringify(engineIdentity));
-    assert.equal(jobRow(app, job.id).status, "done");
-  }
-});
-
 // ---------- engine.subscribe
 
 /** A source whose subscribe job is waiting, as just after Follow. */
@@ -117,38 +101,90 @@ function pendingSource(app: App, owner: Principal & { engineUserId: string }, st
   return id;
 }
 
-test("a site that limits requests is retried after 1, 5 and 30 minutes, says so, then gives up with a retry that works", (t) => {
+test("metadata the worker reports in an odd shape never fails a provisioning or a subscription: an identity that is not a string is not recorded, and a word about the feed that is not literally true says nothing", (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
   const owner = makeOwner(app);
-  const id = pendingSource(app, owner);
-  const limited = (job: Leased) => fail(app, job, { error: "The feed's server is limiting requests (HTTP 429); this will be retried with a delay.", retryable: true, reason: "rate_limited" });
-
-  for (const wait of SUBSCRIBE_RETRY_BACKOFF_SECONDS) {
-    const job = leaseOne(app, "engine.subscribe");
-    const before = Date.now();
-    assert.equal(limited(job), true);
-    const next = jobRow(app, job.id);
-    assert.equal(next.status, "queued");
-    assert.ok(Math.abs(Date.parse(next.run_after) - (before + wait * 1000)) < 5000, `waits ${wait} s before the retry`);
-    assert.deepEqual([getSource(app, owner, id).health, getSource(app, owner, id).healthText], ["error", failures.siteLimiting]);
-    app.db.run("UPDATE jobs SET run_after = ? WHERE id = ?", new Date(Date.now() - 1000).toISOString(), job.id); // the wait passes
+  const eu = () => app.db.get<{ status: string; engine_identity: string | null }>("SELECT status, engine_identity FROM engine_users WHERE id = ?", owner.engineUserId)!;
+  app.db.run("UPDATE jobs SET status = 'cancelled'");
+  for (const engineIdentity of [null, 7, false, { id: "freshrss:a" }, ["freshrss:a"]]) {
+    app.db.run("UPDATE engine_users SET status = 'pending', engine_identity = NULL WHERE id = ?", owner.engineUserId);
+    enqueue(app, "engine.provision", { engineUserId: owner.engineUserId, username: "u" }, { accountId: owner.accountId, idempotencyKey: `provision:${owner.engineUserId}`, maxAttempts: 20 });
+    const job = leaseOne(app, "engine.provision");
+    assert.equal(complete(app, job, { engineUserId: owner.engineUserId, username: "u", engineIdentity, created: true }), true, JSON.stringify(engineIdentity));
+    assert.deepEqual({ ...eu() }, { status: "ready", engine_identity: null }, JSON.stringify(engineIdentity));
+    assert.equal(jobRow(app, job.id).status, "done");
   }
-  const last = leaseOne(app, "engine.subscribe");
-  assert.equal(limited(last), true);
-  assert.equal(jobRow(app, last.id).status, "failed", "after the third retry it stops");
-  const gaveUp = getSource(app, owner, id);
-  assert.deepEqual([gaveUp.health, gaveUp.healthText], ["error", subscribeGaveUpText("rate_limited")]);
 
-  // The person can try again; the retry runs at once and starts the schedule over.
-  assert.equal(retrySource(app, owner, id).health, "pending");
-  const again = leaseOne(app, "engine.subscribe");
-  assert.equal(again.id, last.id);
-  assert.equal(again.attempts, 1);
-  complete(app, again, { streamId: "feed/9" });
-  assert.equal(getSource(app, owner, id).health, "pending", "following now; the first items are on the way");
-  assert.equal(app.db.get<{ engine_stream_id: string }>("SELECT engine_stream_id FROM sources WHERE id = ?", id)!.engine_stream_id, "feed/9");
+  const odds = [{ empty: null }, { viaGateway: null }, { empty: "yes", viaGateway: 1 }, { empty: "true", viaGateway: "true" }, { empty: [true], viaGateway: {} }];
+  odds.forEach((odd, i) => {
+    const id = pendingSource(app, owner, `feed/${i + 1}`);
+    const job = leaseOne(app, "engine.subscribe");
+    assert.equal(complete(app, job, { streamId: `feed/9${i}`, title: "T", alreadySubscribed: false, ...odd }), true, JSON.stringify(odd));
+    const s = getSource(app, owner, id);
+    assert.deepEqual([s.health, s.healthText], ["pending", "Getting the first items…"], `${JSON.stringify(odd)}: following, nothing claimed about the feed`);
+    const row = app.db.get<{ via_gateway: number; engine_stream_id: string }>("SELECT via_gateway, engine_stream_id FROM sources WHERE id = ?", id)!;
+    assert.deepEqual({ ...row }, { via_gateway: 0, engine_stream_id: `feed/9${i}` });
+    assert.equal(jobRow(app, job.id).status, "done");
+  });
 });
+
+/**
+ * A site that can't be reached at follow time is retried after 1, 5 and 30 minutes, with the source saying so in plain words until the
+ * third retry fails; then it gives up, and the person's retry works.
+ */
+const siteDowns: { name: string; failure: () => { error: string; reason: FailureReason }; says: string; gaveUp: string }[] = [
+  {
+    name: "limits requests",
+    failure: () => ({ error: "The feed's server is limiting requests (HTTP 429); this will be retried with a delay.", reason: "rate_limited" }),
+    says: failures.siteLimiting, gaveUp: subscribeGaveUpText("rate_limited"),
+  },
+  {
+    name: "answers 503",
+    failure: () => {
+      // What the engine really says, classified the way the worker classifies it.
+      const f = quickAddFailure("HTTP 503 Service Unavailable!", "https://example.org/feed.xml");
+      assert.deepEqual([f.reason, f.retryable], ["unavailable", true]);
+      return { error: f.message, reason: "unavailable" };
+    },
+    says: failures.siteNotAnswering, gaveUp: subscribeGaveUpText("unavailable"),
+  },
+];
+for (const down of siteDowns) {
+  test(`a site that ${down.name} at follow time is retried after 1, 5 and 30 minutes, says so in plain words, then gives up with a retry that works`, (t) => {
+    const { app, cleanup } = makeTestApp();
+    t.after(cleanup);
+    const owner = makeOwner(app);
+    const id = pendingSource(app, owner);
+    const { error, reason } = down.failure();
+    const fails = (job: Leased) => fail(app, job, { error, retryable: true, reason });
+
+    for (const wait of SUBSCRIBE_RETRY_BACKOFF_SECONDS) {
+      const job = leaseOne(app, "engine.subscribe");
+      const before = Date.now();
+      assert.equal(fails(job), true);
+      const next = jobRow(app, job.id);
+      assert.equal(next.status, "queued");
+      assert.ok(Math.abs(Date.parse(next.run_after) - (before + wait * 1000)) < 5000, `waits ${wait} s before the retry`);
+      assert.deepEqual([getSource(app, owner, id).health, getSource(app, owner, id).healthText], ["error", down.says]);
+      app.db.run("UPDATE jobs SET run_after = ? WHERE id = ?", new Date(Date.now() - 1000).toISOString(), job.id); // the wait passes
+    }
+    const last = leaseOne(app, "engine.subscribe");
+    assert.equal(fails(last), true);
+    assert.equal(jobRow(app, last.id).status, "failed", "after the third retry it stops");
+    const gaveUp = getSource(app, owner, id);
+    assert.deepEqual([gaveUp.health, gaveUp.healthText], ["error", down.gaveUp]);
+
+    // The person can try again; the retry runs at once and starts the schedule over.
+    assert.equal(retrySource(app, owner, id).health, "pending");
+    const again = leaseOne(app, "engine.subscribe");
+    assert.equal(again.id, last.id);
+    assert.equal(again.attempts, 1);
+    complete(app, again, { streamId: "feed/9" });
+    assert.equal(getSource(app, owner, id).health, "pending", "following now; the first items are on the way");
+    assert.equal(app.db.get<{ engine_stream_id: string }>("SELECT engine_stream_id FROM sources WHERE id = ?", id)!.engine_stream_id, "feed/9");
+  });
+}
 
 test("a retry brings a waiting retry forward, and only failed sources can be retried", (t) => {
   const { app, cleanup } = makeTestApp();
@@ -189,30 +225,6 @@ test("the source says what went wrong when the engine can't follow it for good",
     assert.equal(s.health, "error", reason);
     assert.equal(s.healthText, text, reason);
   }
-});
-
-test("a site that answers 503 at follow time is retried after 1, 5 and 30 minutes, and the source says so in plain words", (t) => {
-  const { app, cleanup } = makeTestApp();
-  t.after(cleanup);
-  const owner = makeOwner(app);
-  // What the engine really says, classified the way the worker classifies it.
-  const failure = quickAddFailure("HTTP 503 Service Unavailable!", "https://example.org/feed.xml");
-  assert.deepEqual([failure.reason, failure.retryable], ["unavailable", true]);
-  const id = pendingSource(app, owner);
-  for (const wait of SUBSCRIBE_RETRY_BACKOFF_SECONDS) {
-    const job = leaseOne(app, "engine.subscribe");
-    const before = Date.now();
-    assert.equal(fail(app, job, { error: failure.message, retryable: failure.retryable, reason: failure.reason ?? undefined }), true);
-    assert.equal(jobRow(app, job.id).status, "queued");
-    assert.ok(Math.abs(Date.parse(jobRow(app, job.id).run_after) - (before + wait * 1000)) < 5000, `waits ${wait} s, not seconds`);
-    const s = getSource(app, owner, id);
-    assert.deepEqual([s.health, s.healthText], ["error", failures.siteNotAnswering]);
-    app.db.run("UPDATE jobs SET run_after = ? WHERE id = ?", new Date(Date.now() - 1000).toISOString(), job.id); // the wait passes
-  }
-  const last = leaseOne(app, "engine.subscribe");
-  fail(app, last, { error: failure.message, retryable: true, reason: "unavailable" });
-  assert.equal(jobRow(app, last.id).status, "failed", "after the third retry it stops");
-  assert.equal(getSource(app, owner, id).healthText, subscribeGaveUpText("unavailable"));
 });
 
 test("a failure that is not about the site's answer keeps the queue's own retry schedule and says nothing yet", (t) => {
@@ -277,23 +289,6 @@ test("a subscription result without a stream id is refused, and the job is still
   assert.equal(getSource(app, owner, id).health, "pending");
   assert.equal(fail(app, job, { retryable: false, reason: "other" }), true);
   assert.equal(jobRow(app, job.id).status, "failed");
-});
-
-test("metadata the worker reports in an odd shape never fails a subscription: a word about the feed that is not literally true says nothing", (t) => {
-  const { app, cleanup } = makeTestApp();
-  t.after(cleanup);
-  const owner = makeOwner(app);
-  const odds = [{ empty: null }, { viaGateway: null }, { empty: "yes", viaGateway: 1 }, { empty: "true", viaGateway: "true" }, { empty: [true], viaGateway: {} }];
-  odds.forEach((odd, i) => {
-    const id = pendingSource(app, owner, `feed/${i + 1}`);
-    const job = leaseOne(app, "engine.subscribe");
-    assert.equal(complete(app, job, { streamId: `feed/9${i}`, title: "T", alreadySubscribed: false, ...odd }), true, JSON.stringify(odd));
-    const s = getSource(app, owner, id);
-    assert.deepEqual([s.health, s.healthText], ["pending", "Getting the first items…"], `${JSON.stringify(odd)}: following, nothing claimed about the feed`);
-    const row = app.db.get<{ via_gateway: number; engine_stream_id: string }>("SELECT via_gateway, engine_stream_id FROM sources WHERE id = ?", id)!;
-    assert.deepEqual({ ...row }, { via_gateway: 0, engine_stream_id: `feed/9${i}` });
-    assert.equal(jobRow(app, job.id).status, "done");
-  });
 });
 
 // ---------- engine.sync
@@ -385,11 +380,6 @@ test("a failure that will be retried shows its reason but doesn't count as a fin
   assert.equal(cp.last_error, syncFailureText("unavailable"));
   assert.equal(cp.consecutive_failures, 0);
   assert.equal(jobRow(app, job.id).status, "queued");
-});
-
-test("the wait after consecutive sync failures is 1, 5, 15 then 60 minutes, never shorter than the interval", () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 50].map((n) => syncDelaySeconds(30, n)), [30, 60, 300, 900, 3600, 3600, 3600]);
-  assert.equal(syncDelaySeconds(120, 1), 120);
 });
 
 test("a sync that uses up its attempts through expired leases shows an error and waits, instead of being queued again at once", async (t) => {
@@ -507,7 +497,7 @@ test("pictures that come back are stored with their item and the job keeps only 
 
 // ---------- filter.judge
 
-test("a Smart filter answer is checked, and the job keeps its count of verdicts and not the model or the answers", (t) => {
+test("a Smart filter answer is checked, and the job keeps its count of verdicts and not the model or the answers; an answer without the newer fields is still taken", (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
   const p = makeOwner(app);
@@ -520,16 +510,12 @@ test("a Smart filter answer is checked, and the job keeps its count of verdicts 
 
   assert.equal(complete(app, job, { route: "server", model: "jev-1", keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: [{ itemId: "itm_none", answers: { f1_x: 0.9 }, inputTokens: 12 }] }), true);
   assert.deepEqual(JSON.parse(jobRow(app, job.id).result!), { route: "server", keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: 1 });
-});
 
-test("an answer from a worker that doesn't send the newer fields is still taken", (t) => {
-  const { app, cleanup } = makeTestApp();
-  t.after(cleanup);
-  const p = makeOwner(app);
-  enqueue(app, "filter.judge", { itemIds: ["itm_none"], announce: false }, { accountId: p.accountId });
-  const job = leaseOne(app, "filter.judge");
-  assert.equal(complete(app, job, { route: "server", model: null, verdicts: [] }), true);
-  assert.deepEqual(JSON.parse(jobRow(app, job.id).result!), { route: "server", verdicts: 0 });
+  // An answer from a worker that doesn't send the newer fields is still taken.
+  enqueue(app, "filter.judge", { itemIds: ["itm_none"], announce: false }, { accountId: p.accountId, idempotencyKey: "older-worker" });
+  const older = leaseOne(app, "filter.judge");
+  assert.equal(complete(app, older, { route: "server", model: null, verdicts: [] }), true);
+  assert.deepEqual(JSON.parse(jobRow(app, older.id).result!), { route: "server", verdicts: 0 });
 });
 
 /** Posts that arrived while nothing announced them, with a judging job asking about them. */

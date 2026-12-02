@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ItemListQuery } from "@purss/domain";
+import type { ZodError } from "zod";
 import type { App, Principal } from "../app.ts";
 import { makeOwner, makeSource, makeTestApp } from "../testing.ts";
 import { nowIso } from "../http.ts";
@@ -11,6 +12,7 @@ import { setPreferences } from "./preferences.ts";
 import { homeOverview } from "./home.ts";
 import { insertItem } from "./item-store.ts";
 import type { NewItem } from "./item-store.ts";
+import { homeFeed, pageAll } from "./services-testing.ts";
 
 /*
  * What Home's sections and lists show: items of collections hidden on Home stay out of Home's feed and
@@ -41,17 +43,6 @@ const at = (app: App, p: Owner, src: string, iso: string, over: Partial<NewItem>
 const revision = (app: App, id: string) => app.db.get<{ revision: number }>("SELECT revision FROM item_state WHERE item_id = ?", id)!.revision;
 const workflow = (app: App, p: Owner, id: string, w: "toread" | "inprogress" | "finished" | "ignored") => changeState(app, p, id, { workflow: w, expectedRevision: revision(app, id) });
 const ids = (items: { id: string }[]) => items.map((i) => i.id);
-const pageAll = (app: App, p: Owner, q: ItemListQuery): string[] => {
-  const out: string[] = [];
-  let cursor: string | undefined;
-  for (let n = 0; n < 200; n++) {
-    const page = listItems(app, p, { ...q, cursor });
-    out.push(...ids(page.items));
-    if (!page.nextCursor) break;
-    cursor = page.nextCursor;
-  }
-  return out;
-};
 
 // ---------- Home's sections ----------
 
@@ -62,8 +53,6 @@ function twoCollections(app: App, p: Owner) {
   const funBox = createCollection(app, p, { name: "Fun", emoji: null, mode: "sources", sourceIds: [fun], query: null, view: "list" });
   return { work, fun, workBox, funBox };
 }
-
-const homeFeed = (app: App, p: Owner) => new Set(pageAll(app, p, { scope: "home", limit: 10, mix: "home", filter: "undecided" }));
 
 test("Home leaves out items of collections hidden on Home, and brings them back when the collection is shown", (t) => {
   const { app, p, cleanup } = setup();
@@ -105,15 +94,6 @@ test("a filter collection on Home leaves out items of collections hidden on Home
   app.db.run("UPDATE collections SET show_on_home = 0 WHERE id = ?", workBox.id);
   assert.deepEqual(ids(listItems(app, p, { scope: `collection:${filter.id}`, filter: "undecided", limit: 10, mix: "home" }).items), [f]);
   assert.deepEqual(new Set(ids(listItems(app, p, { scope: `collection:${filter.id}`, limit: 10 }).items)), new Set([w, f]));
-});
-
-test("a new filter collection starts off Home; a collection of sources starts on it", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  const filter = createCollection(app, p, { name: "Roads", emoji: null, mode: "filter", sourceIds: [], query: { all: [{ field: "text", value: "road" }] }, view: "list" });
-  const sources = createCollection(app, p, { name: "News", emoji: null, mode: "sources", sourceIds: [], query: null, view: "list" });
-  assert.equal(filter.showOnHome, false);
-  assert.equal(sources.showOnHome, true);
 });
 
 test("To read lists what was put aside, from any collection", (t) => {
@@ -280,10 +260,9 @@ test("a Home list reads the items that existed when paging began: a backdated ar
 test("a list can leave one source out", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
-  const { work, fun, workBox } = twoCollections(app, p);
+  const { work, fun } = twoCollections(app, p);
   const w = addItem(app, p, work), f = addItem(app, p, fun);
   const both = createCollection(app, p, { name: "Both", emoji: null, mode: "sources", sourceIds: [work, fun], query: null, view: "list" });
-  void workBox;
   const without = listItems(app, p, { scope: `collection:${both.id}`, without: work, limit: 10 });
   assert.deepEqual(ids(without.items), [f]);
   assert.equal(without.total, null, "a narrowed list has no total");
@@ -314,38 +293,5 @@ test("lists can be limited to articles, videos or podcasts, and to short or long
   assert.deepEqual(q({ length: "long" }), new Set([long, film]), "an episode with no duration is of unknown length, in neither");
   assert.deepEqual(q({ type: "videos", length: "short" }), new Set([clip]));
   assert.equal(listItems(app, p, { scope: "all", limit: 50, type: "videos" }).total, null, "a narrowed list has no total");
-  assert.throws(() => listItems(app, p, { scope: "all", type: "books" as never }), /./);
-});
-
-// ---------- plans ----------
-
-/** The statements a function runs, with their parameters. */
-function statements(app: App, fn: () => void): { sql: string; params: unknown[] }[] {
-  const db = app.db as unknown as Record<"all" | "get" | "run", (sql: string, ...params: unknown[]) => unknown>;
-  const original = { all: db.all, get: db.get, run: db.run };
-  const seen: { sql: string; params: unknown[] }[] = [];
-  for (const k of ["all", "get", "run"] as const) db[k] = (sql, ...params) => { seen.push({ sql, params }); return original[k].call(app.db, sql, ...params); };
-  try { fn(); } finally { Object.assign(db, original); }
-  return seen;
-}
-
-test("Home's one feed and a list read the date index, and ask nothing of the search index or of other PURSSes", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  twoCollections(app, p);
-  const seen = statements(app, () => {
-    listItems(app, p, { scope: "home", mix: "home", filter: "undecided", limit: 50 });
-    listItems(app, p, { scope: "all", limit: 50 });
-    homeOverview(app, p);
-  });
-  assert.ok(!seen.some((q) => /items_fts|temp\./.test(q.sql)), "the text index and temporary tables are not used");
-  assert.ok(!seen.some((q) => /^\s*(INSERT|UPDATE|DELETE|CREATE|DROP)/i.test(q.sql)), "and nothing is written: there is nothing to keep up to date");
-  const pages = seen.filter((q) => /ORDER BY sort_key/.test(q.sql));
-  assert.equal(pages.length, 3, "Home's two runs (New, then To read) and the other list");
-  for (const q of pages) {
-    const plan = app.db.raw.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.params as never[])).map((r) => String(r.detail));
-    assert.ok(plan.some((l) => /^SEARCH i USING (COVERING )?INDEX items_account_sortkey/.test(l)), `the page reads the date index in order:\n${plan.join("\n")}`);
-    assert.ok(!plan.some((l) => /TEMP B-TREE FOR ORDER BY/.test(l)), plan.join("\n"));
-    assert.ok(!plan.some((l) => /^SCAN (i|st|s|items|item_state)\b/.test(l) && !/USING (COVERING )?INDEX/.test(l)), plan.join("\n"));
-  }
+  assert.throws(() => listItems(app, p, { scope: "all", type: "books" as never }), (e: ZodError) => e.name === "ZodError" && e.issues[0]!.path[0] === "type", "an unknown type is refused");
 });

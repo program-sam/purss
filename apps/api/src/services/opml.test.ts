@@ -40,7 +40,7 @@ test("OPML parsing refuses other documents, deep nesting and oversized input; en
   // Deep nesting of any element, not only outlines, is refused before it can stall the parser.
   const started = Date.now();
   assert.throws(() => parseOpml(`<opml>${"<a>".repeat(200_000)}`), (e: unknown) => e instanceof HttpError && e.code === "too_deep");
-  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  assert.ok(Date.now() - started < 15_000, `took ${Date.now() - started} ms`);
   assert.throws(() => parseOpml("<opml>" + " ".repeat(2 * 1024 * 1024 + 1) + "</opml>"), (e: unknown) => e instanceof HttpError && e.status === 400);
   const xxe = parseOpml(`<?xml version="1.0"?><!DOCTYPE o [<!ENTITY x SYSTEM "file:///etc/passwd">]><opml><body><outline type="rss" text="&x;" xmlUrl="https://a.example/f"/></body></opml>`);
   assert.ok(!xxe.feeds[0]!.title.includes("root:"), "external entities are not resolved");

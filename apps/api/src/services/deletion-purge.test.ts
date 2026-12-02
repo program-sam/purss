@@ -260,7 +260,7 @@ test("on a populated database the purge passes every foreign key, and afterwards
     ...b.app.db.all<{ id: string }>("SELECT id FROM opml_imports WHERE account_id = ?", m.accountId).map((r) => r.id)]; // its feeds name only the list
   // Every table that holds account data has rows for the member, so the order really is exercised.
   const scoped = b.app.db.all<{ name: string }>(`SELECT DISTINCT m.name FROM sqlite_master m, pragma_table_info(m.name) c
-    WHERE m.type = 'table' AND c.name IN ('account_id', 'account_id', 'engine_user_id') AND m.name NOT IN ('audit_events', 'account_deletions')`).map((r) => r.name);
+    WHERE m.type = 'table' AND c.name IN ('account_id', 'engine_user_id') AND m.name NOT IN ('audit_events', 'account_deletions')`).map((r) => r.name);
   const mentioned = new Set(rowsMentioning(b.app, [m.accountId, m.engineUserId]).map((s) => s.split(".")[0]));
   for (const table of scoped) assert.ok(mentioned.has(table), `${table} has rows of the member before the purge`);
   for (const table of ["publication_notes", "publication_reports", "collection_sources", "items_fts_docsize", "annotations_fts_docsize", "oauth_access_tokens"]) {

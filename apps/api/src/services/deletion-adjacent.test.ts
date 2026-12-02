@@ -111,8 +111,7 @@ test("removal deletes playback, annotations and their search rows, browser captu
   assert.equal(search("goneword"), 0, "the account's highlights and notes are gone from search");
   assert.ok(search("keepword") > 0, "the other account's are still found");
   for (const table of ["playback_positions", "annotations", "device_tokens", "push_devices", "connect_codes", "oauth_grants", "oauth_refreshes", "email_tokens", "mail_queue", "mail_log"]) {
-    const scope = table === "playback_positions" || table === "annotations" ? "account_id" : "account_id";
-    assert.equal(count(b, `SELECT COUNT(*) AS n FROM ${table} WHERE ${scope} = ?`, scope === "account_id" ? m.accountId : m.accountId), 0, table);
+    assert.equal(count(b, `SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ?`, m.accountId), 0, table);
   }
   assert.equal(count(b, "SELECT COUNT(*) AS n FROM captures WHERE account_id = ?", m.accountId), 0, "browser captures");
   assert.equal(count(b, "SELECT COUNT(*) AS n FROM oauth_access_tokens"), ownerGrants - 1, "only the other account's access token is left");

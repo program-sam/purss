@@ -207,22 +207,6 @@ test("a copy that is only part of the page can be tried again; the new copy repl
   assert.deepEqual(retryCapture(app, p, itemId), { queued: false }, "a full copy is not retried");
 });
 
-test("a retry that is partial again replaces the earlier partial copy instead of piling up", (t) => {
-  const { app, p, src, cleanup } = setup();
-  t.after(cleanup);
-  const { itemId } = capture(app, p, src, "A feed text.", kottke);
-  retryCapture(app, p, itemId);
-  const pending = app.db.get<{ id: string }>("SELECT id FROM captures WHERE item_id = ? AND status = 'pending'", itemId)!.id;
-  app.db.tx(() => completeCapture(app, pending, { ok: true, title: "T", text: kottke, html: `<p>${kottke}</p>`, finalUrl: "https://example.org/a", bytes: kottke.length }));
-  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM captures WHERE item_id = ? AND status = 'done'", itemId)!.n, 1, "one copy, not two");
-  assert.equal(getItemDetail(app, p, itemId).partialCopy?.reason, "gated");
-  assert.equal(reconcile(app, p.accountId).difference, 0);
-});
-
-/** An item whose copy is only part of the page, with a page of its own; returns the item and the partial copy. */
-function partialCopyOf(app: App, p: Principal & { engineUserId: string }, src: string, feed: string, text: string) {
-  return capture(app, p, src, feed, text);
-}
 const reservations = (app: App) => app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM reservations WHERE released_at IS NULL AND settled_at IS NULL")!.n;
 const copies = (app: App, itemId: string) => app.db.all<{ id: string; status: string; quality: string | null }>("SELECT id, status, quality FROM captures WHERE item_id = ? ORDER BY created_at", itemId).map((c) => ({ ...c }));
 const deliver = (app: App, itemId: string, text: string) => {
@@ -237,7 +221,7 @@ test("an item that already has a copy, even a partial one, is not fetched again 
   t.after(cleanup);
   const text = createBasket(app, p, { name: "One", captureMode: "text" }).id;
   const second = createBasket(app, p, { name: "Two", captureMode: "text" }).id;
-  const { itemId, captureId } = partialCopyOf(app, p, src, "Groundwater and sediment in a Mediterranean catchment.", esurf);
+  const { itemId, captureId } = capture(app, p, src, "Groundwater and sediment in a Mediterranean catchment.", esurf);
   const before = { copies: copies(app, itemId), reserved: reservations(app), jobs: app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'capture.fulltext' AND status = 'queued'")!.n };
   const keepOutcome = keepItem(app, p, itemId, text);
   keepItem(app, p, itemId, second);
@@ -254,7 +238,7 @@ test("Try again keeps the copy it has unless the new one is better: full beats p
   t.after(cleanup);
   // A 'short' partial copy of about a thousand characters, against a long feed text.
   const middling = paragraphs(11);
-  const { itemId, captureId } = partialCopyOf(app, p, src, FEED_TEXT, middling);
+  const { itemId, captureId } = capture(app, p, src, FEED_TEXT, middling);
   assert.equal(app.db.get<{ partial_reason: string }>("SELECT partial_reason FROM captures WHERE id = ?", captureId)!.partial_reason, "short");
   const room = reservations(app);
 
@@ -298,7 +282,7 @@ test("real text is never replaced by a wall, however long the wall is: the reaso
   const { app, p, src, cleanup } = setup();
   t.after(cleanup);
   const fragment = paragraphs(10); // about 1,100 characters of the article, against a long feed text: 'short'
-  const { itemId, captureId } = partialCopyOf(app, p, src, FEED_TEXT, fragment);
+  const { itemId, captureId } = capture(app, p, src, FEED_TEXT, fragment);
   assert.equal(reasonOf(app, captureId), "short");
   assert.ok(LONG_WALL.length > fragment.length + 300, `a wall of ${LONG_WALL.length} characters against ${fragment.length}`);
 
@@ -314,7 +298,7 @@ test("real text is never replaced by a wall, however long the wall is: the reaso
   assert.deepEqual(doneCopies(app, itemId).map((c) => c.id), [captureId], "a bibliography does not replace the article fragment");
 
   // The other way: a fragment replaces a wall even when it is shorter, and a longer wall replaces a shorter one (same reason, longer).
-  const wallItem = partialCopyOf(app, p, src, FEED_TEXT, "Subscribe to continue reading. Already a subscriber? Sign in.");
+  const wallItem = capture(app, p, src, FEED_TEXT, "Subscribe to continue reading. Already a subscriber? Sign in.");
   assert.equal(reasonOf(app, wallItem.captureId), "gated");
   retryCapture(app, p, wallItem.itemId);
   deliver(app, wallItem.itemId, LONG_WALL);
@@ -332,7 +316,7 @@ test("a try that is no better is recorded, so the item is still listed and told 
   const { app, p, src, cleanup } = setup();
   t.after(cleanup);
   const fragment = paragraphs(10);
-  const { itemId, captureId } = partialCopyOf(app, p, src, FEED_TEXT, fragment);
+  const { itemId, captureId } = capture(app, p, src, FEED_TEXT, fragment);
   const room = reservations(app);
   retryCapture(app, p, itemId);
   deliver(app, itemId, LONG_WALL);

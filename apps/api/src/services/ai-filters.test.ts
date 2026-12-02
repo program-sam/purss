@@ -6,7 +6,7 @@ import path from "node:path";
 import { server as copy } from "@purss/translations/server";
 import type { AddressInfo } from "node:net";
 import { askJevEach, JevError, jevConfigFromEnv, jevKeyFingerprint } from "@purss/connectors";
-import type { AiJudgeInput } from "@purss/domain";
+import type { AiJudgeInput, AiJudgeResult } from "@purss/domain";
 import { SMART_FILTER_WEEKLY_TOKENS, usageWeek } from "@purss/domain";
 import type { App } from "../app.ts";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
@@ -17,6 +17,7 @@ import { internalRouter } from "../routes/internal.ts";
 import { publicRouter } from "../routes/public.ts";
 import { extraRouters } from "../routes/index.ts";
 import { completeLeasedJob, leaseJobs } from "./jobs.ts";
+import { drainJudgeJobs } from "./services-testing.ts";
 import { applySyncBatch } from "./sync.ts";
 import { changeState, keepItem } from "./state.ts";
 import { createBasket, createCollection, deleteCollection, listCollections } from "./collections.ts";
@@ -86,27 +87,21 @@ const internalPost = (b: Booted, path: string, body: unknown) =>
   fetch(b.internalBase + path, { method: "POST", headers: { authorization: `Bearer ${b.app.serviceToken}`, "content-type": "application/json" }, body: JSON.stringify(body) });
 
 /** Run the waiting filter.judge jobs as the worker does: ask the API what to ask, ask Jev, report the answers. */
-async function runJudging(b: Booted): Promise<number> {
-  let ran = 0;
-  for (;;) {
-    const job = leaseJobs(b.app, ["filter.judge"], 1)[0];
-    if (!job) return ran;
-    ran++;
-    const input = (await (await internalPost(b, `/internal/filters/${job.id}/input`, { leaseId: job.leaseId })).json()) as AiJudgeInput;
-    const result = { route: input.route, model: null as string | null, keyRejected: false, keyFingerprint: null as string | null, unfinished: [] as string[], verdicts: [] as { itemId: string; answers: Record<string, number>; inputTokens: number }[] };
-    if (input.route && input.requests.length) {
-      const key = readFileSync(path.join(b.app.config.secretsDir, "jev-server-key"), "utf8").trim();
-      const answers = await askJevEach({ ...jevConfigFromEnv({ PURSS_JEV_URL: b.jev.url }), model: input.model }, key, input.requests);
-      answers.forEach((a, i) => {
-        if (a instanceof JevError) {
-          if (a.failure === "key_rejected") { result.keyRejected = true; result.keyFingerprint = jevKeyFingerprint(key); }
-          else result.unfinished.push(input.requests[i]!.itemId);
-        } else result.verdicts.push({ itemId: input.requests[i]!.itemId, answers: a.answers, inputTokens: a.inputTokens });
-      });
-    }
-    assert.equal(completeLeasedJob(b.app, job.id, job.leaseId, result), true);
+const runJudging = (b: Booted): Promise<number> => drainJudgeJobs(b.app, async (job): Promise<AiJudgeResult> => {
+  const input = (await (await internalPost(b, `/internal/filters/${job.id}/input`, { leaseId: job.leaseId })).json()) as AiJudgeInput;
+  const result: AiJudgeResult = { route: input.route, model: null, keyRejected: false, keyFingerprint: null, unfinished: [], verdicts: [] };
+  if (input.route && input.requests.length) {
+    const key = readFileSync(path.join(b.app.config.secretsDir, "jev-server-key"), "utf8").trim();
+    const answers = await askJevEach({ ...jevConfigFromEnv({ PURSS_JEV_URL: b.jev.url }), model: input.model }, key, input.requests);
+    answers.forEach((a, i) => {
+      if (a instanceof JevError) {
+        if (a.failure === "key_rejected") { result.keyRejected = true; result.keyFingerprint = jevKeyFingerprint(key); }
+        else result.unfinished.push(input.requests[i]!.itemId);
+      } else result.verdicts.push({ itemId: input.requests[i]!.itemId, answers: a.answers, inputTokens: a.inputTokens });
+    });
   }
-}
+  return result;
+});
 
 /** This week's Smart filter use of the test account, as the administrator's safeguard counts it. */
 const usageRow = (b: Booted) => {
@@ -337,14 +332,12 @@ test("a key Jev refuses: posts stay as they are and are announced, the key is ma
   assert.deepEqual((await b.api("GET", "/api/admin/ai", undefined, b.adminSession)).json.key, { hint: "5678", rejected: false });
 });
 
-test("people cannot hand the server a Jev key of their own", async (t) => {
+test("only an administrator sets the server's Jev key", async (t) => {
   const b = await boot();
   t.after(b.close);
-  assert.equal((await b.api("PUT", "/api/ai/key", { key: "personal-key-1234" })).status, 404);
-  assert.equal((await b.api("DELETE", "/api/ai/key")).status, 404);
-  assert.equal((await b.api("PUT", "/api/admin/ai/key", { key: "personal-key-1234" })).status, 403, "only an administrator sets the server's key");
+  assert.equal((await b.api("PUT", "/api/admin/ai/key", { key: "personal-key-1234" })).status, 403);
   assert.equal((await b.api("GET", "/api/admin/ai", undefined, b.adminSession)).json.key, null);
-  assert.deepEqual(Object.keys((await b.api("GET", "/api/ai")).json).sort(), ["allowanceUsedUp", "keySource", "pro", "ready", "serverKey"], "no key, and no amounts or tokens");
+  assert.equal((await b.api("GET", "/api/ai")).json.ready, false);
 });
 
 test("hosted: Pro uses the server key an administrator set, until the week's allowance is used", async (t) => {

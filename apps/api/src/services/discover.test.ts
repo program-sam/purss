@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { DiscoverResponse } from "@purss/domain";
+import { fakeResponse } from "../../../../packages/connectors/src/testing.ts";
 import type { App, Principal } from "../app.ts";
 import { makeOwner, makeSource, makeTestApp } from "../testing.ts";
 import { call, signIn, startTestServer } from "../features-testing.ts";
@@ -124,6 +125,20 @@ test("a reader gets what people who follow the same sources also follow, with th
   assert.equal(b.app.db.all("SELECT 1 FROM discovery_dismissed").length, 1);
 });
 
+test("a source is suggested only once ten different readers follow it: nine never surface it", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  // The floor is a promise about privacy, so it is stated here as a number rather than read from the setting that holds it.
+  const crowd = Array.from({ length: 10 }, () => makeOwner(b.app, { admin: false }));
+  for (const p of crowd.slice(0, 9)) add(b.app, p, "a");
+  rebuildDiscovery(b.app);
+  const newcomer = makeOwner(b.app, { admin: false });
+  assert.deepEqual((await get(b, newcomer)).json.suggestions, [], "nine readers: nothing is offered");
+  add(b.app, crowd[9]!, "a");
+  rebuildDiscovery(b.app);
+  assert.deepEqual((await get(b, newcomer)).json.suggestions.map((s) => s.key), ["example.org/a.xml"], "ten readers: it is offered");
+});
+
 test("switching sharing off takes an account out of the graph at the next pass, within a minute", async (t) => {
   const b = await boot();
   t.after(b.close);
@@ -223,7 +238,6 @@ test("a name search lists only the graph's public sources, under names many read
   assert.deepEqual(sourcesNamed(b.app, reader, "x"), [], "one letter matches nothing");
 
   // The directory search puts them first and leaves out Wikidata's hit for a site already listed.
-  const fakeResponse = (url: string, body: string, contentType: string, status = 200) => ({ ok: true as const, response: { url, requestedUrl: url, redirects: [], status, headers: { "content-type": contentType }, mediaType: contentType, contentType, body: Buffer.from(body), bytes: body.length, truncated: false, remoteAddress: "93.184.216.34", fetchedAt: new Date().toISOString() } });
   const wikidata = async (url: string) => {
     if (url.includes("wbsearchentities")) return fakeResponse(url, JSON.stringify({ search: [{ id: "Q1", label: "The Verge", description: "news website" }, { id: "Q2", label: "Verge Cafe" }] }), "application/json");
     return fakeResponse(url, JSON.stringify({ entities: { Q1: { claims: { P856: [{ rank: "normal", mainsnak: { datavalue: { value: "https://example.org/" } } }] } }, Q2: { claims: { P856: [{ rank: "normal", mainsnak: { datavalue: { value: "https://verge.cafe.example/" } } }] } } } }), "application/json");
@@ -254,14 +268,14 @@ test("a name search lists only the graph's public sources, under names many read
   const held = new Promise<void>((r) => { release = r; });
   const slow = async (url: string) => { await held; return wikidata(url); };
   const first = searchSiteDirectory(b.app, reader, "verge slow", { fetch: slow });
-  const limitedNow = async (url: string) => ({ ...fakeResponse(url, "too many", "text/plain", 429), response: { ...fakeResponse(url, "too many", "text/plain", 429).response, headers: { "content-type": "text/plain", "retry-after": "120" } } });
+  const limitedNow = async (url: string) => fakeResponse(url, "too many", "text/plain", 429, { headers: { "retry-after": "120" } });
   assert.equal((await searchSiteDirectory(b.app, reader, "other name", { fetch: limitedNow })).ok, false);
   const again = searchSiteDirectory(b.app, reader, "verge slow", { fetch: slow });
   release();
   assert.equal((await first).ok, true);
   assert.equal((await again).ok, true, "it shares the request on its way, not the other name's wait");
   resetSiteSearchCache();
-  const limited = async (url: string) => { asked++; return { ...fakeResponse(url, "too many", "text/plain", 429), response: { ...fakeResponse(url, "too many", "text/plain", 429).response, headers: { "content-type": "text/plain", "retry-after": "120" } } }; };
+  const limited = async (url: string) => { asked++; return fakeResponse(url, "too many", "text/plain", 429, { headers: { "retry-after": "120" } }); };
   asked = 0;
   assert.equal((await searchSiteDirectory(b.app, reader, "elsewhere", { fetch: limited })).ok, false);
   assert.equal((await searchSiteDirectory(b.app, reader, "another name", { fetch: counting })).ok, false, "still waiting");

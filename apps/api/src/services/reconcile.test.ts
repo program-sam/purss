@@ -30,7 +30,7 @@ function replaced() {
 }
 
 test("the review queue shows candidates, with matches suggested only when clear", (t) => {
-  const { app, p, cleanup, r1, brandNew, ambiguous } = replaced();
+  const { app, p, cleanup, r1 } = replaced();
   t.after(cleanup);
   const list = listReconciliation(app, p);
   assert.equal(list.total, 5);
@@ -46,7 +46,6 @@ test("the review queue shows candidates, with matches suggested only when clear"
   assert.equal(list.suggestedMatches, 2);
   assert.equal(by("First").sourceTitle, "Sediment Letters");
   assert.ok(!JSON.stringify(list).includes(r1.externalId), "engine ids stay server-side");
-  void brandNew; void ambiguous;
 });
 
 test("bulk accept attaches the new engine identity to the existing items and leaves the rest for review", (t) => {

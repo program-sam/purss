@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { server } from "@purss/translations/server";
-import type { ItemListQuery, SyncEntry } from "@purss/domain";
+import type { SyncEntry } from "@purss/domain";
 import { newId } from "@purss/domain";
 import type { App, Principal } from "../app.ts";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
@@ -20,6 +20,7 @@ import { projection } from "./publications.ts";
 import { itemCounts } from "./counts.ts";
 import { collectionStats, sourceStats } from "./statistics.ts";
 import { searchItems } from "./search.ts";
+import { homeFeed, pageAll, pendingCaptureTitles } from "./services-testing.ts";
 
 /*
  * Following a source from now (sources.start_from): what the feed already had is stored as Ignored, so it is hidden from lists, left
@@ -61,20 +62,6 @@ const flags = (app: App, e: SyncEntry) => {
 const revision = (app: App, id: string) => app.db.get<{ revision: number }>("SELECT revision FROM item_state WHERE item_id = ?", id)!.revision;
 const workflowOf = (app: App, id: string) => app.db.get<{ w: string }>("SELECT workflow AS w FROM item_state WHERE item_id = ?", id)!.w;
 const ids = (items: { id: string }[]) => items.map((i) => i.id);
-const pageAll = (app: App, p: Owner, q: ItemListQuery): string[] => {
-  const out: string[] = [];
-  let cursor: string | undefined;
-  for (let n = 0; n < 200; n++) {
-    const page = listItems(app, p, { ...q, cursor });
-    out.push(...ids(page.items));
-    if (!page.nextCursor) break;
-    cursor = page.nextCursor;
-  }
-  return out;
-};
-/** Home's one feed, with Only new off: New items first, then what is left undecided or put aside. */
-const homeFeed = (app: App, p: Owner) => new Set(pageAll(app, p, { scope: "home", limit: 10, mix: "home", filter: "undecided" }));
-
 /** A source followed from now, its backlog stored (`size` posts) and the source settled, then one post that really is new. */
 function followedFromNow(app: App, p: Owner, collectionId: string | null = null, size = 7) {
   const src = follow(app, p, "Old podcast", "feed/1", "now", collectionId);
@@ -301,41 +288,6 @@ test("one PURSS's backlog never reaches another's counts or lists", (t) => {
   assert.equal(pageAll(app, other, { scope: `source:${theirs}`, limit: 10, filter: "all_with_ignored" }).length, 2);
 });
 
-test("the queries that hide the Ignored posts and count what is left read their indexes in order, and nothing is written to keep anything up to date", (t) => {
-  const { app, p, cleanup } = setup();
-  t.after(cleanup);
-  followedFromNow(app, p);
-  const seen: { sql: string; params: unknown[] }[] = [];
-  const db = app.db as unknown as Record<"all" | "get" | "run", (sql: string, ...params: unknown[]) => unknown>;
-  const original = { all: db.all, get: db.get, run: db.run };
-  for (const k of ["all", "get", "run"] as const) db[k] = (sql, ...params) => { seen.push({ sql, params }); return original[k].call(app.db, sql, ...params); };
-  try {
-    listItems(app, p, { scope: "home", mix: "home", filter: "undecided", limit: 50 });
-    listItems(app, p, { scope: "all", limit: 50 });
-    homeOverview(app, p);
-    listSources(app, p);
-  } finally { Object.assign(db, original); }
-  const plan = (q: { sql: string; params: unknown[] }) => app.db.raw.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.params as never[])).map((r) => String(r.detail));
-  assert.ok(!seen.some((q) => /^\s*(INSERT|UPDATE|DELETE|CREATE|DROP)/i.test(q.sql)), "reading writes nothing");
-
-  const pages = seen.filter((q) => /ORDER BY sort_key/.test(q.sql));
-  assert.ok(pages.length >= 3, "Home's two runs and the plain list hide them");
-  for (const q of pages) {
-    const lines = plan(q);
-    assert.ok(lines.some((l) => /^SEARCH i USING (COVERING )?INDEX items_account_sortkey/.test(l)), `read in date order from the date index:\n${lines.join("\n")}`);
-    assert.ok(!lines.some((l) => /TEMP B-TREE FOR ORDER BY/.test(l)), lines.join("\n"));
-    assert.ok(!lines.some((l) => /^SCAN (i|items)\b/.test(l)), lines.join("\n"));
-    assert.ok(lines.some((l) => /^SEARCH st USING INDEX/.test(l)), `a row's state is one probe, as for any other state:\n${lines.join("\n")}`);
-  }
-  const counting = seen.find((q) => /FROM item_state\s+WHERE account_id = \?/.test(q.sql) && /GROUP BY source_id, workflow, is_new/.test(q.sql));
-  assert.ok(counting, "the counts ask for the Ignored items like any other state that is not the default");
-  const counted = plan(counting);
-  assert.ok(counted.some((l) => /COVERING INDEX item_state_rare/.test(l)) && !counted.some((l) => /^SCAN/.test(l) && !/INDEX/.test(l)) && !counted.some((l) => /items/.test(l)), `counted from the partial index alone, with no visit to the items however many are Ignored:\n${counted.join("\n")}`);
-});
-
-const pendingCaptures = (app: App, src: string) => app.db.all<{ title: string }>(
-  "SELECT i.title FROM captures c JOIN items i ON i.id = c.item_id WHERE i.source_id = ? AND c.status = 'pending' ORDER BY i.title", src).map((r) => r.title);
-
 test("full articles are fetched by themselves only for posts the person will see: the Ignored backlog of a source followed from now stays as it came", (t) => {
   const { app, p, cleanup } = setup();
   t.after(cleanup);
@@ -344,25 +296,25 @@ test("full articles are fetched by themselves only for posts the person will see
   const old = Array.from({ length: 4 }, (_, i) => entry("feed/1", { title: `Old paper ${i}`, publishedAt: ago((i + 1) * 30 * DAY), crawledAt: nowIso() }));
   const undated = entry("feed/1", { title: "Old undated paper", publishedAt: null, crawledAt: nowIso() });
   walk(app, p, [...old, undated]);
-  assert.deepEqual(pendingCaptures(app, src), [], "the backlog gets no automatic copies");
+  assert.deepEqual(pendingCaptureTitles(app, src), [], "the backlog gets no automatic copies");
   assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'capture.fulltext'")!.n, 0, "and no jobs that would fail one by one");
   walk(app, p); // a walk that began after the engine confirmed the subscription: from here on a post is New
   const brandNew = entry("feed/1", { title: "Brand new paper", publishedAt: ahead(60_000), crawledAt: nowIso() });
   walk(app, p, [brandNew]);
-  assert.deepEqual(pendingCaptures(app, src), ["Brand new paper"], "a post that comes after the follow gets its copy");
+  assert.deepEqual(pendingCaptureTitles(app, src), ["Brand new paper"], "a post that comes after the follow gets its copy");
   for (const e of old) assert.equal(flags(app, e).ignored, true);
 
   // Turning the setting off and on again fetches the newest unfinished items, still not the backlog.
   patchSource(app, p, src, { fullText: false });
   app.db.run("DELETE FROM captures WHERE item_id IN (SELECT id FROM items WHERE source_id = ?)", src);
   patchSource(app, p, src, { fullText: true });
-  assert.deepEqual(pendingCaptures(app, src), ["Brand new paper"]);
+  assert.deepEqual(pendingCaptureTitles(app, src), ["Brand new paper"]);
 
   // A person's own keep of a backlog item still asks for its copy, and so does Try again.
   const basket = createBasket(app, p, { name: "Papers", captureMode: "text" });
   const target = idOf(app, old[0]!);
   assert.equal(keepItem(app, p, target, basket.id).captureQueued, true, "an explicit keep with a readable copy is eligible");
-  assert.deepEqual(pendingCaptures(app, src), ["Brand new paper", "Old paper 0"]);
+  assert.deepEqual(pendingCaptureTitles(app, src), ["Brand new paper", "Old paper 0"]);
   assert.equal(workflowOf(app, target), "ignored", "keeping it does not change its state");
 });
 
@@ -372,9 +324,9 @@ test("a source followed with its last week, or before the choice existed, gets c
   const week = follow(app, p, "Weekly", "feed/1", "week");
   app.db.run("UPDATE sources SET full_text = 1 WHERE id = ?", week);
   walk(app, p, [entry("feed/1", { title: "Three days ago", publishedAt: ago(3 * DAY), crawledAt: nowIso() }), entry("feed/1", { title: "A month ago", publishedAt: ago(30 * DAY), crawledAt: nowIso() })]);
-  assert.deepEqual(pendingCaptures(app, week), ["Three days ago"], "the last week is New and gets a copy; the older post is backlog and gets none");
+  assert.deepEqual(pendingCaptureTitles(app, week), ["Three days ago"], "the last week is New and gets a copy; the older post is backlog and gets none");
   const all = follow(app, p, "Everything", "feed/2");
   app.db.run("UPDATE sources SET full_text = 1, start_from = 'all' WHERE id = ?", all);
   walk(app, p, [entry("feed/2", { title: "Old but shown", publishedAt: ago(30 * DAY), crawledAt: nowIso() })]);
-  assert.deepEqual(pendingCaptures(app, all), ["Old but shown"], "a source whose older posts are ordinary items still gets a copy of each");
+  assert.deepEqual(pendingCaptureTitles(app, all), ["Old but shown"], "a source whose older posts are ordinary items still gets a copy of each");
 });

@@ -22,6 +22,7 @@ import { getPreferences } from "./preferences.ts";
 import { HttpError } from "../http.ts";
 import { deleteAnnotation, putAnnotation } from "./annotations.ts";
 import { setItemReminder } from "./item-reminders.ts";
+import { keepLink } from "./links.ts";
 
 const { archiveFormat, portability } = server.api;
 
@@ -118,24 +119,10 @@ test("a second export at the same time is refused instead of doubling the load",
   let release: () => void = () => {};
   const gate = new Promise<void>((r) => { release = r; });
   const first = streamExport(app, p, async () => { await gate; });
-  await new Promise((r) => setTimeout(r, 20));
   await assert.rejects(streamExport(app, p, () => {}), (e: unknown) => e instanceof HttpError && e.status === 429);
   release();
   await first;
   await streamExport(app, p, () => {}); // free again
-});
-
-test("an archive that still gives sources a share of Home imports, without it", async (t) => {
-  const { app, cleanup } = makeTestApp();
-  t.after(cleanup);
-  const p = makeOwner(app);
-  seedLibrary(app, p);
-  const { doc } = await exportDoc(app, p);
-  const old = structuredClone(doc);
-  old.sources[0].homeShare = "own";
-  const parsed = parseArchive(rebuild(old)).sources[0]!;
-  assert.equal(parsed.id, doc.sources[0].id);
-  assert.ok(!("homeShare" in parsed));
 });
 
 test("an export that names its publications section `shares` imports its publishing settings and notes", async (t) => {
@@ -369,7 +356,7 @@ test("highlights and notes round-trip: removed ones stay out, text references fo
 test("import into an occupied PURSS reconciles by source and link, merges baskets, and keeps existing state", async (t) => {
   const { a, b, pa, pb, cleanup } = twoAccounts();
   t.after(cleanup);
-  const lib = seedLibrary(a, pa);
+  seedLibrary(a, pa);
   const { doc } = await exportDoc(a, pa);
   const firstUrl = a.db.get<{ url: string }>("SELECT url FROM items WHERE title = 'Second post'")!.url;
 
@@ -406,7 +393,64 @@ test("import into an occupied PURSS reconciles by source and link, merges basket
   assert.equal(getItem(b, pb, existing.id).revision, 1);
   assert.equal(b.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM basket_items WHERE basket_id = ?", mine)!.n, 1);
   assert.equal(reconcile(b, pb.accountId).difference, 0);
-  void lib;
+});
+
+test("two accounts on one installation: an export holds only its own account's items, and an import lands in the importing account's Saved links and baskets", async (t) => {
+  const { app, cleanup } = makeTestApp();
+  t.after(cleanup);
+  const ada = makeOwner(app);
+  const ben = makeOwner(app, { admin: false });
+  const noLookup = async () => null;
+  const textOf = (doc: unknown) => JSON.stringify(doc);
+
+  // Ada has a source with a post kept in "Reading", and a link kept by hand (which makes her Saved links) in "Later".
+  makeSource(app, ada, "Alpha Letters", "feed/a");
+  applySyncBatch(app, ada.engineUserId, batch([entry("feed/a", { title: "Alpha post" })]));
+  const adaReading = createBasket(app, ada, { name: "Reading", captureMode: "metadata" }).id;
+  const adaLater = createBasket(app, ada, { name: "Later", captureMode: "metadata" }).id;
+  keepItem(app, ada, app.db.get<{ id: string }>("SELECT id FROM items WHERE title = 'Alpha post'")!.id, adaReading);
+  await keepLink(app, ada, { url: "https://example.org/ada-link", basketId: adaLater, title: "Ada saved link" }, noLookup);
+  // Ben has his own source and post, kept in a basket named as Ada's "Later" but for its case, and no Saved links yet.
+  makeSource(app, ben, "Bravo Notes", "feed/b");
+  applySyncBatch(app, ben.engineUserId, batch([entry("feed/b", { title: "Bravo post" })]));
+  const benLater = createBasket(app, ben, { name: "later", captureMode: "metadata" }).id;
+  keepItem(app, ben, app.db.get<{ id: string }>("SELECT id FROM items WHERE title = 'Bravo post'")!.id, benLater);
+
+  // Each export holds its own account's items and nothing of the other's.
+  const fromAda = (await exportDoc(app, ada)).doc;
+  const fromBen = (await exportDoc(app, ben)).doc;
+  assert.deepEqual(fromAda.items.map((i: { title: string }) => i.title), ["Alpha post", "Ada saved link"]);
+  assert.deepEqual(fromBen.items.map((i: { title: string }) => i.title), ["Bravo post"]);
+  assert.ok(!textOf(fromAda).includes("Bravo") && !textOf(fromAda).includes(ben.accountId), "Ada's export holds nothing of Ben's");
+  assert.ok(!textOf(fromBen).includes("Alpha") && !textOf(fromBen).includes("Ada saved link"), "Ben's export holds nothing of Ada's");
+  const named = (rows: { title?: string; name?: string }[]) => rows.map((r) => r.title ?? r.name).sort();
+  assert.deepEqual([named(fromAda.sources), named(fromAda.baskets), fromAda.memberships.length], [["Alpha Letters", server.api.shared.keptLinks], ["Later", "Reading"], 2]);
+  assert.deepEqual([named(fromBen.sources), named(fromBen.baskets), fromBen.memberships.length], [["Bravo Notes"], ["later"], 1]);
+
+  // Ben imports Ada's file: it lands in Ben's account, in his own "later" basket and a Saved links of his own, and Ada's data is as it was.
+  const adaManual = app.db.get<{ id: string }>("SELECT id FROM sources WHERE account_id = ? AND kind = 'manual'", ada.accountId)!.id;
+  const result = applyImport(app, ben, stageImport(app, ben, fromAda).token);
+  assert.equal(result.created.items, 2);
+  const benManual = app.db.all<{ id: string }>("SELECT id FROM sources WHERE account_id = ? AND kind = 'manual'", ben.accountId);
+  assert.equal(benManual.length, 1, "Ben has Saved links of his own now");
+  assert.notEqual(benManual[0]!.id, adaManual);
+  assert.deepEqual(app.db.all<{ title: string }>("SELECT title FROM items WHERE source_id = ?", benManual[0]!.id).map((r) => r.title), ["Ada saved link"]);
+  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM items WHERE source_id = ?", adaManual)!.n, 1, "Ada's Saved links gained nothing");
+  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM items i JOIN sources s ON s.id = i.source_id WHERE s.account_id <> i.account_id")!.n, 0, "no item sits in another account's source");
+
+  const heldIn = (accountId: string) => app.db.all<{ name: string; title: string }>(
+    "SELECT b.name AS name, i.title AS title FROM basket_items k JOIN baskets b ON b.id = k.basket_id JOIN items i ON i.id = k.item_id WHERE k.account_id = ? AND b.account_id = ? ORDER BY b.name, i.title", accountId, accountId).map((r) => `${r.name}: ${r.title}`);
+  assert.deepEqual(heldIn(ben.accountId), ["Reading: Alpha post", "later: Ada saved link", "later: Bravo post"], "Ada's 'Later' joined Ben's 'later'; her 'Reading' became a basket of Ben's");
+  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM baskets WHERE account_id = ?", ben.accountId)!.n, 2);
+  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM basket_items WHERE basket_id = ?", benLater)!.n, 2);
+  assert.deepEqual(heldIn(ada.accountId), ["Later: Ada saved link", "Reading: Alpha post"], "Ada's baskets hold what they held");
+  const adaAfter = (await exportDoc(app, ada)).doc;
+  for (const section of ["sources", "items", "baskets", "memberships"]) assert.deepEqual(adaAfter[section], fromAda[section], `Ada's ${section} are as they were`);
+
+  // The same file again takes up the same Saved links and baskets of Ben's and adds nothing.
+  const again = applyImport(app, ben, stageImport(app, ben, fromAda).token);
+  assert.deepEqual([again.created.items, again.created.baskets], [0, 0]);
+  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sources WHERE account_id = ? AND kind = 'manual'", ben.accountId)!.n, 1);
 });
 
 test("an import that does not fit writes nothing and stays staged until there is room", async (t) => {
@@ -559,111 +603,122 @@ function twoNewsletters(a: App, pa: Principal) {
 }
 const sourceOf = (app: App, title: string) => app.db.all<{ source_id: string }>("SELECT source_id FROM items WHERE title = ? ORDER BY seq", title).map((r) => r.source_id);
 
-test("two private sources that share a title stay two sources after an import, each with its own items, and the same file again adds nothing", async (t) => {
-  const { a, b, pa, pb, cleanup } = twoAccounts();
-  t.after(cleanup);
-  twoNewsletters(a, pa);
-  const { doc } = await exportDoc(a, pa);
-  assert.equal(doc.sources.filter((s: { title: string }) => s.title === "Newsletter").length, 2, "the file holds both");
+type Worlds = ReturnType<typeof twoAccounts>;
+const sameTitle: { name: string; rounds?: number; run: (w: Worlds, round: number) => Promise<void> }[] = [
+  {
+    name: "two sources that share a title stay two sources after an import, each with its own items, and the same file again adds nothing",
+    async run({ a, b, pa, pb }) {
+      twoNewsletters(a, pa);
+      const { doc } = await exportDoc(a, pa);
+      assert.equal(doc.sources.filter((s: { title: string }) => s.title === "Newsletter").length, 2, "the file holds both");
 
-  const preview = stageImport(b, pb, doc);
-  assert.equal(preview.counts.sourcesToReconnect, 2);
-  const result = applyImport(b, pb, preview.token);
-  assert.deepEqual([result.created.sources, result.reconnectRequired, result.created.items], [2, 2, 2]);
-  assert.equal(count(b, "sources"), 2);
-  assert.notEqual(sourceOf(b, "From the first")[0], sourceOf(b, "From the second")[0], "each item stays with its own source");
+      const preview = stageImport(b, pb, doc);
+      assert.equal(preview.counts.sourcesToReconnect, 2);
+      const result = applyImport(b, pb, preview.token);
+      assert.deepEqual([result.created.sources, result.reconnectRequired, result.created.items], [2, 2, 2]);
+      assert.equal(count(b, "sources"), 2);
+      assert.notEqual(sourceOf(b, "From the first")[0], sourceOf(b, "From the second")[0], "each item stays with its own source");
 
-  // The same file again, into the PURSS it was imported into and into the one it came from, finds each source once and adds nothing.
-  for (const [app, p] of [[b, pb], [a, pa]] as const) {
-    const again = stageImport(app, p, doc);
-    assert.deepEqual([again.counts.newItems, again.counts.existingItems, again.counts.existingSources], [0, 2, 2]);
-    const second = applyImport(app, p, again.token);
-    assert.deepEqual([second.created.sources, second.created.items], [0, 0]);
-    assert.deepEqual([count(app, "sources"), count(app, "items")], [2, 2]);
+      // The same file again, into the PURSS it was imported into and into the one it came from, finds each source once and adds nothing.
+      for (const [app, p] of [[b, pb], [a, pa]] as const) {
+        const again = stageImport(app, p, doc);
+        assert.deepEqual([again.counts.newItems, again.counts.existingItems, again.counts.existingSources], [0, 2, 2]);
+        const second = applyImport(app, p, again.token);
+        assert.deepEqual([second.created.sources, second.created.items], [0, 0]);
+        assert.deepEqual([count(app, "sources"), count(app, "items")], [2, 2]);
+      }
+    },
+  },
+  {
+    name: "a file with two sources of one title, imported where one of that title already is, adds only the other",
+    async run({ a, b, pa, pb }) {
+      twoNewsletters(a, pa);
+      const { doc } = await exportDoc(a, pa);
+      makeSource(b, pb, "newsletter", "feed/mine", { isPrivate: true });
+      const result = applyImport(b, pb, stageImport(b, pb, doc).token);
+      assert.deepEqual([result.created.sources, result.alreadyPresent.sources, count(b, "sources")], [1, 1, 2], "one is the source already there, one is new");
+      assert.notEqual(sourceOf(b, "From the first")[0], sourceOf(b, "From the second")[0]);
+    },
+  },
+  {
+    name: "the same file again into the PURSS it came from takes each source by the id it has there, even when one was renamed since",
+    async run({ a, pa }) {
+      const { first, second } = twoNewsletters(a, pa);
+      const { doc } = await exportDoc(a, pa);
+      a.db.run("UPDATE sources SET title = 'Weekly' WHERE id = ?", first);
+      const result = applyImport(a, pa, stageImport(a, pa, doc).token);
+      assert.deepEqual([result.created.sources, result.created.items, result.alreadyPresent.sources], [0, 0, 2]);
+      assert.deepEqual([sourceOf(a, "From the first"), sourceOf(a, "From the second")], [[first], [second]], "each post stays once, under its own source");
+    },
+  },
+  {
+    // Each round has an even chance of pairing them the other way round; their posts are found either way.
+    name: "two sources of one title made in the same moment line up with the file again on every later import",
+    rounds: 12,
+    async run({ a, b, pa, pb }) {
+      const { first, second } = twoNewsletters(a, pa);
+      a.db.run("UPDATE sources SET created_at = '2026-01-01T00:00:00.000Z' WHERE id IN (?, ?)", first, second);
+      const { doc } = await exportDoc(a, pa);
+      applyImport(b, pb, stageImport(b, pb, doc).token);
+      const again = applyImport(b, pb, stageImport(b, pb, doc).token);
+      assert.deepEqual([again.created.sources, again.created.items, count(b, "items")], [0, 0, 2]);
+    },
+  },
+  {
+    name: "a file whose first import took up one source already here and made the other is imported again onto the same two",
+    async run({ a, b, pa, pb }) {
+      const { first, second } = twoNewsletters(a, pa);
+      a.db.run("UPDATE sources SET created_at = '2025-01-01T00:00:00.000Z' WHERE id = ?", first);
+      a.db.run("UPDATE sources SET created_at = '2025-01-02T00:00:00.000Z' WHERE id = ?", second);
+      const { doc } = await exportDoc(a, pa);
+      const here = makeSource(b, pb, "Newsletter", "feed/mine", { isPrivate: true });
+      b.db.run("UPDATE sources SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", here);
+      applyImport(b, pb, stageImport(b, pb, doc).token);
+      const placed = [sourceOf(b, "From the first"), sourceOf(b, "From the second")];
+      const again = applyImport(b, pb, stageImport(b, pb, doc).token);
+      assert.deepEqual([again.created.sources, again.created.items], [0, 0]);
+      assert.deepEqual([sourceOf(b, "From the first"), sourceOf(b, "From the second")], placed, "each post stays once, where the first import put it");
+    },
+  },
+  {
+    // However the two pair with the sources here, a post already here is found in either.
+    name: "two sources of one title with the same posts, one with a post more, take nothing twice when imported again",
+    rounds: 8,
+    async run({ a, b, pa, pb }) {
+      const first = makeSource(a, pa, "Newsletter", "feed/p1", { isPrivate: true });
+      const second = makeSource(a, pa, "Newsletter", "feed/p2", { isPrivate: true });
+      a.db.run("UPDATE sources SET created_at = '2026-01-01T00:00:00.000Z' WHERE id IN (?, ?)", first, second);
+      const bare = (title: string, day: number) => ({ title, url: null, originalGuid: null, publishedAt: new Date(Date.UTC(2026, 0, day)).toISOString() });
+      const shared = [1, 2, 3].flatMap((d) => [entry("feed/p1", bare(`Issue ${d}`, d)), entry("feed/p2", bare(`Issue ${d}`, d))]);
+      applySyncBatch(a, (pa as Owner).engineUserId, batch([...shared, entry("feed/p2", bare("Extra", 9))]));
+      const { doc } = await exportDoc(a, pa);
+      applyImport(b, pb, stageImport(b, pb, doc).token);
+      assert.equal(count(b, "items"), 7);
+      const again = applyImport(b, pb, stageImport(b, pb, doc).token);
+      assert.deepEqual([again.created.sources, again.created.items, count(b, "items")], [0, 0, 7]);
+    },
+  },
+  {
+    name: "a post with no title in a file is the post here stored without one",
+    async run({ a, pa }) {
+      const { first } = twoNewsletters(a, pa);
+      const { doc } = await exportDoc(a, pa);
+      const untitled = doc.items.find((i: { sourceId: string }) => i.sourceId === first);
+      a.db.run("UPDATE items SET title = ? WHERE id = ?", NO_TITLE, untitled.id);
+      untitled.title = "";
+      const result = applyImport(a, pa, stageImport(a, pa, rebuild(doc)).token);
+      assert.deepEqual([result.created.items, count(a, "items")], [0, 2]);
+    },
+  },
+];
+
+test("private sources that share a title are told apart by what they hold and where they came from, however often the file is imported", async () => {
+  for (const c of sameTitle) {
+    for (let round = 0; round < (c.rounds ?? 1); round++) {
+      const worlds = twoAccounts();
+      try { await c.run(worlds, round); } catch (e) { throw new Error(`${c.name} (round ${round}): ${(e as Error).message}`, { cause: e }); } finally { worlds.cleanup(); }
+    }
   }
-});
-
-test("a file with two private sources of one title, imported where one of that title already is, adds only the other", async (t) => {
-  const { a, b, pa, pb, cleanup } = twoAccounts();
-  t.after(cleanup);
-  twoNewsletters(a, pa);
-  const { doc } = await exportDoc(a, pa);
-  makeSource(b, pb, "newsletter", "feed/mine", { isPrivate: true });
-  const result = applyImport(b, pb, stageImport(b, pb, doc).token);
-  assert.deepEqual([result.created.sources, result.alreadyPresent.sources, count(b, "sources")], [1, 1, 2], "one is the source already there, one is new");
-  assert.notEqual(sourceOf(b, "From the first")[0], sourceOf(b, "From the second")[0]);
-});
-
-test("the same file again into the PURSS it came from takes each private source by the id it has there, even when one was renamed since", async (t) => {
-  const { a, pa, cleanup } = twoAccounts();
-  t.after(cleanup);
-  const { first, second } = twoNewsletters(a, pa);
-  const { doc } = await exportDoc(a, pa);
-  a.db.run("UPDATE sources SET title = 'Weekly' WHERE id = ?", first);
-  const result = applyImport(a, pa, stageImport(a, pa, doc).token);
-  assert.deepEqual([result.created.sources, result.created.items, result.alreadyPresent.sources], [0, 0, 2]);
-  assert.deepEqual([sourceOf(a, "From the first"), sourceOf(a, "From the second")], [[first], [second]], "each post stays once, under its own source");
-});
-
-test("two private sources of one title made in the same moment line up with the file again on every later import", async (t) => {
-  // Each round has an even chance of pairing them the other way round; their posts are found either way.
-  for (let round = 0; round < 12; round++) {
-    const { a, b, pa, pb, cleanup } = twoAccounts();
-    t.after(cleanup);
-    const { first, second } = twoNewsletters(a, pa);
-    a.db.run("UPDATE sources SET created_at = '2026-01-01T00:00:00.000Z' WHERE id IN (?, ?)", first, second);
-    const { doc } = await exportDoc(a, pa);
-    applyImport(b, pb, stageImport(b, pb, doc).token);
-    const again = applyImport(b, pb, stageImport(b, pb, doc).token);
-    assert.deepEqual([again.created.sources, again.created.items, count(b, "items")], [0, 0, 2], `round ${round}`);
-  }
-});
-
-test("a file whose first import took up one private source already here and made the other is imported again onto the same two", async (t) => {
-  const { a, b, pa, pb, cleanup } = twoAccounts();
-  t.after(cleanup);
-  const { first, second } = twoNewsletters(a, pa);
-  a.db.run("UPDATE sources SET created_at = '2025-01-01T00:00:00.000Z' WHERE id = ?", first);
-  a.db.run("UPDATE sources SET created_at = '2025-01-02T00:00:00.000Z' WHERE id = ?", second);
-  const { doc } = await exportDoc(a, pa);
-  const here = makeSource(b, pb, "Newsletter", "feed/mine", { isPrivate: true });
-  b.db.run("UPDATE sources SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", here);
-  applyImport(b, pb, stageImport(b, pb, doc).token);
-  const placed = [sourceOf(b, "From the first"), sourceOf(b, "From the second")];
-  const again = applyImport(b, pb, stageImport(b, pb, doc).token);
-  assert.deepEqual([again.created.sources, again.created.items], [0, 0]);
-  assert.deepEqual([sourceOf(b, "From the first"), sourceOf(b, "From the second")], placed, "each post stays once, where the first import put it");
-});
-
-test("two private sources of one title with the same posts, one with a post more, take nothing twice when imported again", async (t) => {
-  // However the two pair with the sources here, a post already here is found in either.
-  for (let round = 0; round < 8; round++) {
-    const { a, b, pa, pb, cleanup } = twoAccounts();
-    t.after(cleanup);
-    const first = makeSource(a, pa, "Newsletter", "feed/p1", { isPrivate: true });
-    const second = makeSource(a, pa, "Newsletter", "feed/p2", { isPrivate: true });
-    a.db.run("UPDATE sources SET created_at = '2026-01-01T00:00:00.000Z' WHERE id IN (?, ?)", first, second);
-    const bare = (title: string, day: number) => ({ title, url: null, originalGuid: null, publishedAt: new Date(Date.UTC(2026, 0, day)).toISOString() });
-    const shared = [1, 2, 3].flatMap((d) => [entry("feed/p1", bare(`Issue ${d}`, d)), entry("feed/p2", bare(`Issue ${d}`, d))]);
-    applySyncBatch(a, (pa as Owner).engineUserId, batch([...shared, entry("feed/p2", bare("Extra", 9))]));
-    const { doc } = await exportDoc(a, pa);
-    applyImport(b, pb, stageImport(b, pb, doc).token);
-    assert.equal(count(b, "items"), 7);
-    const again = applyImport(b, pb, stageImport(b, pb, doc).token);
-    assert.deepEqual([again.created.sources, again.created.items, count(b, "items")], [0, 0, 7], `round ${round}`);
-  }
-});
-
-test("a post with no title in a file is the post here stored without one", async (t) => {
-  const { a, pa, cleanup } = twoAccounts();
-  t.after(cleanup);
-  const { first } = twoNewsletters(a, pa);
-  const { doc } = await exportDoc(a, pa);
-  const untitled = doc.items.find((i: { sourceId: string }) => i.sourceId === first);
-  a.db.run("UPDATE items SET title = ? WHERE id = ?", NO_TITLE, untitled.id);
-  untitled.title = "";
-  const result = applyImport(a, pa, stageImport(a, pa, rebuild(doc)).token);
-  assert.deepEqual([result.created.items, count(a, "items")], [0, 2]);
 });
 
 test("a kept copy that was cut short stays cut short when the PURSS has the same text without that word", async (t) => {

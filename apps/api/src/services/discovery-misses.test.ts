@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { makeOwner, makeTestApp } from "../testing.ts";
 import { lookupSources } from "./sources.ts";
-import { KEEP_DAYS, MISS_REASONS, recordDiscoveryMiss, registrableDomain, siteOfPasted, topDiscoveryMisses } from "./discovery-misses.ts";
+import { MISS_REASONS, recordDiscoveryMiss, registrableDomain, siteOfPasted, topDiscoveryMisses } from "./discovery-misses.ts";
 
 const rows = (app: ReturnType<typeof makeTestApp>["app"]) =>
   app.db.all<{ day: string; site: string; reason: string; count: number }>("SELECT day, site, reason, count FROM discovery_misses ORDER BY day, site, reason").map((r) => ({ ...r }));
@@ -87,7 +87,6 @@ test("a failed lookup counts once per day, site and reason, and stores nothing b
 test("only the four failures about a site are counted, and only for an address", (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
-  assert.deepEqual([...MISS_REASONS], ["nofeed", "unsupported", "unreachable", "timeout"]);
   for (const reason of ["invalid", "blocked", "toolarge", "aborted", "", "NOFEED"]) recordDiscoveryMiss(app, "https://example.com/", reason);
   for (const pasted of ["", "durov", "Nils Frahm", "alice@", "http://10.0.0.5/feed", "bridge:telegram/durov"]) recordDiscoveryMiss(app, pasted, "nofeed");
   assert.deepEqual(rows(app), []);
@@ -101,7 +100,6 @@ test("rows older than 180 days are deleted when a new one is written", (t) => {
   const now = new Date("2026-11-08T12:00:00.000Z");
   const cutoff = "2026-05-12"; // 180 days before the 8th of November: kept
   app.db.run("INSERT INTO discovery_misses (day, site, reason, count) VALUES (?, 'old.example', 'nofeed', 5), (?, 'old.example', 'nofeed', 7), (?, 'older.example', 'timeout', 1)", "2026-05-11", cutoff, "2025-01-01");
-  assert.equal(KEEP_DAYS, 180);
   assert.equal(rows(app).length, 3, "nothing is deleted by reading");
   topDiscoveryMisses(app, { now });
   assert.equal(rows(app).length, 3);

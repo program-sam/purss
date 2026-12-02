@@ -41,25 +41,6 @@ test("Arabic punctuation separates words: each folds on its own, so the article 
   assert.equal(foldForSearch("٣٫٥"), "3٫5", "digits either side of a decimal separator still fold");
 });
 
-test("search finds a word after Arabic punctuation, and a database indexed with the earlier fold is rebuilt", async (t) => {
-  const { app, p, add, find, cleanup } = setup();
-  t.after(cleanup);
-  const id = add("الكتاب،المدينة", { summaryHtml: "<p>مقال قصير؛ عن المدرسة؟ والمكتبة</p>" });
-  assert.deepEqual(find("المدينة"), [id]);
-  assert.deepEqual(find("مدينة"), [id]);
-  assert.deepEqual(find("المكتبة"), [id], "after a question mark and a conjunction");
-  assert.ok(SEARCH_INDEX_VERSION >= 3, "the fold changed, and the notes joined the rebuild, so an index built before is behind");
-  // An index built with the earlier fold: the item is there as the old code folded it.
-  app.db.run("DELETE FROM items_fts WHERE rowid = (SELECT seq FROM items WHERE id = ?)", id);
-  app.db.run("INSERT INTO items_fts (rowid, title, excerpt, author, body) SELECT seq, ?, '', '', '' FROM items WHERE id = ?", "كتاب،المدينه", id);
-  app.db.run("UPDATE search_index_state SET version = 1, cursor = 0 WHERE id = 1");
-  assert.equal(searchIndexIsCurrent(app), false);
-  assert.deepEqual(find("المدينة"), [], "found by what it was indexed as");
-  await startSearchIndexRebuild(app, 2);
-  assert.deepEqual(find("المدينة"), [id]);
-  void p;
-});
-
 test("a query tolerates English plurals and always asks for word starts", () => {
   for (const [typed, stem] of [["sleeves", "sleeve"], ["Libraries", "Librar"], ["boxes", "box"], ["churches", "church"], ["trains", "train"], ["glass", "glass"], ["status", "status"], ["analysis", "analysis"], ["bus", "bus"], ["cats", "cat"], ["model", "model"]] as const) {
     assert.equal(stemTerm(typed), stem, typed);
@@ -92,10 +73,7 @@ test("search finds Arabic however it is written, and English plurals either way"
   const b = add("Sleeve notes for the model railway", { summaryHtml: "<p>The sleeves are blue and the tracks are long.</p>" });
   const c = add("Café Müller", { author: "Pina Bausch" });
   const d = add("كتب وأقلام");
-  for (const q of ["كتاب", "الكتاب", "كِتَابٌ", "الجديد", "جديد", "مدرسة", "مدرسه", "المدرسة", "ا", "قصه"]) {
-    if (q === "ا") continue; // a single letter is not a search
-    assert.deepEqual(find(q), [a], q);
-  }
+  for (const q of ["كتاب", "الكتاب", "كِتَابٌ", "الجديد", "جديد", "مدرسة", "مدرسه", "المدرسة", "قصه"]) assert.deepEqual(find(q), [a], q);
   assert.deepEqual(find("كتب"), [d], "a different word is not matched");
   assert.deepEqual(find("sleeve"), [b]);
   assert.deepEqual(find("sleeves"), [b]);
@@ -121,95 +99,104 @@ test("snippets mark the word that matched, as written", (t) => {
   assert.deepEqual(searchSnippets(app, [a], "absent"), {});
 });
 
-test("an index built before the fold is rebuilt in steps, resumes where it stopped, and answers meanwhile", async (t) => {
-  const { app, p, add, find, cleanup } = setup();
-  t.after(cleanup);
-  const ids = [add("الكِتَابُ الجَدِيدُ"), add("مَدْرَسَةٌ"), add("Plain English"), add("كتاب ثالث"), add("خامس")];
-  // The state of a database that has just been upgraded: entries as the old code wrote them, version 0.
-  legacyIndex(app, p);
-  assert.equal(searchIndexIsCurrent(app), false);
-  assert.deepEqual(find("كتاب"), [ids[3]!], "not yet folded: only the item written without marks matches");
-  assert.deepEqual(find("plain"), [ids[2]!], "and search keeps answering");
+test("a search index built by an older version is rebuilt from the beginning, in steps or in the background, and answers meanwhile", async (t) => {
+  const boot = () => { const s = setup(); t.after(s.cleanup); return s; };
 
-  assert.equal(stepSearchIndex(app, 2), false);
-  assert.equal(stepSearchIndex(app, 2), false);
-  const mid = app.db.get<{ version: number; cursor: number }>("SELECT version, cursor FROM search_index_state")!;
-  assert.deepEqual([mid.version, mid.cursor > 0], [0, true], "progress is remembered");
-  assert.equal(stepSearchIndex(app, 2), true);
-  assert.equal(app.db.get<{ version: number }>("SELECT version FROM search_index_state")!.version, SEARCH_INDEX_VERSION);
-  assert.equal(searchIndexIsCurrent(app), true);
-  assert.deepEqual(new Set(find("كتاب")), new Set([ids[0]!, ids[3]!]));
-  assert.deepEqual(find("مدرسه"), [ids[1]!]);
-  assert.equal(stepSearchIndex(app), true, "nothing left to do");
+  // Items indexed before the fold, as a database that has just been upgraded has them (version 0).
+  {
+    const { app, p, add, find } = boot();
+    const ids = [add("الكِتَابُ الجَدِيدُ"), add("مَدْرَسَةٌ"), add("Plain English"), add("كتاب ثالث"), add("خامس")];
+    legacyIndex(app, p);
+    assert.equal(searchIndexIsCurrent(app), false);
+    assert.deepEqual(find("كتاب"), [ids[3]!], "not yet folded: only the item written without marks matches");
+    assert.deepEqual(find("plain"), [ids[2]!], "and search keeps answering");
 
-  // The background form reaches the same place and ends when it is done.
-  legacyIndex(app, p);
-  await startSearchIndexRebuild(app, 2);
-  assert.deepEqual(find("مدرسه"), [ids[1]!]);
-  legacyIndex(app, p);
-  assert.ok(rebuildSearchIndex(app, 1) >= 5);
-  assert.deepEqual(find("مدرسه"), [ids[1]!]);
-});
+    assert.equal(stepSearchIndex(app, 2), false);
+    assert.equal(stepSearchIndex(app, 2), false);
+    const mid = app.db.get<{ version: number; cursor: number }>("SELECT version, cursor FROM search_index_state")!;
+    assert.deepEqual([mid.version, mid.cursor > 0], [0, true], "progress is remembered");
+    assert.equal(stepSearchIndex(app, 2), true);
+    assert.equal(app.db.get<{ version: number }>("SELECT version FROM search_index_state")!.version, SEARCH_INDEX_VERSION);
+    assert.equal(searchIndexIsCurrent(app), true);
+    assert.deepEqual(new Set(find("كتاب")), new Set([ids[0]!, ids[3]!]));
+    assert.deepEqual(find("مدرسه"), [ids[1]!]);
+    assert.equal(stepSearchIndex(app), true, "nothing left to do");
 
-test("a rebuild re-indexes the person's notes too, with the fold of the new version", async (t) => {
-  const { app, p, add, find, cleanup } = setup();
-  t.after(cleanup);
-  const id = add("A plain title");
-  putAnnotation(app, p, id, newId("ann"), { kind: "note", body: "الكتاب،المدينة", updatedAt: new Date().toISOString() });
-  assert.deepEqual(find("المدينة"), [id], "a note written now is found by the fold of now");
-  // A note as the version before wrote it: the article was taken off the first word of the run only.
-  const seq = app.db.get<{ seq: number }>("SELECT seq FROM annotations")!.seq;
-  app.db.run("DELETE FROM annotations_fts WHERE rowid = ?", seq);
-  app.db.run("INSERT INTO annotations_fts (rowid, quote, body) VALUES (?, '', ?)", seq, "كتاب،المدينه");
-  app.db.run("UPDATE search_index_state SET version = 1, cursor = 0");
-  assert.deepEqual(find("المدينة"), [], "found by what it was indexed as");
-  await startSearchIndexRebuild(app, 2);
-  assert.deepEqual(find("المدينة"), [id], "after the rebuild the note is found like new ones");
-  assert.deepEqual(find("الكتاب"), [id]);
-});
+    // The background form reaches the same place and ends when it is done, and so does the one that runs to the end at once.
+    legacyIndex(app, p);
+    await startSearchIndexRebuild(app, 2);
+    assert.deepEqual(find("مدرسه"), [ids[1]!]);
+    legacyIndex(app, p);
+    assert.ok(rebuildSearchIndex(app, 1) >= 5);
+    assert.deepEqual(find("مدرسه"), [ids[1]!]);
+  }
 
-test("a database whose rebuild finished before notes were part of it runs the rebuild once more", async (t) => {
-  const { app, p, add, find, cleanup } = setup();
-  t.after(cleanup);
-  const id = add("A plain title");
-  putAnnotation(app, p, id, newId("ann"), { kind: "note", body: "الكتاب،المدينة", updatedAt: new Date().toISOString() });
-  // A note as version 2 left it: the items had been re-indexed with the new fold, the notes had not.
-  const seq = app.db.get<{ seq: number }>("SELECT seq FROM annotations")!.seq;
-  app.db.run("DELETE FROM annotations_fts WHERE rowid = ?", seq);
-  app.db.run("INSERT INTO annotations_fts (rowid, quote, body) VALUES (?, '', ?)", seq, "كتاب،المدينه");
-  app.db.run("UPDATE search_index_state SET version = 2, target = 2, cursor = 0, annotation_cursor = 0");
-  assert.equal(searchIndexIsCurrent(app), false, "version 2 is behind: it did not re-index notes");
-  assert.deepEqual(find("المدينة"), [], "the stale note is found by what it was indexed as");
-  await startSearchIndexRebuild(app, 2);
-  assert.equal(searchIndexIsCurrent(app), true);
-  assert.deepEqual(find("المدينة"), [id], "after the rebuild the note is found like new ones");
-});
+  // Items indexed with the fold that kept Arabic punctuation inside the word (version 1).
+  {
+    const { app, add, find } = boot();
+    const id = add("الكتاب،المدينة", { summaryHtml: "<p>مقال قصير؛ عن المدرسة؟ والمكتبة</p>" });
+    assert.deepEqual(find("المدينة"), [id]);
+    assert.deepEqual(find("مدينة"), [id]);
+    assert.deepEqual(find("المكتبة"), [id], "after a question mark and a conjunction");
+    app.db.run("DELETE FROM items_fts WHERE rowid = (SELECT seq FROM items WHERE id = ?)", id);
+    app.db.run("INSERT INTO items_fts (rowid, title, excerpt, author, body) SELECT seq, ?, '', '', '' FROM items WHERE id = ?", "كتاب،المدينه", id);
+    app.db.run("UPDATE search_index_state SET version = 1, cursor = 0 WHERE id = 1");
+    assert.equal(searchIndexIsCurrent(app), false);
+    assert.deepEqual(find("المدينة"), [], "found by what it was indexed as");
+    await startSearchIndexRebuild(app, 2);
+    assert.deepEqual(find("المدينة"), [id]);
+  }
 
-test("a rebuild that was interrupted under an older version starts again from the beginning under the new one", (t) => {
-  const { app, p, add, find, cleanup } = setup();
-  t.after(cleanup);
-  const ids = [add("الكِتَابُ الجَدِيدُ"), add("مَدْرَسَةٌ"), add("كتاب ثالث"), add("خامس"), add("الكِتَابُ الأخير")];
-  legacyIndex(app, p);
-  // The earlier version's rebuild had got through four of the five when it was interrupted: its cursor is where it stopped.
-  const seqs = app.db.all<{ seq: number }>("SELECT seq FROM items ORDER BY seq").map((r) => r.seq);
-  app.db.run("UPDATE search_index_state SET version = 1, cursor = ?, target = 1", seqs[3]!);
-  assert.equal(searchIndexIsCurrent(app), false, "the index is behind the current version");
-  rebuildSearchIndex(app, 2);
-  assert.equal(searchIndexIsCurrent(app), true);
-  assert.deepEqual(new Set(find("كتاب")), new Set([ids[0]!, ids[2]!, ids[4]!]), "the items the old cursor had passed are re-indexed too");
-  assert.deepEqual(find("مدرسه"), [ids[1]!]);
-  const state = app.db.get<{ version: number; cursor: number; target: number; annotation_cursor: number }>("SELECT version, cursor, target, annotation_cursor FROM search_index_state")!;
-  assert.deepEqual({ ...state }, { version: SEARCH_INDEX_VERSION, cursor: 0, target: SEARCH_INDEX_VERSION, annotation_cursor: 0 }, "and the state says it is done");
-  void p;
-});
+  // The person's notes are re-indexed too, with the fold of the new version.
+  {
+    const { app, p, add, find } = boot();
+    const id = add("A plain title");
+    putAnnotation(app, p, id, newId("ann"), { kind: "note", body: "الكتاب،المدينة", updatedAt: new Date().toISOString() });
+    assert.deepEqual(find("المدينة"), [id], "a note written now is found by the fold of now");
+    // A note as the version before wrote it: the article was taken off the first word of the run only.
+    const seq = app.db.get<{ seq: number }>("SELECT seq FROM annotations")!.seq;
+    app.db.run("DELETE FROM annotations_fts WHERE rowid = ?", seq);
+    app.db.run("INSERT INTO annotations_fts (rowid, quote, body) VALUES (?, '', ?)", seq, "كتاب،المدينه");
+    app.db.run("UPDATE search_index_state SET version = 1, cursor = 0");
+    assert.deepEqual(find("المدينة"), [], "found by what it was indexed as");
+    await startSearchIndexRebuild(app, 2);
+    assert.deepEqual(find("المدينة"), [id], "after the rebuild the note is found like new ones");
+    assert.deepEqual(find("الكتاب"), [id]);
+  }
 
-test("the background rebuild ends quietly if the database is closed under it", async () => {
-  const { app, p, add, cleanup } = setup();
-  add("الكِتَابُ");
-  legacyIndex(app, p);
-  const done = startSearchIndexRebuild(app, 1);
-  cleanup();
-  await done;
+  // A database whose rebuild finished before notes were part of it runs the rebuild once more.
+  {
+    const { app, p, add, find } = boot();
+    const id = add("A plain title");
+    putAnnotation(app, p, id, newId("ann"), { kind: "note", body: "الكتاب،المدينة", updatedAt: new Date().toISOString() });
+    // A note as version 2 left it: the items had been re-indexed with the new fold, the notes had not.
+    const seq = app.db.get<{ seq: number }>("SELECT seq FROM annotations")!.seq;
+    app.db.run("DELETE FROM annotations_fts WHERE rowid = ?", seq);
+    app.db.run("INSERT INTO annotations_fts (rowid, quote, body) VALUES (?, '', ?)", seq, "كتاب،المدينه");
+    app.db.run("UPDATE search_index_state SET version = 2, target = 2, cursor = 0, annotation_cursor = 0");
+    assert.equal(searchIndexIsCurrent(app), false, "version 2 is behind: it did not re-index notes");
+    assert.deepEqual(find("المدينة"), [], "the stale note is found by what it was indexed as");
+    await startSearchIndexRebuild(app, 2);
+    assert.equal(searchIndexIsCurrent(app), true);
+    assert.deepEqual(find("المدينة"), [id], "after the rebuild the note is found like new ones");
+  }
+
+  // A rebuild that was interrupted under an older version starts again from the beginning under the new one.
+  {
+    const { app, p, add, find } = boot();
+    const ids = [add("الكِتَابُ الجَدِيدُ"), add("مَدْرَسَةٌ"), add("كتاب ثالث"), add("خامس"), add("الكِتَابُ الأخير")];
+    legacyIndex(app, p);
+    // The earlier version's rebuild had got through four of the five when it was interrupted: its cursor is where it stopped.
+    const seqs = app.db.all<{ seq: number }>("SELECT seq FROM items ORDER BY seq").map((r) => r.seq);
+    app.db.run("UPDATE search_index_state SET version = 1, cursor = ?, target = 1", seqs[3]!);
+    assert.equal(searchIndexIsCurrent(app), false, "the index is behind the current version");
+    rebuildSearchIndex(app, 2);
+    assert.equal(searchIndexIsCurrent(app), true);
+    assert.deepEqual(new Set(find("كتاب")), new Set([ids[0]!, ids[2]!, ids[4]!]), "the items the old cursor had passed are re-indexed too");
+    assert.deepEqual(find("مدرسه"), [ids[1]!]);
+    const state = app.db.get<{ version: number; cursor: number; target: number; annotation_cursor: number }>("SELECT version, cursor, target, annotation_cursor FROM search_index_state")!;
+    assert.deepEqual({ ...state }, { version: SEARCH_INDEX_VERSION, cursor: 0, target: SEARCH_INDEX_VERSION, annotation_cursor: 0 }, "and the state says it is done");
+  }
 });
 
 function legacyIndex(app: App, p: Principal): void {

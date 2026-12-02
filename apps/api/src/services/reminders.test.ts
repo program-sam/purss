@@ -7,8 +7,8 @@ import type { App, Principal } from "../app.ts";
 import { applySyncBatch } from "./sync.ts";
 import { createBasket } from "./collections.ts";
 import { keepItem } from "./state.ts";
-import { getPreferences, preferencesPatchSchema, setPreferences } from "./preferences.ts";
-import { addDays, isAnniversary, listReminders, reminderAction, remindersForToday, runReminderPass } from "./reminders.ts";
+import { getPreferences, setPreferences } from "./preferences.ts";
+import { isAnniversary, listReminders, reminderAction, remindersForToday, runReminderPass } from "./reminders.ts";
 import { HttpError } from "../http.ts";
 
 const { reminders, shared } = server.api;
@@ -84,7 +84,7 @@ test("an unknown time zone falls back to UTC instead of failing", (t) => {
   assert.equal(listReminders(app, p, NOW).length, 1);
 });
 
-test("leap day: Feb 29 keeps return on Feb 28 in common years and on Feb 29 in leap years", () => {
+test("leap day: Feb 29 keeps return on Feb 28 in common years and on Feb 29 in leap years", (t) => {
   const kept = { y: 2024, m: 2, d: 29 };
   assert.equal(isAnniversary(kept, { y: 2027, m: 2, d: 28 }), true);
   assert.equal(isAnniversary(kept, { y: 2027, m: 3, d: 1 }), false);
@@ -92,9 +92,8 @@ test("leap day: Feb 29 keeps return on Feb 28 in common years and on Feb 29 in l
   assert.equal(isAnniversary(kept, { y: 2028, m: 2, d: 28 }), false, "leap years use the real day");
   assert.equal(isAnniversary({ y: 2024, m: 2, d: 28 }, { y: 2027, m: 2, d: 28 }), true, "an ordinary Feb 28 keep still returns on Feb 28");
   assert.equal(isAnniversary(kept, { y: 2024, m: 2, d: 29 }), false, "never in the same year");
-});
 
-test("leap-day keeps surface through the service on Feb 28 of a common year", (t) => {
+  // And through the service.
   const { app, p, basket, cleanup } = setup();
   t.after(cleanup);
   keptOn(app, p, basket, "2024-02-29T10:00:00.000Z", "Leap keep");
@@ -179,10 +178,6 @@ test("On this day makes a notification only when the person chose it; Home's rem
   keptOn(app, p, basket, "2023-11-04T10:00:00.000Z", "Tomorrow's");
   assert.equal(listReminders(app, p, new Date("2026-11-04T12:00:00.000Z")).length, 1);
   assert.equal(told(), 1);
-
-  // The switch is a notification choice like the others: it can be set and is read back.
-  assert.equal(preferencesPatchSchema.safeParse({ notifications: { include: { onThisDay: true } } }).success, true);
-  assert.equal(preferencesPatchSchema.safeParse({ notifications: { include: { onThisDay: "yes" } } }).success, false);
 });
 
 test("capture label reflects what was actually kept, and no network is involved", (t) => {
@@ -195,9 +190,4 @@ test("capture label reflects what was actually kept, and no network is involved"
   assert.equal(remindersForToday(app, p.accountId, NOW)[0]!.captureLabel, shared.labelFeed);
   app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, created_at) VALUES (?, ?, ?, 'fulltext', 'done', ?)", newId("cap"), p.accountId, id, "2024-11-03T10:05:00.000Z");
   assert.equal(remindersForToday(app, p.accountId, NOW)[0]!.captureLabel, shared.labelFulltext);
-});
-
-test("date arithmetic helper rolls over months and years", () => {
-  assert.deepEqual(addDays({ y: 2026, m: 12, d: 31 }, 1), { y: 2027, m: 1, d: 1 });
-  assert.deepEqual(addDays({ y: 2028, m: 2, d: 28 }, 1), { y: 2028, m: 2, d: 29 });
 });

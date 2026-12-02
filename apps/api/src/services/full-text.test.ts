@@ -13,9 +13,8 @@ import { followSource, getSource, patchSource } from "./sources.ts";
 import { holdCandidate } from "./discovery-cache.ts";
 import { applyImport, stageImport, streamExport } from "./portability.ts";
 import { deleteItemNow } from "./item-store.ts";
+import { pendingCaptureIds } from "./services-testing.ts";
 
-const pendingCaptures = (app: App, sourceId: string) => app.db.all<{ item_id: string }>(
-  "SELECT c.item_id FROM captures c JOIN items i ON i.id = c.item_id WHERE i.source_id = ? AND c.status = 'pending'", sourceId).map((r) => r.item_id);
 const captureJobs = (app: App) => app.db.all<{ payload: string; run_after: string }>("SELECT payload, run_after FROM jobs WHERE kind = 'capture.fulltext' ORDER BY run_after");
 
 function setup(allowanceBytes: number | null = null) {
@@ -33,8 +32,8 @@ test("new items from a full-article source each get one readable-text capture, s
   const key = newId("bat");
   applySyncBatch(app, p.engineUserId, batch([entry("feed/1"), entry("feed/1"), entry("feed/1"), entry("feed/2")], key));
 
-  assert.equal(pendingCaptures(app, src).length, 3);
-  assert.equal(pendingCaptures(app, plain).length, 0, "a source without full articles gets no captures");
+  assert.equal(pendingCaptureIds(app, src).length, 3);
+  assert.equal(pendingCaptureIds(app, plain).length, 0, "a source without full articles gets no captures");
   const jobs = captureJobs(app);
   assert.equal(jobs.length, 3);
   const urls = jobs.map((j) => JSON.parse(j.payload).url as string);
@@ -90,12 +89,12 @@ test("turning full articles on backfills the newest unfinished items once, and o
 
   const dto = patchSource(app, p, src, { fullText: true });
   assert.equal(dto.fullText, true);
-  const queued = new Set(pendingCaptures(app, src));
+  const queued = new Set(pendingCaptureIds(app, src));
   assert.equal(queued.size, FULL_TEXT_BACKFILL);
   assert.deepEqual(queued, new Set(newestFirst.slice(2, 2 + FULL_TEXT_BACKFILL).map((i) => i.id)), "newest items that aren't Finished or Ignored");
 
   patchSource(app, p, src, { fullText: true });
-  assert.equal(pendingCaptures(app, src).length, FULL_TEXT_BACKFILL, "setting it on again queues nothing more");
+  assert.equal(pendingCaptureIds(app, src).length, FULL_TEXT_BACKFILL, "setting it on again queues nothing more");
   assert.equal(patchSource(app, p, src, { fullText: false }).fullText, false);
 
   const video = makeSource(app, p, "Kiln & Coil", "feed/3", { kind: "youtube" });
