@@ -322,7 +322,7 @@ test("errors after the client and redirect check go back to the client with iss;
   assert.ok(q.json.redirectTo.startsWith(`${withQuery}&code=`), q.json.redirectTo);
 });
 
-test("codes: single use, PKCE-bound, client-bound, short-lived; a replayed code revokes what it made", async (t) => {
+test("codes: single use, PKCE-bound, client-bound, short-lived, redirect_uri optional but exact when sent; a replayed code revokes what it made", async (t) => {
   const b = await boot();
   t.after(b.close);
   await switchesOn(b);
@@ -351,6 +351,25 @@ test("codes: single use, PKCE-bound, client-bound, short-lived; a replayed code 
   assert.equal(ok.status, 200);
   assert.equal((await mcp(b, ok.json.access_token)).status, 200);
 
+  // redirect_uri may be left out (OAuth 2.1), and the grant still records the one the code was issued for; every other binding holds without it.
+  const without = (code: string, over: Record<string, string> = {}) =>
+    form(b, "/oauth/token", { grant_type: "authorization_code", code, client_id: b.clientId, code_verifier: VERIFIER, ...over });
+  const omitted = await without(await codeFor(b));
+  assert.equal(omitted.status, 200, omitted.text);
+  assert.equal((await mcp(b, omitted.json.access_token)).status, 200);
+  assert.deepEqual(b.app.db.all<{ redirect_uri: string }>("SELECT DISTINCT redirect_uri FROM oauth_grants").map((r) => r.redirect_uri), [b.redirect], "every grant records the redirect URI its code was issued for");
+  assert.equal((await without(await codeFor(b), { code_verifier: "x".repeat(43) })).json.error, "invalid_grant");
+  assert.equal((await without(await codeFor(b), { client_id: otherId })).json.error, "invalid_grant");
+  // When present it must match exactly, and an empty one is not an omission.
+  assert.equal((await exchange(b, await codeFor(b), { redirect_uri: `${b.redirect}/` })).json.error, "invalid_grant");
+  assert.equal((await exchange(b, await codeFor(b), { redirect_uri: "" })).json.error, "invalid_grant");
+  // A code that made a grant without redirect_uri revokes it when replayed, too.
+  const bare = await codeFor(b);
+  const bareGrant = await without(bare);
+  assert.equal(bareGrant.status, 200);
+  assert.equal((await exchange(b, bare)).json.error, "invalid_grant");
+  assert.equal((await mcp(b, bareGrant.json.access_token)).status, 401);
+
   // Replay of a code that was exchanged: refused, and the grant it made is revoked.
   const replay = await exchange(b, c3);
   assert.equal(replay.json.error, "invalid_grant");
@@ -358,31 +377,6 @@ test("codes: single use, PKCE-bound, client-bound, short-lived; a replayed code 
   assert.equal((await refresh(b, ok.json.refresh_token)).json.error, "invalid_grant");
   assert.ok(b.app.db.get("SELECT 1 FROM audit_events WHERE action = 'assistant_grant_revoked' AND detail = 'authorization code used twice'"));
   assert.ok(b.app.db.get("SELECT 1 FROM audit_events WHERE action = 'assistant_grant_created' AND outcome = 'failure' AND detail = 'verifier'"));
-});
-
-test("the token request may leave out redirect_uri (OAuth 2.1); the code stays bound to its client, redirect URI and verifier", async (t) => {
-  const b = await boot();
-  t.after(b.close);
-  await switchesOn(b);
-  const without = (code: string, over: Record<string, string> = {}) =>
-    form(b, "/oauth/token", { grant_type: "authorization_code", code, client_id: b.clientId, code_verifier: VERIFIER, ...over });
-  const ok = await without(await codeFor(b));
-  assert.equal(ok.status, 200, ok.text);
-  assert.equal((await mcp(b, ok.json.access_token)).status, 200);
-  assert.equal(b.app.db.get<{ redirect_uri: string }>("SELECT redirect_uri FROM oauth_grants")!.redirect_uri, b.redirect, "the grant records the redirect URI the code was issued for");
-  // The other bindings still hold without it.
-  assert.equal((await without(await codeFor(b), { code_verifier: "x".repeat(43) })).json.error, "invalid_grant");
-  const otherId = b.site.document("/other.json", { client_name: "Other", redirect_uris: [b.redirect] });
-  assert.equal((await without(await codeFor(b), { client_id: otherId })).json.error, "invalid_grant");
-  // When present it must match exactly, and an empty one is not an omission.
-  assert.equal((await exchange(b, await codeFor(b), { redirect_uri: `${b.redirect}/` })).json.error, "invalid_grant");
-  assert.equal((await exchange(b, await codeFor(b), { redirect_uri: "" })).json.error, "invalid_grant");
-  // Replaying a code that made a grant revokes the grant, with or without redirect_uri.
-  const c = await codeFor(b);
-  const first = await without(c);
-  assert.equal(first.status, 200);
-  assert.equal((await exchange(b, c)).json.error, "invalid_grant");
-  assert.equal((await mcp(b, first.json.access_token)).status, 401);
 });
 
 test("token endpoint input: public clients only, form-encoded, each parameter once", async (t) => {

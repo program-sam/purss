@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 import { server } from "@purss/translations/server";
 import { bootDeletion, member, setCookie } from "../deletion-testing.ts";
 import type { DeletionBoot } from "../deletion-testing.ts";
@@ -145,21 +147,31 @@ test("parallel guesses can't get past the limit while the password is being chec
   assert.equal(statuses.filter((s) => s === 429).length, 20);
 });
 
-test("an unknown address costs the same work as a wrong password: the dummy hash runs", async (t) => {
+test("an unknown address costs the same work as a wrong password: the same password hash runs, at the same cost", async (t) => {
   const { b, setEmail } = await boot();
   t.after(b.close);
   const ana = await member(b.app, "Ana");
   setEmail(ana.accountId, "ana@example.org");
-  const time = async (email: string) => {
-    const start = performance.now();
-    assert.equal(await checkPassword(b.app, email, "wrong password"), null);
-    return performance.now() - start;
-  };
-  await time("warm@example.org"); // the dummy hash is made once
-  const wrong = Math.min(await time("ana@example.org"), await time("ana@example.org"));
-  const unknown = Math.min(await time("ghost@example.org"), await time("ghost@example.org"));
-  assert.ok(unknown > 8, `the unknown address was checked against a hash (${unknown.toFixed(1)} ms)`);
-  assert.ok(unknown > wrong * 0.4 && unknown < wrong * 2.5, `about as long as a wrong password (${unknown.toFixed(1)} vs ${wrong.toFixed(1)} ms)`);
+  const real = crypto.scrypt;
+  const runs: unknown[][] = [];
+  t.mock.method(crypto, "scrypt", ((password: string, salt: Buffer, keylen: number, options: crypto.ScryptOptions, done: (err: Error | null, key: Buffer) => void) => {
+    runs.push([keylen, options.N, options.r, options.p]);
+    return real(password, salt, keylen, options, done);
+  }) as typeof crypto.scrypt);
+  syncBuiltinESMExports(); // passwords.ts imported scrypt by name: its binding follows the patched function
+  try {
+    await checkPassword(b.app, "warm@example.org", "wrong password"); // the dummy hash is made once
+    runs.length = 0;
+    assert.equal(await checkPassword(b.app, "ana@example.org", "wrong password"), null);
+    const wrong = runs.splice(0);
+    assert.equal(await checkPassword(b.app, "ghost@example.org", "wrong password"), null);
+    const unknown = runs.splice(0);
+    assert.equal(wrong.length, 1, "a wrong password costs one hash");
+    assert.deepEqual(unknown, wrong, "an unknown address is checked against a hash of the same cost");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 test("the session says whether this is a shared computer", async (t) => {

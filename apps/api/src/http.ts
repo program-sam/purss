@@ -70,6 +70,10 @@ export class Router<C> {
     this.#routes.push({ method, pattern, parts, handler, options });
     return this;
   }
+  /** The routes as registered, method and pattern: a read-only listing, for checks that every route is held to the same rules. */
+  routes(): readonly { method: string; pattern: string }[] {
+    return this.#routes.map(({ method, pattern }) => ({ method, pattern }));
+  }
   get(p: string, h: Handler<C>, o?: RouteOptions) { return this.on("GET", p, h, o); }
   post(p: string, h: Handler<C>, o?: RouteOptions) { return this.on("POST", p, h, o); }
   put(p: string, h: Handler<C>, o?: RouteOptions) { return this.on("PUT", p, h, o); }

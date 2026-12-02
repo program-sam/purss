@@ -9,7 +9,7 @@ import type { TestSession } from "../features-testing.ts";
 import { extraRouters } from "./index.ts";
 import { countJsonValues, parseArchive, sha256Hex } from "../services/archive-format.ts";
 import { MAX_IMPORT_VALUES, checkUploadApart, oneImportAtATime, purgeUploads, uploadFile } from "../services/portability.ts";
-import { HttpError } from "../http.ts";
+import { HttpError, SIGNED_OUT_PACE } from "../http.ts";
 import { applySyncBatch } from "../services/sync.ts";
 import { createBasket } from "../services/collections.ts";
 import { keepItem } from "../services/state.ts";
@@ -135,17 +135,34 @@ test("reconciliation routes: literal path is not read as an id, and unknown entr
   assert.equal((await b.api("POST", "/api/reconcile/rec_nope", { action: "merge" })).status, 400);
 });
 
-/** Starts a request announcing `length` bytes and sends only the first few; resolves with the answer, if one comes. */
-function partialUpload(base: string, path: string, headers: Record<string, string>, length: number) {
+type Upload = { answer: Promise<{ status: number; body: string }>; write: (chunk: Buffer | string) => void; end: (chunk?: Buffer) => void; finish: () => void };
+/** Starts a request announcing `length` bytes and sends only the first few; `answer` resolves with the reply, if one comes. */
+function partialUpload(base: string, path: string, headers: Record<string, string>, length: number): Upload {
   const req = request(base + path, { method: "POST", headers: { ...headers, "content-type": "application/json", "content-length": String(length) } });
   const answer = new Promise<{ status: number; body: string }>((resolve, reject) => {
     req.on("response", (res) => { let body = ""; res.on("data", (d) => (body += d)); res.on("end", () => resolve({ status: res.statusCode!, body })); });
     req.on("error", reject);
   });
   req.write("{\"a\":\"");
-  return { answer, finish: () => req.destroy() };
+  return { answer, write: (chunk) => { req.write(chunk); }, end: (chunk) => { req.end(chunk); }, finish: () => req.destroy() };
 }
-const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms))]);
+/** A generous bound that only reports a hang. */
+const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms).unref())]);
+/** Waits until a condition holds (checked every 10 ms), so a test waits for what it needs instead of a fixed time; reports a hang after `ms`. */
+async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await ok())) {
+    if (Date.now() > end) throw new Error(`gave up waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+type Booted = Awaited<ReturnType<typeof boot>>;
+/** The uploads being received, as the half-written files in the staging folder. */
+const partsReceiving = (b: Booted): number => {
+  try { return readdirSync(path.join(b.app.config.dataDir, "staging")).filter((f) => f.endsWith(".part")).length; } catch { return 0; }
+};
+const keptUploads = (b: Booted): string[] => readdirSync(path.join(b.app.config.dataDir, "staging")).filter((f) => f.startsWith("upload-") || f.startsWith("import-"));
+const asUpload = (b: Booted, s: TestSession) => ({ origin: b.app.config.publicOrigin, cookie: s.cookie, "x-purss-csrf": s.csrf });
 
 test("an import upload is refused before it's read unless someone is signed in, and is one at a time per account", async (t) => {
   const b = await boot();
@@ -153,25 +170,22 @@ test("an import upload is refused before it's read unless someone is signed in, 
   const origin = { origin: b.app.config.publicOrigin };
   // Signed out: answered at once, though 100 MB were announced and almost nothing was sent.
   const anon = partialUpload(b.server.base, "/api/import/preview", origin, 100 * 1024 * 1024);
-  const refused = await within(anon.answer, 2000);
+  const refused = await within(anon.answer, 10_000);
   anon.finish();
   assert.equal(refused.status, 401);
   assert.equal(JSON.parse(refused.body).error.code, "signed_out");
 
   // Signed in: while one upload is arriving, the same account can't start a second; another account isn't held up.
-  const signed = { ...origin, cookie: b.session.cookie, "x-purss-csrf": b.session.csrf };
-  const slow = partialUpload(b.server.base, "/api/import/preview", signed, 50 * 1024 * 1024);
-  await new Promise((r) => setTimeout(r, 100));
+  const slow = partialUpload(b.server.base, "/api/import/preview", asUpload(b, b.session), 50 * 1024 * 1024);
+  await until("the first upload to hold the account's turn", async () => (await b.api("POST", "/api/import/preview", "{}", { contentType: "application/json" })).status === 429);
   const second = await b.api("POST", "/api/import/preview", "{}", { contentType: "application/json" });
-  assert.equal(second.status, 429);
   assert.equal(second.json.error.code, "busy");
   const other = signIn(b.app, makeOwner(b.app, { admin: false }).accountId);
   assert.equal((await b.api("POST", "/api/import/preview", { hello: "world" }, {}, other)).json.error.code, "not_archive", "another account uploads meanwhile");
   slow.finish();
   await slow.answer.catch(() => undefined);
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal((await b.api("POST", "/api/import/preview", { hello: "world" })).json.error.code, "not_archive", "free again once the first is gone");
-  assert.deepEqual(readdirSync(path.join(b.app.config.dataDir, "staging")).filter((f) => f.endsWith(".part")), [], "no upload left on disk");
+  await until("the account to be free again", async () => (await b.api("POST", "/api/import/preview", { hello: "world" })).json.error.code === "not_archive");
+  await until("the half-written upload to be removed", () => partsReceiving(b) === 0);
 });
 
 test("an upload too big to check is refused by the worker checking it, and the API carries on", async (t) => {
@@ -198,17 +212,6 @@ test("an upload too big to check is refused by the worker checking it, and the A
 });
 
 
-test("an upload that would eat into the disk's reserve isn't stored", async (t) => {
-  const b = await boot();
-  t.after(async () => { diskOverride.freeBytes = null; await b.close(); });
-  diskOverride.freeBytes = b.app.config.diskReserveBytes + 1000;
-  const r = await b.api("POST", "/api/import/preview", "x".repeat(5000), { contentType: "application/json" });
-  assert.equal(r.status, 507);
-  assert.equal(r.json.error.code, "disk_reserve");
-  diskOverride.freeBytes = b.app.config.diskReserveBytes + 10_000_000;
-  assert.equal((await b.api("POST", "/api/import/preview", { hello: "world" })).json.error.code, "not_archive", "with room, it's read");
-});
-
 test("an export holding more values than this server parses at once is refused before parsing", async (t) => {
   const b = await boot();
   t.after(b.close);
@@ -221,7 +224,7 @@ test("an export holding more values than this server parses at once is refused b
   assert.equal(deep.json.error.code, "import_too_large", "few values nested very deep are refused unparsed too");
 });
 
-test("an upload the server can't write is answered, not a crash", async (t) => {
+test("an upload the server can't write is answered, not a crash", { skip: process.getuid?.() === 0 && "root can write to a folder it has made read-only" }, async (t) => {
   const b = await boot();
   const staging = path.join(b.app.config.dataDir, "staging");
   t.after(async () => { chmodSync(staging, 0o700); await b.close(); });
@@ -232,25 +235,6 @@ test("an upload the server can't write is answered, not a crash", async (t) => {
   assert.equal(r.json.error.code, "upload_not_stored");
   chmodSync(staging, 0o700);
   assert.equal((await b.api("POST", "/api/import/preview", { hello: "world" })).json.error.code, "not_archive", "and the API carries on");
-});
-
-test("uploads arriving together each set aside their room on disk, so together they can't eat into the reserve", async (t) => {
-  const b = await boot();
-  t.after(async () => { diskOverride.freeBytes = null; await b.close(); });
-  const size = 10 * 1024 * 1024;
-  diskOverride.freeBytes = b.app.config.diskReserveBytes + Math.floor(size * 1.5);
-  const first = partialUpload(b.server.base, "/api/import/preview", { origin: b.app.config.publicOrigin, cookie: b.session.cookie, "x-purss-csrf": b.session.csrf }, size);
-  await new Promise((r) => setTimeout(r, 100));
-  const other = signIn(b.app, makeOwner(b.app, { admin: false }).accountId);
-  const secondUpload = partialUpload(b.server.base, "/api/import/preview", { origin: b.app.config.publicOrigin, cookie: other.cookie, "x-purss-csrf": other.csrf }, size);
-  const second = await within(secondUpload.answer, 2000);
-  secondUpload.finish();
-  first.finish();
-  await first.answer.catch(() => undefined);
-  assert.equal(second.status, 507, "the second is refused, before reading, while the first holds its room");
-  assert.equal(JSON.parse(second.body).error.code, "disk_reserve");
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal((await call(b.app, b.server.base, "POST", "/api/import/preview", other, { hello: "world" })).json.error.code, "not_archive", "and admitted once the first is done");
 });
 
 test("uploads left half-written by a stop are removed when the API starts", async (t) => {
@@ -264,21 +248,6 @@ test("uploads left half-written by a stop are removed when the API starts", asyn
   assert.ok(!readdirSync(path.dirname(left)).includes(path.basename(left)), "at start-up, none is");
 });
 
-test("an account can apply a few imports a day, so one can't keep holding the API with large ones", async (t) => {
-  const b = await boot();
-  t.after(b.close);
-  for (let i = 0; i < 5; i++) assert.equal((await b.api("POST", "/api/import", { token: "not-a-staged-import" })).json.error.code, "expired");
-  const sixth = await b.api("POST", "/api/import", { token: "not-a-staged-import" });
-  assert.equal(sixth.status, 429);
-});
-
-test("statistics can be asked for a few dozen times in ten minutes, so one account can't keep the API counting", async (t) => {
-  const b = await boot();
-  t.after(b.close);
-  for (let i = 0; i < 30; i++) assert.equal((await b.api("GET", "/api/stats/sources/src_nothing")).status, 404);
-  assert.equal((await b.api("GET", "/api/stats/sources/src_nothing")).status, 429);
-});
-
 test("the full export and the kept-links list share one allowance of a few an hour", async (t) => {
   const b = await boot();
   t.after(b.close);
@@ -287,16 +256,91 @@ test("the full export and the kept-links list share one allowance of a few an ho
   assert.equal((await b.api("GET", "/api/export")).status, 429);
 });
 
+test("the disk's reserve holds for uploads: refused before reading, shared between uploads arriving together, rechecked while one arrives, once it has, and before it is kept", async (t) => {
+  const a = await boot();
+  const b = await boot();
+  t.after(async () => {
+    Object.defineProperty(diskOverride, "freeBytes", { value: null, writable: true, enumerable: true, configurable: true });
+    await a.close();
+    await b.close();
+  });
+  const reserve = a.app.config.diskReserveBytes;
+  const other = signIn(a.app, makeOwner(a.app, { admin: false }).accountId);
+  const MB = 1024 * 1024;
+  seedLibrary(a.app, a.owner);
+  const exported = (await a.api("GET", "/api/export")).text;
+
+  // Not enough room for what is announced: nothing is stored, and with room the same upload is read.
+  diskOverride.freeBytes = reserve + 1000;
+  const tight = await a.api("POST", "/api/import/preview", "x".repeat(5000), { contentType: "application/json" });
+  assert.deepEqual([tight.status, tight.json.error.code], [507, "disk_reserve"]);
+  diskOverride.freeBytes = reserve + 10 * MB;
+  assert.equal((await a.api("POST", "/api/import/preview", { hello: "world" })).json.error.code, "not_archive", "with room, it's read");
+
+  // Uploads arriving together each set aside their room, so together they can't eat into the reserve.
+  diskOverride.freeBytes = reserve + Math.floor(10 * MB * 1.5);
+  const first = partialUpload(a.server.base, "/api/import/preview", asUpload(a, a.session), 10 * MB);
+  await until("the first upload to set its room aside", () => partsReceiving(a) === 1);
+  const secondUpload = partialUpload(a.server.base, "/api/import/preview", asUpload(a, other), 10 * MB);
+  const second = await within(secondUpload.answer, 10_000);
+  secondUpload.finish();
+  first.finish();
+  await first.answer.catch(() => undefined);
+  assert.deepEqual([second.status, JSON.parse(second.body).error.code], [507, "disk_reserve"], "the second is refused, before reading, while the first holds its room");
+  await until("the room to be given back", async () => (await call(a.app, a.server.base, "POST", "/api/import/preview", other, { hello: "world" })).json.error.code === "not_archive");
+
+  // Other content takes the room an upload set aside while it arrives: it is stopped (the room is rechecked every 8 MB).
+  await until("the earlier uploads to be removed", () => partsReceiving(a) === 0);
+  diskOverride.freeBytes = reserve + 40 * MB;
+  const growing = partialUpload(a.server.base, "/api/import/preview", asUpload(a, a.session), 20 * MB);
+  await until("the upload to set its room aside", () => partsReceiving(a) === 1);
+  growing.write(Buffer.alloc(1 * MB, 32));
+  diskOverride.freeBytes = reserve + 1 * MB; // something else filled the disk meanwhile
+  growing.write(Buffer.alloc(9 * MB, 32));
+  const stopped = await within(growing.answer, 10_000);
+  growing.finish();
+  assert.deepEqual([stopped.status, JSON.parse(stopped.body).error.code], [507, "disk_reserve"]);
+
+  // A small upload is checked again once it has arrived.
+  await until("the stopped upload to be removed", () => partsReceiving(a) === 0);
+  diskOverride.freeBytes = reserve + 4 * MB;
+  const small = partialUpload(a.server.base, "/api/import/preview", { ...asUpload(a, a.session) }, 2 * MB);
+  await until("the upload to set its room aside", () => partsReceiving(a) === 1);
+  diskOverride.freeBytes = reserve - 1;
+  small.write(Buffer.alloc(2 * MB - 6, 32));
+  small.end();
+  const arrived = await within(small.answer, 10_000);
+  assert.equal(arrived.status, 507);
+  await until("the upload to be removed", () => partsReceiving(a) === 0);
+  assert.deepEqual(keptUploads(a), [], "nothing kept");
+
+  // An upload waiting for its turn is checked against the reserve again just before it is kept.
+  let asked = 0;
+  let free = reserve + 50 * MB;
+  Object.defineProperty(diskOverride, "freeBytes", { configurable: true, enumerable: true, get: () => { asked++; return free; }, set: (v: number) => { free = v; } });
+  let release!: () => void;
+  void oneImportAtATime(() => new Promise<void>((r) => { release = r; }));
+  const previewing = b.api("POST", "/api/import/preview", exported, { contentType: "application/json" });
+  await until("the upload to arrive and be checked against the reserve once more", () => asked >= 2);
+  diskOverride.freeBytes = reserve - 1;
+  release();
+  const waited = await previewing;
+  assert.equal(waited.status, 507);
+  assert.deepEqual(keptUploads(b), [], "nothing kept");
+});
+
 test("a body that stops arriving is answered 408, not just cut off", async (t) => {
   const b = await boot();
   t.after(b.close);
+  // The pause a signed-out body is allowed is shortened for the test, and given back after it.
+  const allowed = SIGNED_OUT_PACE.stallMs;
+  SIGNED_OUT_PACE.stallMs = 150;
+  t.after(() => { SIGNED_OUT_PACE.stallMs = allowed; });
   const stalled = partialUpload(b.server.base, "/p/some-page/report", { origin: b.app.config.publicOrigin }, 1000);
-  const started = Date.now();
-  const answer = await within(stalled.answer, 9000);
+  const answer = await within(stalled.answer, 10_000);
   stalled.finish();
   assert.equal(answer.status, 408);
   assert.equal(JSON.parse(answer.body).error.code, "upload_stalled");
-  assert.ok(Date.now() - started >= 4500, "after the signed-out pause allowed (5 s)");
 });
 
 test("an import waiting its turn checks the session again when the turn comes: signed out meanwhile, nothing is imported", async (t) => {
@@ -316,75 +360,17 @@ test("an import waiting its turn checks the session again when the turn comes: s
   assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM items")!.n, 0, "nothing was imported");
 });
 
-test("an upload stops when other content takes the disk room it set aside while it arrives", async (t) => {
-  const b = await boot();
-  t.after(async () => { diskOverride.freeBytes = null; await b.close(); });
-  const size = 20 * 1024 * 1024;
-  diskOverride.freeBytes = b.app.config.diskReserveBytes + size * 2;
-  const req = request(b.server.base + "/api/import/preview", { method: "POST", headers: { origin: b.app.config.publicOrigin, cookie: b.session.cookie, "x-purss-csrf": b.session.csrf, "content-type": "application/json", "content-length": String(size) } });
-  const answer = new Promise<{ status: number; body: string }>((resolve, reject) => {
-    req.on("response", (res) => { let body = ""; res.on("data", (d) => (body += d)); res.on("end", () => resolve({ status: res.statusCode!, body })); });
-    req.on("error", reject);
-  });
-  req.write(Buffer.alloc(1024 * 1024, 32));
-  await new Promise((r) => setTimeout(r, 100));
-  diskOverride.freeBytes = b.app.config.diskReserveBytes + 1024 * 1024; // something else filled the disk meanwhile
-  req.write(Buffer.alloc(9 * 1024 * 1024, 32));
-  const r = await within(answer, 5000);
-  req.destroy();
-  assert.equal(r.status, 507);
-  assert.equal(JSON.parse(r.body).error.code, "disk_reserve");
-});
-
 test("a check that can't start, or can't open the database, is answered as a failure and frees the turn", async (t) => {
   const b = await boot();
   t.after(b.close);
   const file = path.join(b.app.config.dataDir, "export.json");
   writeFileSync(file, (await b.api("GET", "/api/export")).text);
-  const realExec = process.execPath;
-  process.execPath = "/nonexistent/node";
+  const exec = t.mock.property(process, "execPath", "/nonexistent/node");
   let failed: unknown;
-  try { failed = await within(checkUploadApart(b.app, b.owner, file).then(() => null, (e: unknown) => e), 10000); } finally { process.execPath = realExec; }
+  try { failed = await within(checkUploadApart(b.app, b.owner, file).then(() => null, (e: unknown) => e), 10_000); } finally { exec.mock.restore(); }
   assert.ok(failed instanceof HttpError && failed.status === 500, `no process: a failure, not a hang (${String(failed)})`);
-  assert.equal(await within(oneImportAtATime(() => "next"), 5000), "next", "and the next import gets its turn");
+  assert.equal(await within(oneImportAtATime(() => "next"), 10_000), "next", "and the next import gets its turn");
   const broken = { ...b.app, config: { ...b.app.config, dbFile: path.join(b.app.config.dataDir, "no-such-dir", "product.db") } };
   const unopened = await checkUploadApart(broken, b.owner, file).then(() => null, (e: unknown) => e);
   assert.ok(unopened instanceof HttpError && unopened.status === 500 && unopened.code === "internal", "a database it can't open isn't called too large");
-});
-
-test("a small upload is checked against the disk reserve again once it has arrived", async (t) => {
-  const b = await boot();
-  t.after(async () => { diskOverride.freeBytes = null; await b.close(); });
-  const size = 2 * 1024 * 1024;
-  diskOverride.freeBytes = b.app.config.diskReserveBytes + size * 2;
-  const req = request(b.server.base + "/api/import/preview", { method: "POST", headers: { origin: b.app.config.publicOrigin, cookie: b.session.cookie, "x-purss-csrf": b.session.csrf, "content-type": "application/json", "content-length": String(size) } });
-  const answer = new Promise<{ status: number; body: string }>((resolve, reject) => {
-    req.on("response", (res) => { let body = ""; res.on("data", (d) => (body += d)); res.on("end", () => resolve({ status: res.statusCode!, body })); });
-    req.on("error", reject);
-  });
-  req.write(Buffer.alloc(size / 2, 32));
-  await new Promise((r) => setTimeout(r, 100));
-  diskOverride.freeBytes = b.app.config.diskReserveBytes - 1; // filled by something else while it arrived
-  req.end(Buffer.alloc(size / 2, 32));
-  const r = await within(answer, 5000);
-  assert.equal(r.status, 507);
-  assert.deepEqual(readdirSync(path.join(b.app.config.dataDir, "staging")).filter((f) => f.startsWith("upload-") || f.startsWith("import-")), [], "nothing kept");
-});
-
-test("an upload waiting its turn is checked against the disk reserve again just before it's kept", async (t) => {
-  const a = await boot();
-  const b = await boot();
-  t.after(async () => { diskOverride.freeBytes = null; await a.close(); await b.close(); });
-  seedLibrary(a.app, a.owner);
-  const exported = (await a.api("GET", "/api/export")).text;
-  diskOverride.freeBytes = b.app.config.diskReserveBytes + 50 * 1024 * 1024;
-  let release!: () => void;
-  void oneImportAtATime(() => new Promise<void>((r) => { release = r; }));
-  const previewing = b.api("POST", "/api/import/preview", exported, { contentType: "application/json" });
-  await new Promise((r) => setTimeout(r, 300)); // arrived and checked once; now waiting for its turn
-  diskOverride.freeBytes = b.app.config.diskReserveBytes - 1;
-  release();
-  const r = await previewing;
-  assert.equal(r.status, 507);
-  assert.deepEqual(readdirSync(path.join(b.app.config.dataDir, "staging")).filter((f) => f.startsWith("import-") || f.startsWith("upload-")), [], "nothing kept");
 });

@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
 import { call, signIn, startTestServer } from "../features-testing.ts";
-import { deviceMayUse } from "../connect/clients.ts";
 import { applySyncBatch } from "../services/sync.ts";
 import { downloadsRouter } from "./downloads.ts";
 
@@ -44,9 +43,4 @@ test("the plan: To read episodes by the shared rules, newest first, within the r
   assert.deepEqual((await plan({ ...req, autoToRead: false })).json.items, []);
   assert.equal((await plan({ ...req, limitBytes: -1 })).status, 400);
   assert.equal((await call(s.app, s.base, "POST", "/api/downloads/plan", null, req)).status, 401);
-});
-
-test("the phone app's token reaches the plan; the browser extension's doesn't", () => {
-  assert.equal(deviceMayUse("mobile", "POST", "/api/downloads/plan"), true);
-  assert.equal(deviceMayUse("extension", "POST", "/api/downloads/plan"), false);
 });

@@ -21,6 +21,7 @@ import { openDatabase } from "../db/database.ts";
 import type { Message } from "./mailer.ts";
 import { invitationMail, resetMail, verifyMail } from "./templates.ts";
 import { startSmtpSink, textOf } from "./testing.ts";
+import { waitFor } from "../send-testing.ts";
 import { inHtml } from "../translations-testing.ts";
 
 const { mailTemplates } = server.api;
@@ -375,9 +376,10 @@ test("mail queued for later survives a restart and a mail server that is down, a
   await writePassword(app, pat.accountId, "a long old password");
   app.db.run("UPDATE accounts SET email = 'pat@example.org', email_verified_at = ? WHERE id = ?", new Date().toISOString(), pat.accountId);
   // The process stops while the message is still on its way (the mail server never answers).
-  useTransport(app, { send: () => new Promise(() => {}), verify: async () => {} });
+  let sending = false;
+  useTransport(app, { send: () => { sending = true; return new Promise(() => {}); }, verify: async () => {} });
   requestPasswordReset(app, "pat@example.org");
-  await new Promise((r) => setTimeout(r, 20));
+  await waitFor("the message to be handed to the mail server", () => sending);
   const stored = JSON.stringify(app.db.all("SELECT * FROM mail_queue"));
   assert.ok(!/reset-password\?token=/.test(stored) && !stored.includes("pat@example.org"), "no link or address in the database");
 
@@ -481,7 +483,9 @@ test("CLI: test-email sends through the configured server and says plainly when 
   assert.match(unreachable.err, /mail server check failed: E[A-Z]+/);
 });
 
-test("the mail queue's key is made at startup, so a change a request committed is never followed by a failure to queue its mail", async (t) => {
+const READ_ONLY_FOLDER_SKIP = process.getuid?.() === 0 && "root can write to a folder it has made read-only";
+
+test("the mail queue's key is made at startup, so a change a request committed is never followed by a failure to queue its mail", { skip: READ_ONLY_FOLDER_SKIP }, async (t) => {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "purss-mailkey-"));
   t.after(() => { chmodSync(path.join(dataDir, "secrets"), 0o700); rmSync(dataDir, { recursive: true, force: true }); });
   const config = loadConfig({ PURSS_DATA_DIR: dataDir, PURSS_DISK_RESERVE_BYTES: "0", ...MAIL });
@@ -498,7 +502,7 @@ test("the mail queue's key is made at startup, so a change a request committed i
   await settleMail(app);
 });
 
-test("with mail set up, a secrets folder where the queue's key can't be made stops the server at startup with a plain reason", (t) => {
+test("with mail set up, a secrets folder where the queue's key can't be made stops the server at startup with a plain reason", { skip: READ_ONLY_FOLDER_SKIP }, (t) => {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), "purss-mailkey-"));
   const secrets = path.join(dataDir, "secrets");
   mkdirSync(secrets, { mode: 0o700 });

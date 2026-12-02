@@ -84,7 +84,8 @@ export function makeDue(app: App, accountId: string): void {
 
 /**
  * A request whose headers are sent at once and whose body only when `finish()` is called, so a test can
- * change things while the server is still reading it. Resolves the reply after `finish()`.
+ * change things while the server is still reading it. Resolves the reply after `finish()`. `started` settles once the
+ * server has taken the request up (it answered `100 Continue`) and the first half of the body has been written.
  */
 export function stalledRequest(base: string, path: string, headers: Record<string, string>, body: string): { finish: () => Promise<{ status: number; json: any }>; started: Promise<void> } {
   const bytes = Buffer.from(body);
@@ -92,7 +93,7 @@ export function stalledRequest(base: string, path: string, headers: Record<strin
   let resolveReply!: (v: { status: number; json: any }) => void;
   let rejectReply!: (e: unknown) => void;
   const reply = new Promise<{ status: number; json: any }>((res, rej) => { resolveReply = res; rejectReply = rej; });
-  const req = httpRequest({ host: url.hostname, port: url.port, path: url.pathname, method: "POST", headers: { ...headers, "content-type": "application/json", "content-length": String(bytes.length) } }, (res) => {
+  const req = httpRequest({ host: url.hostname, port: url.port, path: url.pathname, method: "POST", headers: { ...headers, "content-type": "application/json", "content-length": String(bytes.length), expect: "100-continue" } }, (res) => {
     const chunks: Buffer[] = [];
     res.on("data", (c: Buffer) => chunks.push(c));
     res.on("end", () => {
@@ -100,13 +101,16 @@ export function stalledRequest(base: string, path: string, headers: Record<strin
       resolveReply({ status: res.statusCode ?? 0, json: text ? JSON.parse(text) : null });
     });
   });
-  req.on("error", rejectReply);
   const half = Math.floor(bytes.length / 2);
-  const started = new Promise<void>((resolve) => req.write(bytes.subarray(0, half), () => resolve()));
-  // Give the server time to route the request and start reading the body.
-  const ready = started.then(() => new Promise<void>((r) => setTimeout(r, 50)));
+  const started = new Promise<void>((resolve, reject) => {
+    req.on("error", (e) => { reject(e); rejectReply(e); });
+    req.once("continue", () => req.write(bytes.subarray(0, half), () => resolve()));
+  });
+  // A request nobody awaits the start of must not end the process with an unhandled rejection.
+  started.catch(() => {});
+  req.flushHeaders();
   return {
-    started: ready,
+    started,
     finish: async () => {
       req.end(bytes.subarray(half));
       return reply;

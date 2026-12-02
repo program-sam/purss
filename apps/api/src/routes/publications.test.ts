@@ -81,27 +81,44 @@ async function report(b: Boot, slug: string, fields: Record<string, string>, add
 
 const path = (url: string) => new URL(url).pathname + new URL(url).search;
 
-test("publishing a basket: a draft is invisible, the review shows the page and what becomes public, and the page stays live", async (t) => {
+/** A library whose "Later" basket holds a post with markup in its title, a link saved by hand, a post from a private source and, once more is kept, a third post. */
+async function laterBasket(b: Boot) {
+  const lib = seedLibrary(b.app, b.owner);
+  b.app.db.run("UPDATE accounts SET display_name = 'Real Name real@example.com' WHERE id = ?", b.owner.accountId);
+  b.app.db.run("UPDATE items SET title = '<script>alert(1)</script> Second post' WHERE id = ?", lib.itemIds[1]);
+  await keepLink(b.app, b.owner, { url: "https://notes.example/my-own-find", basketId: lib.baskets.later, title: "My own find" }, async () => null);
+  return lib;
+}
+const LATER_PAGE = { curatorName: "Sam", description: "Things about <sediment> & silt." };
+/** "Later" published by the chosen name, then one more post kept: the page is live, so it shows. */
+async function publishedLater(b: Boot) {
+  const lib = await laterBasket(b);
+  const published = await publishPage(b, "basket", lib.baskets.later, LATER_PAGE);
+  keepItem(b.app, b.owner, lib.itemIds[2]!, lib.baskets.later);
+  return { lib, published };
+}
+
+test("a basket's draft page is invisible, looks like a page that doesn't exist, and takes the name that is chosen, never a default", async (t) => {
   const b = await boot();
   t.after(b.close);
   const lib = seedLibrary(b.app, b.owner);
-  b.app.db.run("UPDATE accounts SET display_name = 'Real Name real@example.com' WHERE id = ?", b.owner.accountId);
   const before = (await b.api("GET", `/api/publications/for/basket/${lib.baskets.later}`)).json;
   assert.deepEqual(before, { publication: null, blocked: null }, "self-hosted: anyone can publish");
   assert.equal((await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { description: "x" })).status, 400, "the name shown is chosen, never defaulted");
-
-  const draft = (await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { curatorName: "Sam Q.", description: "Things about <sediment> & silt." })).json;
+  const draft = (await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, LATER_PAGE)).json;
   assert.equal(draft.status, "draft");
   assert.equal(draft.title, "Later", "the page is titled after the basket");
   assert.match(draft.slug, /^later-[a-km-z2-9]{12}$/);
   const drafted = await b.anon(`/p/${draft.slug}`);
   assert.equal(drafted.status, 404);
   assert.equal(drafted.text, (await b.anon("/p/does-not-exist-12345678")).text, "a draft looks exactly like a page that doesn't exist");
+});
 
-  // A link saved by hand into the basket, and markup in a title.
-  b.app.db.run("UPDATE items SET title = '<script>alert(1)</script> Second post' WHERE id = ?", lib.itemIds[1]);
-  await keepLink(b.app, b.owner, { url: "https://notes.example/my-own-find", basketId: lib.baskets.later, title: "My own find" }, async () => null);
-
+test("the review shows what becomes public; a settings change after it voids the confirmation, new items in the basket don't", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const lib = await laterBasket(b);
+  const draft = (await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { ...LATER_PAGE, curatorName: "Sam Q." })).json;
   const preview = (await b.api("GET", `/api/publications/${draft.id}/preview`)).json;
   assert.deepEqual(preview.blockers, []);
   assert.equal(preview.itemCount, 2, "the kept items, minus the one from a private source");
@@ -110,8 +127,7 @@ test("publishing a basket: a draft is invisible, the review shows the page and w
   assert.equal(preview.confirmation.statement, publications.statementIntro + publications.statementNotListed + publications.statementOutro);
   assert.ok(!preview.html.includes("Private note") && !preview.html.includes("token="), "private-source items never show");
 
-  // A settings change after the review voids the confirmation; the items are live, so new ones don't.
-  await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { curatorName: "Sam", description: "Things about <sediment> & silt." });
+  await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, LATER_PAGE);
   const stale = await b.api("POST", `/api/publications/${draft.id}/publish`, { confirmToken: preview.confirmation.token });
   assert.equal(stale.json.error.message, publications.settingsChanged);
   const again = (await b.api("GET", `/api/publications/${draft.id}/preview`)).json;
@@ -119,49 +135,67 @@ test("publishing a basket: a draft is invisible, the review shows the page and w
   const published = await b.api("POST", `/api/publications/${draft.id}/publish`, { confirmToken: again.confirmation.token });
   assert.equal(published.status, 200);
   assert.equal(published.json.status, "published");
+});
 
-  const page = await b.anon(`/p/${draft.slug}`);
+test("a published basket page is its preview byte for byte, escaped, live, and carries only the chosen name and no identifier", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const { published } = await publishedLater(b);
+  const page = await b.anon(`/p/${published.slug}`);
   assert.equal(page.status, 200);
-  assert.equal(page.text, (await b.api("GET", `/api/publications/${draft.id}/preview`)).json.html, "the preview is the page, byte for byte");
+  assert.equal(page.text, (await b.api("GET", `/api/publications/${published.id}/preview`)).json.html, "the preview is the page, byte for byte");
   assert.equal(page.headers.get("x-robots-tag"), "noindex, nofollow");
   assert.match(page.headers.get("content-security-policy")!, /default-src 'none'/);
   assert.ok(!/<script/i.test(page.text) && page.text.includes("&lt;script&gt;alert(1)&lt;/script&gt; Second post"));
   assert.ok(page.text.includes("Third post"), "what was kept after the review shows: the page is live");
-  const { before: pageStart, after: pageEnd } = around(b, published.json);
+  const { before: pageStart, after: pageEnd } = around(b, published);
   assert.ok(page.text.includes("My own find") && page.text.includes(pageStart) && page.text.includes(pageEnd), "the page is the catalogue's page around its items, published by the chosen name");
   assert.ok(!ID_SHAPE.test(page.text), `no internal identifiers: ${page.text.match(ID_SHAPE)?.[0]}`);
   for (const absent of ["Real Name", "real@example.com", "Private note", "Reading", "workflow"]) assert.ok(!page.text.includes(absent), `page must not include ${absent}`);
+});
 
-  // Atom: valid, stable public identifiers, the chosen name, no email; the same entries every fetch.
-  const feed = await b.anon(`/p/${draft.slug}/feed.atom`);
+test("a published basket's Atom feed is valid, has stable public identifiers and the chosen name, no email, and answers a conditional request", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const { published } = await publishedLater(b);
+  const feed = await b.anon(`/p/${published.slug}/feed.atom`);
   const doc = parseDocument(feed.text, { xmlMode: true });
   const entries = elements(doc, "entry");
   assert.equal(entries.length, 3);
   assert.ok(entries.every((e) => /^urn:uuid:[0-9a-f-]{36}$/.test(textOf(childTags(e, "id")[0]))));
-  assert.equal((await b.anon(`/p/${draft.slug}/feed.atom`)).text, feed.text);
+  assert.equal((await b.anon(`/p/${published.slug}/feed.atom`)).text, feed.text, "the same entries every fetch");
   assert.equal(textOf(elements(elements(doc, "author")[0], "name")[0]), "Sam");
   assert.ok(!feed.text.includes("@") && !ID_SHAPE.test(feed.text));
-  assert.equal((await b.anon(`/p/${draft.slug}/feed.atom`, { "if-none-match": feed.headers.get("etag")! })).status, 304);
+  assert.equal((await b.anon(`/p/${published.slug}/feed.atom`, { "if-none-match": feed.headers.get("etag")! })).status, 304);
+});
 
-  // A link with a secret in its path never shows, even from a public source.
+test("an item leaves a published basket page when its link looks secret, it leaves the basket, or its source turns private", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const { lib, published } = await publishedLater(b);
+  const shows = async (title: string) => (await b.anon(`/p/${published.slug}`)).text.includes(title);
+  assert.ok(await shows("Third post"));
   b.app.db.run("UPDATE items SET url = 'https://example.org/feed/private/a8F3kQ9zLm2Xw7Rt5YbN0' WHERE id = ?", lib.itemIds[2]);
-  assert.ok(!(await b.anon(`/p/${draft.slug}`)).text.includes("Third post"), "a secret-looking path keeps the item off the page");
+  assert.ok(!await shows("Third post"), "a secret-looking path keeps the item off the page, even from a public source");
   b.app.db.run("UPDATE items SET url = 'https://example.org/third' WHERE id = ?", lib.itemIds[2]);
-  // Taking an item out of the basket takes it off the page; a source turned private drops its items.
+  assert.ok(await shows("Third post"));
   b.app.db.run("DELETE FROM basket_items WHERE basket_id = ? AND item_id = ?", lib.baskets.later, lib.itemIds[2]);
-  assert.ok(!(await b.anon(`/p/${draft.slug}`)).text.includes("Third post"));
+  assert.ok(!await shows("Third post"), "taking an item out of the basket takes it off the page");
   b.app.db.run("UPDATE sources SET is_private = 1 WHERE id = ?", lib.publicSource);
-  assert.ok(!(await b.anon(`/p/${draft.slug}`)).text.includes("Second post"));
-  b.app.db.run("UPDATE sources SET is_private = 0 WHERE id = ?", lib.publicSource);
+  assert.ok(!await shows("Second post"), "a source turned private drops its items");
+});
 
-  // Pause ends it at once; publishing again asks for the review again; stopping removes the address.
-  assert.equal((await b.api("POST", `/api/publications/${draft.id}/pause`)).json.notice, publications.revocationNotice);
-  assert.equal((await b.anon(`/p/${draft.slug}`)).status, 404);
-  assert.equal((await b.anon(`/p/${draft.slug}/feed.atom`)).status, 404);
-  assert.ok((await b.api("GET", `/api/publications/${draft.id}/preview`)).json.confirmation, "publishing again needs the review again");
+test("pausing a basket page ends it at once, publishing again asks for the review again, and stopping removes it", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const { published } = await publishedLater(b);
+  assert.equal((await b.api("POST", `/api/publications/${published.id}/pause`)).json.notice, publications.revocationNotice);
+  assert.equal((await b.anon(`/p/${published.slug}`)).status, 404);
+  assert.equal((await b.anon(`/p/${published.slug}/feed.atom`)).status, 404);
+  assert.ok((await b.api("GET", `/api/publications/${published.id}/preview`)).json.confirmation, "publishing again needs the review again");
   const listed = (await b.api("GET", "/api/publications")).json;
   assert.deepEqual(listed.map((s: { title: string; targetKind: string; status: string }) => [s.title, s.targetKind, s.status]), [["Later", "basket", "paused"]]);
-  assert.equal((await b.api("DELETE", `/api/publications/${draft.id}`)).status, 200);
+  assert.equal((await b.api("DELETE", `/api/publications/${published.id}`)).status, 200);
   assert.deepEqual((await b.api("GET", "/api/publications")).json, []);
   const actions = b.app.db.all<{ action: string }>("SELECT action FROM audit_events WHERE action LIKE 'share_%' ORDER BY at, id").map((r) => r.action);
   assert.deepEqual(actions, ["share_create", "share_publish", "share_pause", "share_stop"]);
@@ -450,4 +484,44 @@ test("public reads are rate-limited per address", () => {
   limitPublicRead("203.0.113.10");
   resetPublicReadLimit();
   limitPublicRead("203.0.113.9");
+});
+
+test("another account can't publish, pause, preview, change or delete a page that isn't theirs, nor use its owner's confirmation", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const lib = seedLibrary(b.app, b.owner);
+  const other = makeOwner(b.app, { admin: false });
+  const theirs = signIn(b.app, other.accountId);
+  const asOther = (method: string, path: string, body?: unknown) => b.api(method, path, body, theirs);
+
+  // The owner's page, published, and a second draft with a confirmation waiting to be used.
+  const live = await publishPage(b, "basket", lib.baskets.later);
+  const draft = (await b.api("PUT", `/api/publications/for/basket/${lib.baskets.reading}`, { curatorName: "Mara" })).json;
+  const confirmation = (await b.api("GET", `/api/publications/${draft.id}/preview`)).json.confirmation.token as string;
+  const rows = () => JSON.stringify(b.app.db.all("SELECT id, status, slug, curator_name, description, updated_at FROM publications ORDER BY id"));
+  const before = rows();
+
+  assert.equal((await asOther("POST", `/api/publications/${draft.id}/publish`, { confirmToken: confirmation })).status, 404, "the owner's confirmation is no use to another account");
+  assert.equal((await asOther("GET", `/api/publications/${draft.id}/preview`)).status, 404);
+  assert.equal((await asOther("POST", `/api/publications/${live.id}/pause`)).status, 404);
+  assert.equal((await asOther("DELETE", `/api/publications/${live.id}`)).status, 404);
+  assert.equal((await asOther("GET", `/api/publications/${live.id}/items`)).status, 404);
+  assert.equal((await asOther("PUT", `/api/publications/${live.id}/items/${lib.itemIds[1]}/note`, { note: "defaced" })).status, 404);
+  assert.equal((await asOther("GET", `/api/publications/for/basket/${lib.baskets.later}`)).status, 404, "their settings screen for the owner's basket");
+  assert.equal((await asOther("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { curatorName: "Hijacker" })).status, 404, "nor can they set one up on it");
+  assert.deepEqual((await asOther("GET", "/api/publications")).json, [], "their list holds none of the owner's");
+  assert.equal(rows(), before, "nothing of the owner's changed");
+  assert.equal((await b.anon(`/p/${live.slug}`)).status, 200, "and the page is still up");
+  assert.equal((await b.anon(`/p/${draft.slug}`)).status, 404, "and the draft is still no page");
+
+  // Their own page can't be published with the owner's confirmation either.
+  const mine = makeOwner(b.app, { admin: false });
+  const mySession = signIn(b.app, mine.accountId);
+  const ownBasket = createBasket(b.app, mine, { name: "Mine", captureMode: "metadata" }).id;
+  const own = (await b.api("PUT", `/api/publications/for/basket/${ownBasket}`, { curatorName: "Ben" }, mySession)).json;
+  const stolen = await b.api("POST", `/api/publications/${own.id}/publish`, { confirmToken: confirmation }, mySession);
+  assert.equal(stolen.status, 400);
+  assert.equal(b.app.db.get<{ status: string }>("SELECT status FROM publications WHERE id = ?", own.id)!.status, "draft");
+  assert.ok(b.app.db.get("SELECT 1 FROM confirm_tokens WHERE token = ?", confirmation), "and the owner's confirmation is still the owner's to use");
+  assert.equal((await b.api("POST", `/api/publications/${draft.id}/publish`, { confirmToken: confirmation })).status, 200);
 });

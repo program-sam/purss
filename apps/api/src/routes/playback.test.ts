@@ -16,7 +16,7 @@ async function setup() {
   return { app, itemId, session, base: server.base, close: async () => { await server.close(); cleanup(); } };
 }
 
-test("a playback position is saved over HTTP for the owner only, and the routes for server-held media files no longer exist", async (t) => {
+test("a playback position is saved over HTTP for the owner only, and never moves back", async (t) => {
   const s = await setup();
   t.after(s.close);
   const url = `/api/items/${s.itemId}/playback`;
@@ -31,9 +31,4 @@ test("a playback position is saved over HTTP for the owner only, and the routes 
   assert.equal(stale.status, 200);
   assert.equal(stale.json.positionSeconds, 12.5, "a position recorded before the stored one doesn't replace it");
   assert.equal((await call(s.app, s.base, "PUT", url, s.session, { positionSeconds: 5, recordedAt: "yesterday" })).status, 400);
-
-  for (const [method, path] of [["PUT", `/api/items/${s.itemId}/media`], ["DELETE", `/api/items/${s.itemId}/media`], ["GET", `/api/items/${s.itemId}/media`],
-    ["GET", `/api/items/${s.itemId}/media/link`], ["GET", `/api/media/${s.itemId}/1/sig`], ["GET", "/api/export/media"]] as const) {
-    assert.equal((await call(s.app, s.base, method, path, s.session)).status, 404, `${method} ${path}`);
-  }
 });

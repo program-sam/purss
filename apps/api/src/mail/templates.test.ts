@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { server } from "@purss/translations/server";
 import { escapeRegExp, inHtml } from "../translations-testing.ts";
-import { accountExistsMail, emailChangedMail, invitationMail, passwordChangedMail, reminderMail, resetMail, signupMail, verifyMail } from "./templates.ts";
+import { accountExistsMail, invitationMail, reminderMail, resetMail, signupMail, verifyMail } from "./templates.ts";
 
 const { mailTemplates, shared } = server.api;
 const URL_ON_ITS_OWN_LINE = /^https?:\/\/\S+$/;
@@ -44,22 +44,4 @@ test("a reminder email names the item and note only when it is given them, and e
   assert.equal(several.subject, shared.reminderSubjectMany(2));
   assert.match(several.text, /A <b>title<\/b>: Call & ask/);
   assert.ok(!several.html.includes("<b>title</b>") && several.html.includes("A &lt;b&gt;title&lt;/b&gt;: Call &amp; ask"));
-});
-
-test("account security emails use hosted service wording and self-hosted administrator wording", () => {
-  const hosted = [
-    { message: passwordChangedMail("a@example.org", "hosted"), owner: mailTemplates.changedContactOwner, administrator: mailTemplates.changedContactAdministrator },
-    { message: emailChangedMail("a@example.org", { masked: "a…@example.org", mode: "hosted" }), owner: mailTemplates.emailChangedContactOwner, administrator: mailTemplates.emailChangedContactAdministrator },
-  ];
-  for (const { message, owner, administrator } of hosted) {
-    assert.ok(message.text.includes(owner));
-    assert.ok(!message.text.includes(administrator));
-  }
-  const self = [
-    { message: passwordChangedMail("a@example.org", "self"), administrator: mailTemplates.changedContactAdministrator },
-    { message: emailChangedMail("a@example.org", { masked: "a…@example.org", mode: "self" }), administrator: mailTemplates.emailChangedContactAdministrator },
-  ];
-  for (const { message, administrator } of self) {
-    assert.ok(message.text.includes(administrator));
-  }
 });

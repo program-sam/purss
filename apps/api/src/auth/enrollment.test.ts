@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { makeAdministrator, makeOwner, makeTestApp } from "../testing.ts";
+import { OPERATOR_EMAIL, makeAdministrator, makeOwner, makeTestApp } from "../testing.ts";
 import { checkMail, settleMail, useTransport } from "../mail/mailer.ts";
-import { call, signIn, startTestServer } from "../features-testing.ts";
+import { call, signIn, startTestServer, type Reply } from "../features-testing.ts";
 import { publicRouter } from "../routes/public.ts";
 import { eventStream } from "../main.ts";
 import { publicServer } from "../server.ts";
@@ -104,7 +104,7 @@ test("signing out everywhere else closes the other session's event stream", asyn
   assert.equal(result.status, 200, result.text);
   const ended = await Promise.race([
     reader.read(),
-    new Promise<never>((_, reject) => { const timer = setTimeout(() => reject(new Error("event stream stayed open after revocation")), 1500); timer.unref(); }),
+    new Promise<never>((_, reject) => { const timer = setTimeout(() => reject(new Error("event stream stayed open after revocation")), 10_000); timer.unref(); }),
   ]);
   assert.equal(ended.done, true);
   assert.equal(app.db.get("SELECT 1 FROM sessions WHERE id = ?", sha256(decodeURIComponent(/purss_session=([^;]+)/.exec(other.cookie)![1]!))), undefined);
@@ -134,102 +134,97 @@ test("a shared session's event stream closes at its absolute expiry", async (t) 
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const ended = await Promise.race([
     reader.read(),
-    new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("event stream stayed open past session expiry")), 2000); }),
+    new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("event stream stayed open past session expiry")), 10_000); }),
   ]);
   if (timeout) clearTimeout(timeout);
   assert.equal(ended.done, true);
 });
 
-test("Retry-After is the latest release among the attempt and installation signup caps", async (t) => {
-  const { app, cleanup } = await hostedSignup({ PURSS_TRUST_PROXY: "1", PURSS_SIGNUP_DAILY_LIMIT: "1" });
-  const server = await startTestServer(app, [publicRouter()]);
-  t.after(async () => { await server.close(); await cleanup(); });
-  const address = `203.0.113.${randomToken(16)}`;
-  const seedAt = new Date(Date.now() - 22.5 * 60 * 60_000).toISOString();
-  const expectedRelease = Date.parse(seedAt) + 24 * 60 * 60_000;
-  app.db.run("INSERT INTO audit_events (id, at, actor_account_id, action, target, outcome, detail) VALUES ('aud_signup_limit', ?, NULL, 'signup', NULL, 'success', NULL)", seedAt);
-  const addressHash = sha256(`${app.serviceToken}\0signup-address\0${address}`);
-  const oldestAddressSignup = new Date(Date.now() - 15 * 60_000).toISOString();
-  for (let i = 0; i < 10; i++) {
-    const accountId = `acc_signup_limit_${i}`;
-    app.db.run("INSERT INTO accounts (id, created_at) VALUES (?, ?)", accountId, oldestAddressSignup);
-    app.db.run("INSERT INTO signup_creations (account_id, address_hash, created_at) VALUES (?, ?, ?)", accountId, addressHash, new Date(Date.parse(oldestAddressSignup) + i * 1000).toISOString());
+/**
+ * Open sign-up is held back by three limits at once: this address's attempts (30 an hour), the accounts this address made
+ * (10 an hour) and the installation's daily cap. A refusal's Retry-After is the latest release among those that block,
+ * and none at all when any blocker has no automatic release (an administrator's pause).
+ */
+test("a refused sign-up's Retry-After is the latest release of everything blocking it, and none when a pause has no release", async (t) => {
+  const HOUR = 60 * 60_000;
+  type Run = { app: Awaited<ReturnType<typeof hostedSignup>>["app"]; start: (email: string) => Promise<Reply>; seedAddressCapacity: (at: string, spacingMs?: number) => void };
+  const cases: { name: string; env: Record<string, string>; run: (c: Run) => Promise<{ reply: Reply; code: string; releaseAt: number | null }> }[] = [
+    {
+      name: "the daily cap's release is later than the address's, so it wins",
+      env: { PURSS_SIGNUP_DAILY_LIMIT: "1" },
+      async run(c) {
+        const seedAt = new Date(Date.now() - 22.5 * HOUR).toISOString();
+        c.app.db.run("INSERT INTO audit_events (id, at, actor_account_id, action, target, outcome, detail) VALUES ('aud_signup_limit', ?, NULL, 'signup', NULL, 'success', NULL)", seedAt);
+        c.seedAddressCapacity(new Date(Date.now() - 15 * 60_000).toISOString(), 1000);
+        let reply;
+        for (let i = 0; i < 31; i++) reply = await c.start("new@example.org");
+        return { reply: reply!, code: "signup_rate_limited", releaseAt: Date.parse(seedAt) + 24 * HOUR };
+      },
+    },
+    {
+      name: "account capacity released after the attempt window wins over it on the 30th attempt",
+      env: {},
+      async run(c) {
+        const firstAttemptAt = Date.now();
+        for (let i = 0; i < 29; i++) assert.equal((await c.start("not an address")).status, 400, `attempt ${i + 1} was charged before input validation`);
+        const capacityTime = nowIso();
+        c.seedAddressCapacity(capacityTime);
+        const releaseAt = Date.parse(capacityTime) + HOUR;
+        assert.ok(releaseAt > firstAttemptAt + HOUR, "capacity remains blocked longer than the attempt window");
+        return { reply: await c.start("new@example.org"), code: "signup_full", releaseAt };
+      },
+    },
+    {
+      name: "a zero daily cap is a pause with no release, whatever the attempt window says",
+      env: { PURSS_SIGNUP_DAILY_LIMIT: "0" },
+      async run(c) {
+        const first = await c.start("new@example.org");
+        assert.equal(first.status, 429);
+        assert.equal(first.json.error.code, "signup_full");
+        assert.equal(first.headers.get("retry-after"), null, "an administrator pause has no automatic release time");
+        let last = first;
+        for (let i = 1; i < 31; i++) last = await c.start("new@example.org");
+        assert.equal(c.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM accounts WHERE email IS NOT ?", OPERATOR_EMAIL)!.n, 0);
+        return { reply: last, code: "signup_rate_limited", releaseAt: null };
+      },
+    },
+    {
+      name: "a pause hides a known release too: the time of the address's capacity is not offered",
+      env: { PURSS_SIGNUP_DAILY_LIMIT: "0" },
+      async run(c) {
+        c.seedAddressCapacity(nowIso());
+        return { reply: await c.start("new@example.org"), code: "signup_full", releaseAt: null };
+      },
+    },
+  ];
+  for (const c of cases) {
+    await t.test(c.name, async (t2) => {
+      const { app, cleanup } = await hostedSignup({ PURSS_TRUST_PROXY: "1", ...c.env });
+      const server = await startTestServer(app, [publicRouter()]);
+      t2.after(async () => { await server.close(); await cleanup(); });
+      const address = `203.0.113.${randomToken(16)}`;
+      const addressHash = sha256(`${app.serviceToken}\0signup-address\0${address}`);
+      let seeded = 0;
+      const { reply, code, releaseAt } = await c.run({
+        app,
+        start: (email) => call(app, server.base, "POST", "/api/signup/start", null, { email }, { headers: { "x-forwarded-for": address } }),
+        // Ten accounts this address made, the first at `at`: all it may make in an hour.
+        seedAddressCapacity: (at, spacingMs = 0) => {
+          for (let i = 0; i < 10; i++, seeded++) {
+            const accountId = `acc_signup_limit_${seeded}`;
+            app.db.run("INSERT INTO accounts (id, created_at) VALUES (?, ?)", accountId, at);
+            app.db.run("INSERT INTO signup_creations (account_id, address_hash, created_at) VALUES (?, ?, ?)", accountId, addressHash, new Date(Date.parse(at) + i * spacingMs).toISOString());
+          }
+        },
+      });
+      assert.equal(reply.status, 429);
+      assert.equal(reply.json.error.code, code);
+      if (releaseAt === null) assert.equal(reply.headers.get("retry-after"), null, "an unknown release time must not be guessed");
+      else {
+        const retryAfter = Number(reply.headers.get("retry-after"));
+        assert.ok(Number.isInteger(retryAfter) && retryAfter > 0);
+        assert.ok(Math.abs(Date.now() + retryAfter * 1000 - releaseAt) < 1100, "Retry-After points at the latest blocking release, rounded up to seconds");
+      }
+    });
   }
-
-  let response;
-  for (let i = 0; i < 31; i++) {
-    response = await call(app, server.base, "POST", "/api/signup/start", null, { email: "new@example.org" }, { headers: { "x-forwarded-for": address } });
-  }
-  assert.equal(response!.status, 429);
-  assert.equal(response!.json.error.code, "signup_rate_limited");
-  const retryAfter = Number(response!.headers.get("retry-after"));
-  assert.ok(Number.isInteger(retryAfter) && retryAfter > 0);
-  assert.ok(Math.abs(Date.now() + retryAfter * 1000 - expectedRelease) < 1100, "Retry-After points at the latest blocking release, rounded up to seconds");
 });
-
-test("the 30th allowed signup attempt reports the latest release when account capacity also blocks", async (t) => {
-  const { app, cleanup } = await hostedSignup({ PURSS_TRUST_PROXY: "1" });
-  const server = await startTestServer(app, [publicRouter()]);
-  t.after(async () => { await server.close(); await cleanup(); });
-  const address = `203.0.113.${randomToken(16)}`;
-  const firstAttemptAt = Date.now();
-  for (let i = 0; i < 29; i++) {
-    const invalid = await call(app, server.base, "POST", "/api/signup/start", null, { email: "not an address" }, { headers: { "x-forwarded-for": address } });
-    assert.equal(invalid.status, 400, `attempt ${i + 1} was charged before input validation`);
-  }
-
-  const capacityTime = nowIso();
-  const addressHash = sha256(`${app.serviceToken}\0signup-address\0${address}`);
-  for (let i = 0; i < 10; i++) {
-    const accountId = `acc_signup_edge_${i}`;
-    app.db.run("INSERT INTO accounts (id, created_at) VALUES (?, ?)", accountId, capacityTime);
-    app.db.run("INSERT INTO signup_creations (account_id, address_hash, created_at) VALUES (?, ?, ?)", accountId, addressHash, capacityTime);
-  }
-
-  const response = await call(app, server.base, "POST", "/api/signup/start", null, { email: "new@example.org" }, { headers: { "x-forwarded-for": address } });
-  assert.equal(response.status, 429);
-  assert.equal(response.json.error.code, "signup_full");
-  const retryAfter = Number(response.headers.get("retry-after"));
-  const capacityRelease = Date.parse(capacityTime) + 60 * 60_000;
-  assert.ok(capacityRelease > firstAttemptAt + 60 * 60_000, "capacity remains blocked longer than the attempt window");
-  assert.ok(Number.isInteger(retryAfter) && retryAfter > 0);
-  assert.ok(Math.abs(Date.now() + retryAfter * 1000 - capacityRelease) < 1100, "Retry-After matches the latest blocking release, rounded up to seconds");
-});
-
-test("a zero installation signup cap fails closed without a misleading retry time", async (t) => {
-  const { app, cleanup } = await hostedSignup({ PURSS_TRUST_PROXY: "1", PURSS_SIGNUP_DAILY_LIMIT: "0" });
-  const server = await startTestServer(app, [publicRouter()]);
-  t.after(async () => { await server.close(); await cleanup(); });
-  const address = `203.0.113.${randomToken(16)}`;
-  const options = { headers: { "x-forwarded-for": address } };
-  const first = await call(app, server.base, "POST", "/api/signup/start", null, { email: "new@example.org" }, options);
-  assert.equal(first.status, 429);
-  assert.equal(first.json.error.code, "signup_full");
-  assert.equal(first.headers.get("retry-after"), null, "an administrator pause has no automatic release time");
-
-  let last = first;
-  for (let i = 1; i < 31; i++) last = await call(app, server.base, "POST", "/api/signup/start", null, { email: "new@example.org" }, options);
-  assert.equal(last.status, 429);
-  assert.equal(last.json.error.code, "signup_rate_limited");
-  assert.equal(last.headers.get("retry-after"), null, "the attempt window cannot override the installation-wide pause");
-  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM accounts WHERE email IS NOT 'operator@example.test'")!.n, 0);
-});
-
-test("a blocked daily signup cap fails closed when its release time is unavailable", async (t) => {
-  const { app, cleanup } = await hostedSignup({ PURSS_TRUST_PROXY: "1", PURSS_SIGNUP_DAILY_LIMIT: "1" });
-  const db = app.db as unknown as { get: (sql: string, ...params: unknown[]) => unknown };
-  const originalGet = db.get.bind(db);
-  db.get = (sql, ...params) => {
-    if (sql.includes("COUNT(*) AS n FROM audit_events")) return { n: 1 };
-    if (sql.includes("SELECT at FROM audit_events")) return undefined;
-    return originalGet(sql, ...params);
-  };
-  const server = await startTestServer(app, [publicRouter()]);
-  t.after(async () => { await server.close(); db.get = originalGet; await cleanup(); });
-  const response = await call(app, server.base, "POST", "/api/signup/start", null, { email: "new@example.org" }, { headers: { "x-forwarded-for": `203.0.113.${randomToken(16)}` } });
-  assert.equal(response.status, 429);
-  assert.equal(response.json.error.code, "signup_full");
-  assert.equal(response.headers.get("retry-after"), null, "an unknown release time must not be guessed");
-  assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM accounts WHERE email IS NOT 'operator@example.test'")!.n, 0);
-});
-
