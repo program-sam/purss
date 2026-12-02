@@ -52,7 +52,7 @@ export function SendDialog({ target }: { target: SendTarget }) {
     request.current = requestIdFor(request.current, sendFingerprint({ kind: target.kind, targetId: target.id, address, note }));
     try {
       await post("/api/sends", { requestId: request.current.id, kind: target.kind, targetId: target.id, address: address.trim(), note: note.trim() || null });
-      void qc.invalidateQueries({ queryKey: skeys.all });
+      void qc.invalidateQueries({ queryKey: skeys.people(account) });
       ov.close();
       toast(t.sent);
     } catch (err) { setError(messageOf(err)); setBusy(false); pressed.current = false; }
@@ -61,9 +61,12 @@ export function SendDialog({ target }: { target: SendTarget }) {
     if (!copyUrl) return;
     try { await navigator.clipboard.writeText(copyUrl); toast(app.send.share.copied); } catch { toast(app.send.share.couldntCopy, { tone: "error" }); }
   }
-  /** Forget one address; a failure is the address box's to say. */
+  /**
+   * Forget one address. It resolves, or fails, when the server's answer to the DELETE comes: that is what the address box announces. The list
+   * is asked for again afterwards, and only this account's list of remembered addresses; a failure is the address box's to say.
+   */
   async function forget(p: SendPersonDTO) {
-    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } finally { await qc.invalidateQueries({ queryKey: skeys.all }); }
+    try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); } finally { void qc.invalidateQueries({ queryKey: skeys.people(account) }); }
   }
 
   const footer = (

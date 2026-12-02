@@ -77,19 +77,19 @@ export function SendSettings() {
   async function forget(p: SendPersonDTO) {
     try { await del(`/api/sends/people/${encodeURIComponent(p.id)}`); say(app.send.combo.forgot(p.address)); }
     catch (err) { toast(messageOf(err), { tone: "error" }); }
-    void qc.invalidateQueries({ queryKey: skeys.all });
+    void qc.invalidateQueries({ queryKey: skeys.people(account) });
   }
   async function forgetAll() {
     try { await del("/api/sends/people"); toast(t.forgotAll); } catch (err) { toast(messageOf(err), { tone: "error" }); }
-    void qc.invalidateQueries({ queryKey: skeys.all });
+    void qc.invalidateQueries({ queryKey: skeys.people(account) });
   }
   async function unblock(b: SendBlockDTO) {
     try { await del(`/api/sends/blocks/${encodeURIComponent(b.id)}`); toast(t.unblocked); } catch (err) { toast(messageOf(err), { tone: "error" }); }
-    void qc.invalidateQueries({ queryKey: skeys.all });
+    void qc.invalidateQueries({ queryKey: skeys.blocks(account) });
   }
   async function remember(on: boolean) {
     await save({ rememberAddresses: on });
-    void qc.invalidateQueries({ queryKey: skeys.all });
+    void qc.invalidateQueries({ queryKey: skeys.people(account) });
   }
 
   return (
