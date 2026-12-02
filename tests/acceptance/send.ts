@@ -1299,8 +1299,8 @@ async function main(): Promise<void> {
     });
 
     await scenario("N1: a page restored from the browser's back-forward cache (navigate to another document and Back) shows no card and no sender, and asks for no preview", async () => {
-      // Playwright turns the back-forward cache off by default; this browser has it on.
-      const cached = await chromium.launch({ ignoreDefaultArgs: ["--disable-back-forward-cache"], args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`, "--enable-features=BackForwardCache"] });
+      // Playwright turns the back-forward cache off by default, and its headless shell has none; this is the full browser, headless, with it on.
+      const cached = await chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"], args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`, "--enable-features=BackForwardCache"] });
       try {
         const context = await cached.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" });
         const page = await context.newPage();
@@ -1318,8 +1318,10 @@ async function main(): Promise<void> {
           window.addEventListener("pageshow", (e) => { w.__persisted = e.persisted; });
         });
         const asked = previews.length;
-        await page.goto(`${origin}/app/signin`);
-        await page.goBack();
+        // Another document on another site (the same address by its number), so that the page can be kept whole.
+        await page.goto(`${local}/app/signin`);
+        // A page restored from the cache fires no load event, so Back is done when it has committed.
+        await page.goBack({ waitUntil: "commit" });
         await waitFor("the page to come back", async () => (await page.evaluate(() => (window as unknown as { __sameDocument?: string }).__sameDocument)) !== undefined || notRestored.length > 0, 10_000);
         const restored = await page.evaluate(() => (window as unknown as { __persisted?: boolean }).__persisted === true && (window as unknown as { __sameDocument?: string }).__sameDocument === "kept");
         assert.ok(restored, `the page was not restored from the back-forward cache, so this proves nothing: ${notRestored.join(" ")}`);

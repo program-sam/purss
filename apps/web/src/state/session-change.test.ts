@@ -45,7 +45,6 @@ test("work that finishes later can tell that the account changed under it, and e
 });
 
 const signedIn = (account: string) => ({ state: "signed_in", csrf: "c", account: { id: account }, installation: {} }) as unknown as SessionInfo;
-const signedOut = { state: "signed_out", csrf: null, account: null, installation: {} } as unknown as SessionInfo;
 
 function effects(over: Partial<Parameters<typeof accountChanged>[2]> = {}) {
   const log: string[] = [];
