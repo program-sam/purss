@@ -565,6 +565,8 @@ export type DeletePreview = {
 
 // ---------- notifications / reminders ----------
 export type NotificationDTO = { id: string; kind: "arrivals" | "source" | "reminder" | "system" | "sent"; title: string; body: string | null; itemId: string | null; sourceId: string | null; createdAt: string; read: boolean;
+  /** Only waits in the bell: no alert is shown for it in a browser or the desktop app, and no phone is woken. */
+  quiet: boolean;
   /** A notification that something was sent to this person: its card (Sent to you). Stays pinned in the bell while the card is unhandled, seen or not. */
   cardId?: string;
   pinned?: boolean;

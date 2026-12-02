@@ -12,7 +12,7 @@ import { signIn, startTestServer, call } from "../features-testing.ts";
 import { publicRouter } from "../routes/public.ts";
 import { extraRouters } from "../routes/index.ts";
 import { createDeviceToken, revokeAllDevices } from "../connect/devices.ts";
-import { notifyArrivals } from "./notifications.ts";
+import { listNotifications, notifyArrivals, runProblemCheck } from "./notifications.ts";
 import { listSources } from "./sources.ts";
 import { setPreferences } from "./preferences.ts";
 import { setRelayFetchForTests, startPush, wakeHeld, wakePhones } from "./push.ts";
@@ -281,4 +281,37 @@ test("what quiet hours held back wakes the phone once they end, from the mainten
     assert.equal((await b.fetchPending(token)).json.notifications.length, 1, "what waited is fetched");
     await stop();
   } finally { await b.close(); }
+});
+
+test("a failed readable copy only waits in the bell: it never wakes a phone, whether on its own or from the maintenance tick, and is never handed to one", async () => {
+  const b = await boot();
+  let stop: () => Promise<void> = async () => undefined;
+  try {
+    const token = await b.register();
+    b.app.db.run("UPDATE sources SET full_text = 1 WHERE id = ?", b.src);
+    const item = b.app.db.tx(() => insertItem(b.app, {
+      accountId: b.owner.accountId, sourceId: b.src, kind: "article", title: "A long read", url: "https://example.org/long",
+      author: null, summaryHtml: null, contentHtml: null, imageUrl: null, durationSeconds: null, doi: null, curatorNote: null,
+      publishedAt: null, discoveredAt: nowIso(), enclosures: [], isNew: false, reason: "test",
+    })).id;
+    const now = new Date();
+    b.app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, error, created_at, completed_at) VALUES ('cap_1', ?, ?, 'fulltext', 'failed', 'x', ?, ?)",
+      b.owner.accountId, item, new Date(now.getTime() - 1000).toISOString(), new Date(now.getTime() - 1000).toISOString());
+    assert.equal(runProblemCheck(b.app, b.owner.accountId, now), 1);
+    const [failure] = listNotifications(b.app, b.owner);
+    assert.deepEqual([failure!.title, failure!.quiet, failure!.read], [copy.api.notifications.captureFailedFromSource(1, "Tidal Notes"), true, false], "in the bell, unseen");
+
+    assert.equal(await wakePhones(b.app, b.owner.accountId), null);
+    stop = startPush(b.app);
+    wakeHeld(b.app, Date.now() + 61_000);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(b.relay.requests.length, 0, "no wake, from the notification or from the tick");
+    assert.deepEqual((await b.fetchPending(token)).json.notifications, [], "and nothing to hand over");
+
+    // What arrives beside it still wakes the phone, and only that is handed over.
+    b.arrive();
+    assert.equal(await wakePhones(b.app, b.owner.accountId), null);
+    assert.equal(b.relay.requests.length, 1);
+    assert.deepEqual((await b.fetchPending(token)).json.notifications.map((n) => n.title), [copy.api.notifications.newFrom("Tidal Notes")]);
+  } finally { await stop(); await b.close(); }
 });

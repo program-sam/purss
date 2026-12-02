@@ -37,3 +37,11 @@ export function alertText(n: Pick<NotificationDTO, "kind" | "title" | "body">, p
   if (n.kind === "sent" && !previews) return { title: app.send.alert.anonymous, body: undefined };
   return { title: n.title, body: previews ? n.body ?? undefined : undefined };
 }
+
+/**
+ * Whether a notification is news for an alert (the browser's or the desktop app's): not yet seen, made since the page opened (a second of slack for clocks),
+ * and not quiet. A quiet notification only waits in the bell.
+ */
+export function isAlertable(n: Pick<NotificationDTO, "read" | "quiet" | "createdAt">, openedAt: number): boolean {
+  return !n.read && !n.quiet && Date.parse(n.createdAt) >= openedAt - 1000;
+}

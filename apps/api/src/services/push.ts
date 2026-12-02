@@ -79,7 +79,8 @@ export function unregisterPushDevice(app: App, p: Principal): { ok: true } {
   return { ok: true };
 }
 
-const pendingSql = `FROM notifications WHERE account_id = ? AND seen_at IS NULL AND COALESCE(changed_at, created_at) > ?`;
+// A quiet notification (one that only waits in the bell) is never handed to a phone and never wakes one.
+const pendingSql = `FROM notifications WHERE account_id = ? AND seen_at IS NULL AND quiet = 0 AND COALESCE(changed_at, created_at) > ?`;
 /** A phone is woken for what it wasn't handed and arrived since its last wake (a wake it didn't answer isn't repeated). */
 const wakeSince = (d: { shown_until: string; pushed_at: string | null }) => (d.pushed_at && d.pushed_at > d.shown_until ? d.pushed_at : d.shown_until);
 
@@ -162,7 +163,7 @@ export function wakeHeld(app: App, now = Date.now()): void {
   const accounts = app.db.all<{ account_id: string }>(
     `SELECT DISTINCT pd.account_id FROM push_devices pd JOIN device_tokens d ON d.id = pd.device_id
      WHERE pd.relay = ? AND d.last_used_at > ? AND EXISTS (
-       SELECT 1 FROM notifications n WHERE n.account_id = pd.account_id AND n.seen_at IS NULL
+       SELECT 1 FROM notifications n WHERE n.account_id = pd.account_id AND n.seen_at IS NULL AND n.quiet = 0
          AND COALESCE(n.changed_at, n.created_at) > pd.shown_until AND COALESCE(n.changed_at, n.created_at) > COALESCE(pd.pushed_at, ''))`,
     app.config.pushRelay, idleCutoff());
   // wakePhones itself leaves out accounts still in quiet hours.

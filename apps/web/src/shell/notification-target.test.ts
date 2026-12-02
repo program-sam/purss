@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { app } from "@purss/translations/app";
-import { alertText, notificationAction } from "./notification-target.ts";
+import { alertText, isAlertable, notificationAction } from "./notification-target.ts";
 
 const has = (id: string) => id === "src_1";
 const note = (over: Record<string, unknown>) => ({ kind: "arrivals", cardId: undefined, itemId: null, sourceId: null, ...over }) as Parameters<typeof notificationAction>[0];
@@ -32,4 +32,14 @@ test("a notice that several sources stopped working opens Home, where they are l
   assert.deepEqual(notificationAction(note({ kind: "source" }), has), { place: { t: "home" } }, "from an alert as from the bell");
   assert.deepEqual(notificationAction(note({ kind: "source", sourceId: "src_1" }), has), { place: { t: "s", id: "src_1" } });
   assert.equal(notificationAction(note({ kind: "source", sourceId: "src_9" }), has), null, "one source that is gone: nothing");
+});
+
+test("an alert is for what is unseen and made since the page opened, and never for a quiet notification", () => {
+  const opened = Date.parse("2026-11-05T10:00:00.000Z");
+  const made = (over: Record<string, unknown>) => ({ read: false, quiet: false, createdAt: "2026-11-05T10:05:00.000Z", ...over }) as Parameters<typeof isAlertable>[0];
+  assert.equal(isAlertable(made({}), opened), true);
+  assert.equal(isAlertable(made({ quiet: true }), opened), false, "waits in the bell");
+  assert.equal(isAlertable(made({ read: true }), opened), false);
+  assert.equal(isAlertable(made({ createdAt: "2026-11-05T09:00:00.000Z" }), opened), false, "from before the page opened");
+  assert.equal(isAlertable(made({ createdAt: "2026-11-05T09:59:59.500Z" }), opened), true, "a second of slack");
 });

@@ -303,3 +303,25 @@ test("a video or a podcast episode kept in a text basket queues no readable copy
   app.db.run("INSERT INTO captures (id, account_id, item_id, kind, status, error, created_at) VALUES ('cap_old', ?, ?, 'fulltext', 'failed', 'x', ?)", p.accountId, video!.id, new Date().toISOString());
   assert.equal(queueCapture(app, { accountId: p.accountId, itemId: video!.id, url: video!.url! }, { again: true }), true, "trying again is the person's request");
 });
+
+test("a failed readable copy is quiet in the bell, whether it is the first of the day or grows; a failing source is not", (t) => {
+  const { app, p, cleanup } = setup();
+  t.after(cleanup);
+  const blog = makeSource(app, p, "A family blog", "feed/blog");
+  app.db.run("UPDATE sources SET full_text = 1 WHERE id = ?", blog);
+  const broken = makeSource(app, p, "Broken", "feed/broken");
+  app.db.run("UPDATE sources SET health = 'error', health_text = 'The site refused us.' WHERE id = ?", broken);
+  const posts = items(app, p, blog, "feed/blog", 2);
+
+  failed(app, p, posts[0]!, minutes(-30));
+  runProblemCheck(app, p.accountId, minutes(-20));
+  failed(app, p, posts[1]!, minutes(-10));
+  runProblemCheck(app, p.accountId, NOW);
+
+  const rows = listNotifications(app, p);
+  assert.deepEqual(rows.map((n) => [n.kind, n.title, n.quiet]).sort(), [
+    ["source", notifications.sourceNotWorking("Broken"), false],
+    ["system", notifications.captureFailedFromSource(2, "A family blog"), true],
+  ], "the notice about the copies grew to two, and is quiet; the failing source has its alerts");
+  assert.deepEqual(app.db.all<{ kind: string; quiet: number }>("SELECT kind, quiet FROM notifications ORDER BY kind").map((r) => [r.kind, r.quiet]), [["source", 0], ["system", 1]]);
+});
