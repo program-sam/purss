@@ -171,7 +171,7 @@ test("lease errors back off with jitter, doubling up to a cap, and start over af
   });
   const loop = worker.run();
   try {
-    await until(() => fake.calls.lease >= 9);
+    await until(() => delays.length >= 9); // nine sleeps of the loop itself, before the drain adds its own
   } finally {
     await worker.drain();
     await loop;
