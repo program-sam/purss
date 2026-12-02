@@ -631,8 +631,7 @@ bell included) and starts the signed-in page again.
 
 **The link in the email** (`/app/sent`) opens without an account and shows the card at once: the sender's name and address, the note as a quote
 and the card, with **Open original**, and **Keep** or **Follow**, which need you to sign in. The link's token is taken out of the address before
-anything else runs and kept in memory and in the page's entry in this tab's history (never in the address, storage, a log or a sign-in's *next*), so
-reloading the tab, or coming back to it with Back, shows the card again, but only while the same account (or no one) is signed in: sign in or out as someone else, in this tab or another, and the card and the token are gone and the page says to open the link in the email again; a tab opened on the bare address with no token says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
+anything else runs and kept in memory only (never in the address, storage, a log or a sign-in's *next*), so the link works in the tab it opened in: after reloading the tab, or coming back to it, open the link from the email again. Signing in or out as someone else in another tab of the same browser also removes the card and the token. A tab opened on the bare address, or after a reload, says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
 ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep or Follow, and for following an item's source) and says to sign in and then open the
 link in the email again (nothing of the card goes into any address). The link expires with the send. A link that
 has expired or isn't valid says only that.

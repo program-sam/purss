@@ -47,8 +47,6 @@ export type RequestOptions = {
   live?: boolean;
   /** Nothing about the request is cached or passed on: not the answer, and no referrer (for a bearer link's address). */
   private?: boolean;
-  /** Told the headers of the answer as it arrives (so a caller can tell a copy saved on this device from PURSS's own answer). */
-  onHeaders?: (headers: Headers) => void;
 };
 
 function url(path: string, query?: RequestOptions["query"]): string {
@@ -89,7 +87,6 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retried = 
     throw new ApiError(0, "offline", app.words.canTReachPurssRightNow);
   }
   noteAnswer(res.headers);
-  opts.onHeaders?.(res.headers);
   if (opts.live && res.headers.get(OFFLINE_HEADER) !== null) throw new ApiError(0, "offline", app.words.canTReachPurssRightNow);
   if (res.ok) {
     if (res.status === 204) return undefined as T;

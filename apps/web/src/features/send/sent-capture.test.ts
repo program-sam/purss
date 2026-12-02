@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindToken, captureFragment, createTokenHolder, forgetToken, heldInHistory, installCapture, judgeToken, stateWithToken, stateWithoutToken, tokenFromHash } from "./sent-capture.ts";
-import type { EntryState } from "./sent-capture.ts";
+import { captureFragment, createTokenHolder, installCapture, tokenFromHash } from "./sent-capture.ts";
 import type { CaptureWindow } from "./sent-capture.ts";
 
 const TOKEN = "A".repeat(43);
@@ -25,24 +24,31 @@ test("the token is read from the fragment and the whole fragment is removed from
   assert.deepEqual(replaced, [], "no change to any other page's address");
 });
 
-test("a token is held in memory, announced, and dropped only while it is still the one held", () => {
+test("a token is held in memory, announced, and dropped only while it is still the one held; the account changing clears it and tells the page", () => {
   const holder = createTokenHolder();
   let told = 0;
   const stop = holder.subscribe(() => { told++; });
   assert.equal(holder.get(), null);
   holder.take("first");
-  assert.equal(holder.get()?.token, "first");
+  assert.equal(holder.get(), "first");
   assert.equal(told, 1, "the page is told");
   holder.take("second");
   holder.drop("first");
-  assert.equal(holder.get()?.token, "second", "an old page going away doesn't take a newer link's token with it");
+  assert.equal(holder.get(), "second", "an old page going away doesn't take a newer link's token with it");
   holder.drop(null);
-  assert.equal(holder.get()?.token, "second");
+  assert.equal(holder.get(), "second");
   holder.drop("second");
   assert.equal(holder.get(), null);
-  stop();
   holder.take("third");
-  assert.equal(told, 2, "a page that has gone is not told");
+  const before = told;
+  holder.clear();
+  assert.equal(holder.get(), null, "another tab signing in as someone else takes the token away");
+  assert.equal(told, before + 1, "and the page, which shows its card, is told");
+  holder.clear();
+  assert.equal(told, before + 1, "clearing what isn't there tells no one");
+  stop();
+  holder.take("fourth");
+  assert.equal(told, before + 1, "a page that has gone is not told");
 });
 
 /** A window that fires capture-phase listeners before the others, in the order they were added, like a browser does at its target. */
@@ -70,7 +76,7 @@ test("the token is taken before any other code runs: the app is only loaded once
   const seenByApp: string[] = [];
   installCapture(win, { sentPath: "/app/sent", holder, start: () => { seenByApp.push(win.location.hash); } });
   assert.deepEqual(seenByApp, [""], "the app's first code finds an address with no fragment");
-  assert.equal(holder.get()?.token, TOKEN, "and the token waits in memory");
+  assert.equal(holder.get(), TOKEN, "and the token waits in memory");
   assert.deepEqual(win.replaced, ["/app/sent"]);
 });
 
@@ -83,7 +89,7 @@ test("a second link in the same tab is taken before the router's own listener re
   win.listen("hashchange", () => { routerSaw.push(win.location.hash); });
   win.navigate(`#${OTHER}`);
   assert.deepEqual(routerSaw, ["", ""], "the router never reads the fragment");
-  assert.equal(holder.get()?.token, OTHER, "the new link's token is the one held");
+  assert.equal(holder.get(), OTHER, "the new link's token is the one held");
   assert.equal(win.location.hash, "");
 });
 
@@ -97,111 +103,27 @@ test("another page's address is left alone, fragment and all", () => {
   assert.equal(holder.get(), null);
 });
 
-test("the token is kept in the history entry's state, so a reload of the same tab shows the card again; the address never holds it", () => {
-  const win = fakeWindow(`/app/sent#${TOKEN}`, { key: "k1", __TSR_index: 0 });
+test("the token is never in the history entry's state or the address: the state is left as it was, for a fresh link and for a second one", () => {
+  const win = fakeWindow(`/app/sent#${TOKEN}`, { key: "k", __TSR_index: 0 });
   const holder = createTokenHolder();
   installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
-  assert.equal(win.location.hash, "");
-  assert.deepEqual(win.replaced, ["/app/sent"], "the address that stays has no fragment");
-  assert.equal(heldInHistory(win.history.state)?.token, TOKEN, "the entry's state holds it");
-  assert.equal((win.history.state as { key: string }).key, "k1", "what else the state held is kept");
-
-  // The tab is reloaded: a new page, the same entry, no fragment in the address.
-  const reloaded = fakeWindow("/app/sent", win.history.state);
-  const again = createTokenHolder();
-  installCapture(reloaded, { sentPath: "/app/sent", holder: again, start: () => undefined });
-  assert.equal(again.get()?.token, TOKEN, "the page has the token again");
-  assert.deepEqual(reloaded.replaced, [], "the address needed no change");
+  assert.equal(holder.get(), TOKEN);
+  assert.deepEqual(win.history.state, { key: "k", __TSR_index: 0 }, "nothing was added to the entry's state");
+  win.navigate(`#${OTHER}`);
+  assert.equal(holder.get(), OTHER);
+  assert.deepEqual(win.history.state, { key: "k", __TSR_index: 0 });
+  assert.equal(win.location.hash, "", "the address has no fragment");
+  for (const where of [JSON.stringify(win.history.state), win.location.pathname + win.location.search + win.location.hash]) assert.ok(!where.includes(TOKEN) && !where.includes(OTHER), "no token in the state or the address");
 });
 
-test("only a token of the right shape, on this page, is taken from the history state; a bad fragment writes nothing to it", () => {
-  for (const bad of [null, undefined, "x", 3, {}, { purssSentToken: 3 }, { purssSentToken: "short" }, { purssSentToken: `${TOKEN}/` }]) assert.equal(heldInHistory(bad), null, JSON.stringify(bad));
-  const elsewhere = fakeWindow("/app/c/col_1", { purssSentToken: TOKEN });
-  const held = createTokenHolder();
-  installCapture(elsewhere, { sentPath: "/app/sent", holder: held, start: () => undefined });
-  assert.equal(held.get(), null, "another page's entry gives nothing");
-
-  const bad = fakeWindow("/app/sent#nonsense", { key: "k" });
-  installCapture(bad, { sentPath: "/app/sent", holder: createTokenHolder(), start: () => undefined });
-  assert.deepEqual(bad.history.state, { key: "k" }, "an invalid fragment leaves the state as it was");
-});
-
-test("going back to an entry of this page brings its token; another entry's token never mixes in", () => {
-  const win = fakeWindow(`/app/sent#${TOKEN}`);
+test("a reload, or coming back to the page, finds no token: nothing is restored from the history, whatever its state holds", () => {
+  // What an older build left in the entry's state is not read.
+  const reloaded = fakeWindow("/app/sent", { key: "k", purssSentToken: TOKEN, purssSentSession: "acc_ann" });
   const holder = createTokenHolder();
-  installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
-  holder.drop(TOKEN);
-  win.goTo("/app/home", { key: "h" });
-  assert.equal(holder.get(), null);
-  win.goTo("/app/sent", { purssSentToken: OTHER });
-  assert.equal(holder.get()?.token, OTHER, "the entry's own token is the one held");
-});
-
-test("the token is put into a state that has other things, and into none", () => {
-  assert.deepEqual(stateWithToken({ key: "k", __TSR_index: 2 }, TOKEN), { key: "k", __TSR_index: 2, purssSentToken: TOKEN });
-  assert.deepEqual(stateWithToken({ key: "k", purssSentToken: OTHER }, TOKEN), { key: "k", purssSentToken: TOKEN }, "a newer link's token replaces the old one");
-  for (const none of [null, undefined, "text", 3]) assert.deepEqual(stateWithToken(none, TOKEN), { purssSentToken: TOKEN });
-  assert.equal(heldInHistory(stateWithToken({ key: "k" }, TOKEN))?.token, TOKEN);
-});
-
-/** A history entry's state in memory: what the page reads and writes without touching the address. */
-const entryOf = (initial: unknown): EntryState & { state: unknown; writes: number } => {
-  const e = { state: initial, writes: 0, read: () => e.state, write: (next: unknown) => { e.state = next; e.writes++; } };
-  return e;
-};
-
-test("the entry says which session saved the token: bound once the page knows who is signed in, put back if the router replaced the state, and read back with it", () => {
-  const holder = createTokenHolder();
-  const entry = entryOf({ key: "k" });
-  holder.take(TOKEN);
-  assert.equal(holder.get()?.session, null, "a link just opened belongs to no session yet");
-  bindToken(holder, entry, TOKEN, "acc_ann");
-  assert.deepEqual(holder.get(), { token: TOKEN, session: "acc_ann" });
-  assert.deepEqual(heldInHistory(entry.state), { token: TOKEN, session: "acc_ann" }, "the entry holds both");
-  assert.equal((entry.state as { key: string }).key, "k", "and what else it held");
-  const writes = entry.writes;
-  bindToken(holder, entry, TOKEN, "acc_ann");
-  assert.equal(entry.writes, writes, "nothing is written twice");
-  entry.state = { key: "router's own" };
-  bindToken(holder, entry, TOKEN, "acc_ann");
-  assert.deepEqual(heldInHistory(entry.state), { token: TOKEN, session: "acc_ann" }, "the router replaced the state; the page puts the token back");
-  bindToken(createTokenHolder(), entryOf(null), TOKEN, "");
-  assert.deepEqual(heldInHistory(stateWithToken({}, TOKEN, "")), { token: TOKEN, session: "" }, "no one signed in is a session too: \"\"");
-});
-
-test("a token is used only for the session that saved it: another account finds none, and a page that doesn't know who is signed in waits", () => {
-  const mine = { token: TOKEN, session: "acc_ann" };
-  assert.equal(judgeToken(null, "acc_ann"), "none");
-  assert.equal(judgeToken(mine, null), "wait", "the preview isn't asked for before it is known whose it is");
-  assert.equal(judgeToken(mine, "acc_ann"), "use");
-  assert.equal(judgeToken(mine, "acc_ben"), "refuse", "an entry saved by Ann is refused for Ben");
-  assert.equal(judgeToken(mine, ""), "refuse", "and for no one signed in");
-  assert.equal(judgeToken({ token: TOKEN, session: "" }, "acc_ben"), "refuse", "one saved while signed out is refused once someone is signed in");
-  assert.equal(judgeToken({ token: TOKEN, session: null }, "acc_ben"), "use", "a link just opened is anyone's: it is bound to whoever is signed in");
-});
-
-test("on an account change the token goes from memory and from the current entry, and the page is told after the entry is clean", () => {
-  const holder = createTokenHolder();
-  const entry = entryOf({ key: "k", ...stateWithToken({}, TOKEN, "acc_ann") });
-  holder.take(TOKEN, "acc_ann");
-  const seen: unknown[] = [];
-  holder.subscribe(() => { seen.push(heldInHistory(entry.state)); });
-  forgetToken(holder, entry);
-  assert.equal(holder.get(), null);
-  assert.equal(heldInHistory(entry.state), null, "the entry holds neither the token nor its session");
-  assert.deepEqual(entry.state, { key: "k" }, "what else it held stays");
-  assert.deepEqual(seen, [null], "whoever was told read an entry that was already clean (so it can't read the token back)");
-  forgetToken(holder, entry);
-  assert.equal(seen.length, 1, "forgetting what isn't there tells no one");
-  assert.deepEqual(stateWithoutToken({ a: 1, ...stateWithToken({}, TOKEN, "x") }), { a: 1 });
-  assert.equal(stateWithoutToken(null), null);
-});
-
-test("going back to an entry saved by another session brings its token and session, for the page to refuse", () => {
-  const win = fakeWindow("/app/home", { key: "h" });
-  const holder = createTokenHolder();
-  installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
-  win.goTo("/app/sent", stateWithToken({ key: "old" }, TOKEN, "acc_ann"));
-  assert.deepEqual(holder.get(), { token: TOKEN, session: "acc_ann" }, "the entry's session comes with it");
-  assert.equal(judgeToken(holder.get(), "acc_ben"), "refuse");
+  installCapture(reloaded, { sentPath: "/app/sent", holder, start: () => undefined });
+  assert.equal(holder.get(), null, "a reload has no fragment and no memory: no token");
+  reloaded.goTo("/app/home", { key: "h" });
+  reloaded.goTo("/app/sent", { key: "k", purssSentToken: TOKEN });
+  assert.equal(holder.get(), null, "Back to the page finds none either");
+  assert.deepEqual(reloaded.replaced, [], "and the address needed no change");
 });

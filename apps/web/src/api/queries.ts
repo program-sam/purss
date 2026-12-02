@@ -26,7 +26,7 @@ export const keys = {
 export const sessionQuery = queryOptions({
   queryKey: keys.session,
   queryFn: ({ signal }) => fetchSession(signal, {
-    ask: (abort, onHeaders) => api<SessionInfo>("/api/session", { signal: abort, onHeaders }),
+    ask: (abort) => api<SessionInfo>("/api/session", { signal: abort }),
     setCsrf,
     // Whoever is signed in owns the outbox queue; a different account sets the previous one's aside.
     setOutboxAccount: (account) => outbox.setAccount(account),
@@ -34,8 +34,6 @@ export const sessionQuery = queryOptions({
     announce: (account) => sessionSync.seen(account),
   }),
   staleTime: 5 * 60_000,
-  // The answer held is the object the request returned: what marks an answer as PURSS's own (state/session-epoch.ts) is on that object, not on an equal older one.
-  structuralSharing: false,
 });
 
 export const bootstrapQuery = queryOptions({

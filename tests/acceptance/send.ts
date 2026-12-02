@@ -2,7 +2,7 @@
 // network): a person sends an item, an Arabic item and a source to another account's address and an item to an address with no
 // account (the emails are read from the mail server), the receiver finds the three cards pinned in the bell and keeps one, looks up a source
 // from another and reports it, and blocks the sender from a card in Arabic, the link in an email shows its card at once (token out of the
-// address and kept in the history entry for a reload, no referrer) signed out and signed in, an administrator reads the report, pauses and
+// address and kept in memory only, no referrer) signed out and signed in, an administrator reads the report, pauses and
 // resumes the sender, and clears a hold. A basket's Share offers only Publish and Copy published link. Every screen's text is compared with
 // the exact list of words it may show.
 // Run: node tests/acceptance/send.ts (after npm run build). With PURSS_SHOTS=<directory> it also saves a screenshot of every screen
@@ -651,19 +651,20 @@ async function main(): Promise<void> {
     assert.equal(requests.filter((r) => r.url.includes("/api/sends/preview")).length, 1, "in one request");
     const storage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
     assert.equal(storage.includes(token), false, "the token is stored in no storage and no cookie");
-    assert.equal(await page.evaluate((x) => (history.state as Record<string, unknown> | null)?.purssSentToken === x, token), true, "it is kept in the history entry's state, for a reload of this tab");
+    assert.equal(await page.evaluate((x) => JSON.stringify([history.state, location.href]).includes(x), token), false, "it is in neither the history entry's state nor the address: in memory only");
     await page.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
     await visible(page.locator("main"), "sent-page-signed-out", [t.page.brand, t.page.title, `Ann Archer ${ANN}`, ENGLISH_NOTE, ...(await cardLines(page.locator("main"))), t.page.openOriginal, t.page.signInToKeep, t.page.signInToFollowSource, t.page.signedOutHint]);
     assert.equal(await page.getByText("Anyone who has this link").count() + (await page.getByText("Sent by").count()) + (await page.getByText("Their note").count()), 0, "no sentence about forwarding, and no label over the sender or the note");
     await shoot(page, "16-sent-page");
     await einkShot(page, "16-sent-page");
-    // A reload of the same tab shows the card again, with the address still holding nothing.
+    // A reload of the same tab finds no token: the link works in the tab it was opened in, and the page says to open it from the email again.
     await page.reload();
-    await page.getByText("Ann Archer").waitFor();
+    await page.getByText(t.page.noLink).waitFor();
     assert.equal(new URL(page.url()).hash, "");
-    assert.equal(requests.filter((r) => r.url.includes("/api/sends/preview")).length, 2, "the reload asks again with the token it kept");
+    assert.equal(requests.filter((r) => r.url.includes("/api/sends/preview")).length, 1, "the reload asked nothing: it has no token");
     assert.equal(requests.some((r) => r.url.includes(token)), false, "and no request carries the token in its address");
-    assert.equal(await page.getByText(t.page.noLink).count(), 0);
+    assert.equal(await page.getByText("Ann Archer").count(), 0, "and shows nothing of the card");
+    await visible(page.locator("main"), "sent-page-reloaded", [t.page.brand, t.page.title, t.page.noLink]);
     // With no token at all (a fresh tab on the bare address) it says to open the link in the email again.
     const bare = await (await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" })).newPage();
     await bare.goto(`${origin}/app/sent`);
@@ -675,7 +676,7 @@ async function main(): Promise<void> {
     await page.getByText(t.page.expired).waitFor();
     await visible(page.locator("main"), "sent-page-expired", [t.page.brand, t.page.title, t.page.expired]);
     await shoot(page, "19-sent-page-expired");
-    step("/app/sent: the card at once, token out of the address and kept in the history entry for a reload, one POST with no referrer, nothing stored; no token or a bad one says one sentence");
+    step("/app/sent: the card at once, token out of the address and kept in memory only, one POST with no referrer, nothing stored; a reload, no token or a bad one says one sentence");
 
     // ---------- the administrator
     const admin = await newPerson(browser, OPERATOR);
@@ -1042,18 +1043,16 @@ async function main(): Promise<void> {
       const id = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       return (await fetch("/api/sends", { method: "POST", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: JSON.stringify({ requestId: id, kind: "item", targetId: item.id, address: a, note: null }) })).status;
     }, address);
-    const entryHolds = (page: Page) => page.evaluate(() => { const st = history.state as Record<string, unknown> | null; return !!st && ("purssSentToken" in st || "purssSentSession" in st); });
+    const stateHoldsToken = (page: Page) => page.evaluate((x) => JSON.stringify([history.state, location.href]).includes(x), token);
 
-    await scenario("H1: another tab signing in as someone else takes the token and the card from the page a link opened, and a reload or Back does not bring them back", async () => {
+    await scenario("H1: another tab signing in as someone else takes the token and the card from the page a link opened; a reload or Back shows only the no-link text, and the token is never in the history state", async () => {
       const problems: string[] = [];
       const previews: number[] = [];
-      const count = (tab: Page) => tab.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
       const { ctx, tabA, tabB } = await inContextOf("ben");
-      count(tabA);
-      const benId = (await getJson(tabA, "/api/session")).account.id as string;
+      tabA.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
       await tabA.goto(`${origin}/app/sent#${token}`);
       await tabA.getByText(ENGLISH_NOTE).waitFor();
-      if ((await tabA.evaluate(() => (history.state as Record<string, unknown> | null)?.purssSentSession)) !== benId) problems.push("the entry doesn't name the session that saved it");
+      if (await stateHoldsToken(tabA)) problems.push("the token is in the history entry's state or the address");
       // Keep goes on to Home, a new entry; the page's entry stays behind it, for Back.
       await tabA.getByRole("button", { name: t.page.keep, exact: true }).click();
       await dialogNamed(tabA, copy.words.keepThisPage).waitFor();
@@ -1062,22 +1061,20 @@ async function main(): Promise<void> {
       await dialogNamed(tabA, copy.words.keepThisPage).waitFor({ state: "hidden", timeout: 10_000 });
       await tabA.goBack();
       await tabA.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
-      assert.equal(await tabA.getByText(ENGLISH_NOTE).count(), 0, "Back to the entry Ben's session saved shows nothing of his card to Ann");
+      assert.equal(await tabA.getByText(ENGLISH_NOTE).count(), 0, "Back to the page shows nothing of Ben's card to Ann");
       assert.equal(previews.length, asked, "and the preview was not asked for again");
-      assert.equal(await entryHolds(tabA), false, "the entry no longer holds the token");
       await tabA.reload();
       await tabA.getByText(t.page.noLink).waitFor();
-      assert.equal(previews.length, asked, "a reload doesn't bring it back");
+      assert.equal(previews.length, asked, "a reload asks nothing either");
       await shoot(tabA, "28-sent-page-other-account");
 
-      // The page open when the other tab switches: its card and token go, in memory and in the entry, and a reload shows nothing.
+      // The page open when the other tab switches: its card and token go, and a reload shows nothing.
       await tabA.goto(`${origin}/app/sent#${token}`);
       await tabA.getByText(ENGLISH_NOTE).waitFor();
       const seen = previews.length;
       await switchTo(ctx, tabB, "ben");
       await tabA.getByText(ENGLISH_NOTE).waitFor({ state: "detached", timeout: 10_000 });
       await tabA.getByText(t.page.noLink).waitFor();
-      assert.equal(await entryHolds(tabA), false, "the current entry holds neither the token nor its session");
       await tabA.reload();
       await tabA.getByText(t.page.noLink).waitFor();
       assert.equal(await tabA.getByText(ENGLISH_NOTE).count(), 0);
@@ -1236,38 +1233,6 @@ async function main(): Promise<void> {
       } finally { await ann.page.unroute(refetched).catch(() => undefined); }
     });
 
-    await scenario("J1: Back to an entry saved by another session, while the new session is still being asked for, asks for nothing and shows nothing; when it answers, the entry is refused", async () => {
-      const problems: string[] = [];
-      const previews: number[] = [];
-      const { ctx, tabA, tabB } = await inContextOf("ben");
-      tabA.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
-      await tabA.goto(`${origin}/app/sent#${token}`);
-      await tabA.getByText(ENGLISH_NOTE).waitFor();
-      await tabA.getByRole("button", { name: t.page.keep, exact: true }).click();
-      await dialogNamed(tabA, copy.words.keepThisPage).waitFor();
-      const asked = previews.length;
-      // The server is slow to say who is signed in, from now on.
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => { release = resolve; });
-      let held = 0;
-      await tabA.route("**/api/session", async (route) => { if (route.request().method() === "GET") { held++; await gate; } await route.continue(); });
-      try {
-        await switchTo(ctx, tabB, "ann");
-        await dialogNamed(tabA, copy.words.keepThisPage).waitFor({ state: "hidden", timeout: 10_000 });
-        await waitFor("this tab to ask who is signed in", () => held > 0);
-        await tabA.goBack();
-        await tabA.waitForTimeout(1500);
-        if (previews.length !== asked) problems.push("the preview was asked for while the new session was still unanswered, on the old one's say");
-        if ((await tabA.getByText(ENGLISH_NOTE).count()) !== 0) problems.push("the old account's card was shown while the new session was unanswered");
-        release();
-        await tabA.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
-        if (previews.length !== asked) problems.push("the preview was asked for after all");
-        if (await entryHolds(tabA)) problems.push("the entry still holds the token");
-      } finally { release(); await tabA.unroute("**/api/session"); }
-      await ctx.close();
-      assert.equal(problems.join("; "), "");
-    });
-
     await scenario("J3: a delayed save of a setting across another tab's sign-in changes nothing the new account shows", async () => {
       const problems: string[] = [];
       const { ctx, tabA, tabB } = await inContextOf("ann");
@@ -1303,76 +1268,6 @@ async function main(): Promise<void> {
       } finally { release(); await tabA.unroute("**/api/preferences"); }
       // The save itself went through, for the first account.
       assert.equal((await getJson(ann.page, "/api/preferences")).notifications.include.sent, false, "Ann's own setting was saved");
-      await ctx.close();
-      assert.equal(problems.join("; "), "");
-    });
-
-    await scenario("K1: a copy of the session saved on this device doesn't confirm it: after a switch, Back asks for no preview on its say, and a live answer later refuses the entry", async () => {
-      const problems: string[] = [];
-      const previews: number[] = [];
-      const { ctx, tabA, tabB } = await inContextOf("ben");
-      tabA.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
-      // Ben's answer, as the copy this device saved of it holds it.
-      const benSession = await getJson(tabA, "/api/session");
-      await tabA.goto(`${origin}/app/sent#${token}`);
-      await tabA.getByText(ENGLISH_NOTE).waitFor();
-      await tabA.getByRole("button", { name: t.page.keep, exact: true }).click();
-      await dialogNamed(tabA, copy.words.keepThisPage).waitFor();
-      const asked = previews.length;
-      // PURSS is slow to answer, so the saved copy of the old session is what the page is given; the live answer comes later.
-      let phase: "copy" | "hold" = "copy";
-      let copies = 0;
-      let holds = 0;
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => { release = resolve; });
-      await tabA.route("**/api/session", async (route) => {
-        if (route.request().method() !== "GET") { await route.continue(); return; }
-        if (phase === "copy") { copies++; await route.fulfill({ status: 200, contentType: "application/json", headers: { "x-purss-offline": new Date().toISOString() }, body: JSON.stringify(benSession) }); return; }
-        holds++;
-        await gate;
-        await route.continue();
-      });
-      try {
-        await switchTo(ctx, tabB, "ann");
-        await dialogNamed(tabA, copy.words.keepThisPage).waitFor({ state: "hidden", timeout: 10_000 });
-        await waitFor("the saved copy to be served", () => copies > 0);
-        phase = "hold";
-        await tabA.goBack();
-        await waitFor("the page to ask again for the live answer", () => holds > 0);
-        await tabA.waitForTimeout(1500);
-        if (previews.length !== asked) problems.push("the preview was asked for on the say of a saved copy of the old session");
-        if ((await tabA.getByText(ENGLISH_NOTE).count()) !== 0) problems.push("the old account's card was shown on the say of the saved copy");
-        release();
-        await tabA.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
-        if (previews.length !== asked) problems.push("the preview was asked for after all");
-      } finally { release(); await tabA.unroute("**/api/session"); }
-      await ctx.close();
-      assert.equal(problems.join("; "), "");
-    });
-
-    await scenario("K2: after a refresh that failed, the next live session answer confirms the session, and a new link previews with no reload", async () => {
-      const problems: string[] = [];
-      const { ctx, tabA, tabB } = await inContextOf("ben");
-      await tabA.goto(`${origin}/app/sent#${token}`);
-      await tabA.getByText(ENGLISH_NOTE).waitFor();
-      let failing = true;
-      let refused = 0;
-      await tabA.route("**/api/session", (route) => {
-        if (route.request().method() === "GET" && failing) { refused++; return route.abort(); }
-        return route.continue();
-      });
-      try {
-        await switchTo(ctx, tabB, "ann");
-        await tabA.getByText(ENGLISH_NOTE).waitFor({ state: "detached", timeout: 10_000 });
-        await tabA.getByText(t.page.noLink).waitFor();
-        // The refresh and the two tries the page makes after it all fail, so the refresh is over and failed before the server comes back.
-        await waitFor("the refresh and its retries to fail", () => refused >= 3, 20_000);
-        await tabA.waitForTimeout(500);
-        failing = false;
-        // A second link, in this tab, with no reload.
-        await tabA.evaluate((next) => { location.hash = `#${next}`; }, token2);
-        await tabA.getByText(ARABIC_NOTE).waitFor({ timeout: 10_000 }).catch(() => problems.push("the new link did not preview: the session stayed unconfirmed after the refresh failed"));
-      } finally { failing = false; await tabA.unroute("**/api/session"); }
       await ctx.close();
       assert.equal(problems.join("; "), "");
     });

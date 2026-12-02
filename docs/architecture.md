@@ -251,7 +251,7 @@ account mail's. A message is claimed (its row re-read and every condition checke
 is put back for a later try only when the server positively didn't take it (connect() failed, its name wasn't found, the login or TLS was refused, or it answered 4xx to MAIL FROM,
 an address or DATA), and is never sent again when that can't be known (a close or reset looks the same whether the message arrived or not) or the
 process stopped after the claim; the pause between messages holds across calls. The notification about a card is listed first and kept while the card waits. The email links to `/app/sent#<token>` (a bearer preview the page reads, as soon as it loads, with `POST /api/sends/preview`,
-which changes nothing and makes no card; the token never leaves the fragment, and the page keeps it only in memory and in its history entry's state), to `/send/optout/<token>` and `/send/report/<token>` (pages outside
+which changes nothing and makes no card; the token never leaves the fragment, and the page keeps it in memory only: a reload of the tab finds none), to `/send/optout/<token>` and `/send/report/<token>` (pages outside
 `/api`, served before any session is looked up), and to the source's `/follow` page. Cards, blocks, reports, pauses and
 the administrator's counts are in `routes/sends.ts`. A card is kept with the ordinary keep (a link kept by hand) and a source is followed through
 the ordinary link lookup, both by the recipient's own request. Expiry is 90 days for a send, its link and a card.
