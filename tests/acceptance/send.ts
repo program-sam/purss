@@ -60,6 +60,8 @@ const OPERATOR = "operator@example.test";
 const ANN = "ann@example.test";
 const BEN = "ben@example.test";
 const CAROL = "carol@example.test";
+const CLEO = "cleo@example.test";
+const DAVE = "dave@example.test";
 const ARABIC_TITLE = "مرحبا بالعالم: ملاحظات المد والجزر";
 const ARABIC_NOTE = "هذه المقالة تستحق القراءة";
 const ENGLISH_NOTE = "The second part is the one to read.";
@@ -87,7 +89,7 @@ async function waitFor(what: string, fn: () => Promise<boolean> | boolean, ms = 
   throw new Error(`Timed out waiting for ${what}`);
 }
 
-type Seed = { ann: Person; ben: Person; item: string; itemTitle: string; sourceId: string; sourceTitle: string; basketId: string; basketName: string; arabicItem: string; privateItem: string };
+type Seed = { ann: Person; ben: Person; cleo: Person; longSourceId: string; longTitle: string; longUrl: string; item: string; itemTitle: string; sourceId: string; sourceTitle: string; basketId: string; basketName: string; arabicItem: string; privateItem: string };
 /** Two people with confirmed addresses, one of them with a library, a published basket, a private source and an item in Arabic; an administrator. */
 function prepare(env: NodeJS.ProcessEnv): Seed {
   const app = createApp(loadConfig(env as Record<string, string>));
@@ -97,9 +99,15 @@ function prepare(env: NodeJS.ProcessEnv): Seed {
     claim(app, code, OPERATOR, "Operator", testPassword());
     const ann = person(app, { name: "Ann Archer", email: ANN });
     const ben = person(app, { name: "Ben Baker", email: BEN });
+    const cleo = person(app, { name: "Cleo Cole", email: CLEO });
     const lib = library(app, ann, { title: "Sediment Letters", posts: 2 });
     app.db.run("UPDATE sources SET site_url = 'https://sediment.example.org/' WHERE id = ?", lib.sourceId);
     const secret = library(app, ann, { title: "Secret Garden", private: true, posts: 1 });
+    // A source whose one post has a very long address: the longest the card carries.
+    const longLib = library(app, ann, { title: "Long Address Review", posts: 1 });
+    const longUrl = `https://example.org/${"long-path-segment/".repeat(100)}end`;
+    app.db.run("UPDATE items SET url = ? WHERE id = ?", longUrl, longLib.itemIds[0]!);
+    const longTitle = app.db.get<{ title: string }>("SELECT title FROM items WHERE id = ?", longLib.itemIds[0]!)!.title;
     // A source in Arabic, for text that reads right to left.
     const arabicSource = makeSource(app, ann, "مدونة المد والجزر", "feed/arabic");
     applySyncBatch(app, ann.engineUserId, batch([entry("feed/arabic", { title: ARABIC_TITLE, summaryHtml: "<p>ملخص قصير عن المقالة وعن الطمي على الشاطئ.</p>" })]));
@@ -109,7 +117,7 @@ function prepare(env: NodeJS.ProcessEnv): Seed {
     publicationRow(app, ann, "basket", basket.id, "published", "Ann");
     createBasket(app, ben, { name: "Later", captureMode: "metadata" });
     const itemTitle = app.db.get<{ title: string }>("SELECT title FROM items WHERE id = ?", lib.itemIds[0]!)!.title;
-    return { ann, ben, item: lib.itemIds[0]!, itemTitle, sourceId: lib.sourceId, sourceTitle: "Sediment Letters", basketId: basket.id, basketName: "Reading list", arabicItem, privateItem: secret.itemIds[0]! };
+    return { ann, ben, cleo, longSourceId: longLib.sourceId, longTitle, longUrl, item: lib.itemIds[0]!, itemTitle, sourceId: lib.sourceId, sourceTitle: "Sediment Letters", basketId: basket.id, basketName: "Reading list", arabicItem, privateItem: secret.itemIds[0]! };
   } finally {
     app.db.close();
   }
@@ -172,12 +180,13 @@ async function signIn(page: Page, email: string): Promise<void> {
 }
 
 const opened: Page[] = [];
-async function newPerson(browser: Awaited<ReturnType<typeof chromium.launch>>, email: string): Promise<{ page: Page; context: BrowserContext }> {
+async function newPerson(browser: Awaited<ReturnType<typeof chromium.launch>>, email: string, init?: () => void): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" });
   // The page isn't a secure context under this name, so it has no clipboard: this one keeps what is copied, and says nothing else.
   await context.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text; } } });
   });
+  if (init) await context.addInitScript(init);
   const page = await context.newPage();
   opened.push(page);
   await signIn(page, email);
@@ -242,6 +251,16 @@ async function openCardOf(page: Page, which: "article" | "arabic" | "source"): P
   throw new Error(`no ${which} card in the bell`);
 }
 
+/** The fixes that came out of review each have a scenario of their own: one that fails is recorded and the rest still run, so one run says which of them hold. */
+const failures: string[] = [];
+async function scenario(name: string, run: () => Promise<void>): Promise<void> {
+  try { await run(); step(name); } catch (err) {
+    const message = err instanceof Error ? err.message.split("\n").slice(0, 3).join(" ") : String(err);
+    failures.push(`${name}: ${message}`);
+    console.error(`✗ ${name}\n  ${message}`);
+  }
+}
+
 // ---------- the emails
 
 const subject = (m: Received) => /^Subject: (.*)$/m.exec(m.data)?.[1];
@@ -260,7 +279,7 @@ async function main(): Promise<void> {
   const sink = await startSmtpSink();
   const env: NodeJS.ProcessEnv = {
     ...process.env, PURSS_DATA_DIR: dataDir, PURSS_PORT: String(PORT), PURSS_INTERNAL_PORT: String(await freePort()), PURSS_PUBLIC_ORIGIN: origin,
-    PURSS_WEB_DIST: path.join(repo, "apps/web/dist"), PURSS_DISK_RESERVE_BYTES: "0",
+    PURSS_WEB_DIST: process.env.PURSS_WEB_DIST ?? path.join(repo, "apps/web/dist"), PURSS_DISK_RESERVE_BYTES: "0",
     PURSS_SMTP_HOST: "127.0.0.1", PURSS_SMTP_PORT: String(sink.port), PURSS_SMTP_SECURITY: "none", PURSS_MAIL_FROM: "PURSS <purss@example.org>",
   };
   const seed = prepare(env);
@@ -539,10 +558,6 @@ async function main(): Promise<void> {
     assert.deepEqual(JSON.parse(preview.body!), { token }, "the token travels in the body, once");
     const storage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
     assert.equal(storage.includes(token), false, "the token is stored nowhere");
-    const signInToKeep = page.getByRole("link", { name: t.page.signInToKeep });
-    const next = new URL((await signInToKeep.getAttribute("href"))!, origin).searchParams.get("next")!;
-    assert.match(next, /^\/\?dialog=keep&url=https%3A%2F%2Fexample\.org%2Fpost%2F\d+&title=/, "signing in leads back to the ordinary Keep dialog");
-    assert.equal(next.includes(token), false, "and carries nothing of the send");
     await page.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
     await shoot(page, "17-sent-page-shown");
     await einkShot(page, "17-sent-page-shown");
@@ -554,15 +569,6 @@ async function main(): Promise<void> {
     await page.getByText(t.page.expired).waitFor();
     await shoot(page, "19-sent-page-expired");
     step("/app/sent: token out of the address, inert until Show, one POST with no referrer, nothing stored; a bad link says one sentence");
-
-    // Signed in, Keep leads to the ordinary Keep dialog with the address and no token.
-    await ben.page.goto(`${origin}/app/sent#${token}`);
-    await ben.page.getByRole("button", { name: t.page.show, exact: true }).click();
-    await ben.page.getByRole("link", { name: t.page.keep, exact: true }).click();
-    await dialogNamed(ben.page, copy.words.keepThisPage).waitFor();
-    assert.equal(ben.page.url().includes(token), false);
-    await ben.page.keyboard.press("Escape");
-    step("signed in, Keep on the page opens the ordinary Keep dialog");
 
     // ---------- the administrator
     const admin = await newPerson(browser, OPERATOR);
@@ -624,6 +630,217 @@ async function main(): Promise<void> {
     await admin.page.getByText(new RegExp(`^${esc(t.admin.hold.cleared)}`)).first().waitFor();
     await holdGroup.waitFor({ state: "hidden" });
     step("a hold shows its warning, needs a tick, and clearing brings Send back");
+
+    // ---------- what review found
+    const token2 = tokenOf(toArabic);
+    const quietContext = () => browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" });
+
+    await scenario("F4: nothing of a card is put in an address: signed out the button leads to plain sign-in and says to open the link again, signed in it opens the ordinary dialog from memory, whatever the address's length", async () => {
+      const out = await quietContext();
+      const p = await out.newPage();
+      await p.goto(`${origin}/app/sent#${token}`);
+      await p.getByRole("button", { name: t.page.show, exact: true }).click();
+      const signInLink = p.getByRole("link", { name: t.page.signInToKeep });
+      assert.equal(await signInLink.getAttribute("href"), "/app/signin", "the sign-in link carries nothing of the card");
+      await p.getByText(t.page.signedOutHint).waitFor();
+      await shoot(p, "17b-sent-page-signed-out");
+      await out.close();
+
+      await ben.page.goto(`${origin}/app/sent#${token}`);
+      await ben.page.getByRole("button", { name: t.page.show, exact: true }).click();
+      await ben.page.getByRole("button", { name: t.page.keep, exact: true }).click();
+      const keepDialog = dialogNamed(ben.page, copy.words.keepThisPage);
+      await keepDialog.waitFor();
+      await keepDialog.getByText(/https:\/\/example\.org\/post\/\d+/).waitFor();
+      const here = new URL(ben.page.url());
+      assert.deepEqual([here.pathname, here.search, here.hash], ["/app/", "", ""], "the address of the page holds nothing of the card");
+      await ben.page.keyboard.press("Escape");
+
+      // The longest address a card carries: the button is still there and still opens the dialog.
+      await shareItem(ann.page, seed.longSourceId, seed.longTitle);
+      await openSend(ann.page);
+      await sendTo(ann.page, DAVE, null);
+      const longToken = tokenOf(await mailFor(sink, DAVE));
+      await ben.page.goto(`${origin}/app/sent#${longToken}`);
+      await ben.page.getByRole("button", { name: t.page.show, exact: true }).click();
+      await ben.page.getByRole("button", { name: t.page.keep, exact: true }).click();
+      await dialogNamed(ben.page, copy.words.keepThisPage).getByText(seed.longUrl.slice(0, 60), { exact: false }).waitFor();
+      await ben.page.keyboard.press("Escape");
+    });
+
+    await scenario("F1: another tab signing out or in as someone else closes the Send dialog and drops the previous account's Send data", async () => {
+      const ctx = await quietContext();
+      const tabA = await ctx.newPage();
+      opened.push(tabA);
+      await signIn(tabA, ANN);
+      await shareItem(tabA, seed.sourceId, seed.itemTitle);
+      await openSend(tabA);
+      const dlg = dialogNamed(tabA, t.dialog.title);
+      await dlg.getByRole("textbox", { name: new RegExp(`^${esc(copy.words.noteOptional)}`) }).fill("A note only Ann should see");
+      await dlg.getByRole("combobox").fill("ca");
+      await tabA.getByRole("listbox", { name: t.combo.listLabel }).getByText(CAROL).waitFor();
+      // Another tab of the same browser: sign out, then in as Ben.
+      const tabB = await ctx.newPage();
+      opened.push(tabB);
+      await tabB.goto(`${origin}/app/`);
+      await tabB.getByRole("button", { name: new RegExp(esc(copy.words.addSource)) }).first().waitFor();
+      await tabB.evaluate(async () => {
+        const session = await (await fetch("/api/session")).json();
+        await fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: "{}" });
+      });
+      await signIn(tabB, BEN);
+      await dlg.waitFor({ state: "hidden", timeout: 10_000 });
+      assert.equal(await tabA.getByText(CAROL).count(), 0, "Ann's remembered address is not on this page any more");
+      assert.equal(await tabA.getByText("A note only Ann should see").count(), 0, "nor is her note");
+      await tabA.getByText("Ben Baker").first().waitFor({ timeout: 10_000 });
+      await tabA.goto(`${origin}/app/?dialog=settings`);
+      const settingsA = dialogNamed(tabA, copy.words.settings);
+      await settingsA.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
+      await settingsA.getByText(t.settings.addresses).waitFor();
+      assert.equal(await settingsA.getByText(CAROL).count(), 0, "Ben's Settings hold none of Ann's addresses");
+      await ctx.close();
+    });
+
+    await scenario("F2: no code but the scrubbing runs while the address still has its fragment, on a cold load and on a second link in the same tab", async () => {
+      const ctx = await quietContext();
+      await ctx.addInitScript(() => {
+        const log = { registered: [] as { type: string; capture: boolean; hash: string }[], fired: [] as { type: string; capture: boolean; hash: string }[] };
+        (window as unknown as { __spy: typeof log }).__spy = log;
+        const original = EventTarget.prototype.addEventListener;
+        EventTarget.prototype.addEventListener = function (type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+          const capture = typeof options === "boolean" ? options : !!options?.capture;
+          log.registered.push({ type, capture, hash: location.hash });
+          if ((type === "popstate" || type === "hashchange") && typeof listener === "function") {
+            const wrapped = function (this: unknown, ...args: unknown[]) { log.fired.push({ type, capture, hash: location.hash }); return (listener as (...a: unknown[]) => unknown).apply(this, args); };
+            return original.call(this, type, wrapped as EventListener, options);
+          }
+          return original.call(this, type, listener, options);
+        };
+      });
+      const p = await ctx.newPage();
+      await p.goto(`${origin}/app/sent#${token}`);
+      await p.getByRole("button", { name: t.page.show, exact: true }).waitFor();
+      const spy = () => p.evaluate(() => (window as unknown as { __spy: { registered: { type: string; capture: boolean; hash: string }[]; fired: { type: string; capture: boolean; hash: string }[] } }).__spy);
+      const registeredEarly = (await spy()).registered.filter((r) => r.hash !== "" && !(r.capture && (r.type === "popstate" || r.type === "hashchange")));
+      assert.deepEqual(registeredEarly, [], "on a cold load nothing else registered a listener while the address had its fragment");
+      await p.evaluate(() => { (window as unknown as { __spy: { fired: unknown[] } }).__spy.fired.length = 0; });
+      await p.evaluate((next) => { location.hash = `#${next}`; }, token2);
+      await p.waitForFunction(() => (window as unknown as { __spy: { fired: unknown[] } }).__spy.fired.length > 0);
+      const fired = (await spy()).fired.filter((f) => !f.capture);
+      assert.ok(fired.length > 0, "the router's own listeners ran");
+      assert.deepEqual(fired.filter((f) => f.hash !== ""), [], "and none of them saw the fragment of the second link");
+      assert.equal(new URL(p.url()).hash, "");
+      await p.getByRole("button", { name: t.page.show, exact: true }).click();
+      await p.getByText(ARABIC_NOTE).waitFor();
+      await ctx.close();
+    });
+
+    await scenario("F5: each remembered address has a Forget button of its own, and what is said is what the server answered", async () => {
+      await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+      await openSend(ann.page);
+      const dlg = dialogNamed(ann.page, t.dialog.title);
+      await dlg.getByText(t.combo.manage, { exact: true }).click();
+      const forgetCarol = dlg.getByRole("button", { name: t.combo.forgetOne(CAROL) });
+      await forgetCarol.waitFor();
+      await shoot(ann.page, "26-address-forget");
+      const people = "**/api/sends/people/*";
+      await ann.page.route(people, (route) => (route.request().method() === "DELETE"
+        ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "boom", message: "Couldn't forget that just now." } }) } as never)
+        : route.continue()));
+      await forgetCarol.click();
+      await dlg.getByRole("alert").getByText("Couldn't forget that just now.").waitFor();
+      assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).count(), 0, "a failure is not announced as forgotten");
+      assert.ok(await forgetCarol.isVisible(), "the address is still listed");
+      await ann.page.unroute(people);
+      await ann.page.route(people, async (route) => { await new Promise((r) => setTimeout(r, 800)); await route.continue(); });
+      await forgetCarol.focus();
+      await ann.page.keyboard.press("Enter");
+      await ann.page.waitForTimeout(300);
+      assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).count(), 0, "nothing is said before the server has answered");
+      await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).waitFor();
+      await forgetCarol.waitFor({ state: "hidden" });
+      await ann.page.unroute(people);
+      await ann.page.keyboard.press("Escape");
+    });
+
+    await scenario("F7: a browser alert for something sent opens its card, as the bell does", async () => {
+      const cleo = await newPerson(browser, CLEO, () => {
+        class FakeNotification {
+          static permission = "granted";
+          static async requestPermission() { return "granted"; }
+          onclick: (() => void) | null = null;
+          title: string;
+          options: unknown;
+          constructor(title: string, options?: unknown) { this.title = title; this.options = options; ((window as unknown as { __alerts?: unknown[] }).__alerts ??= []).push(this); }
+          close() { /* nothing to close */ }
+        }
+        Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
+      });
+      await cleo.page.evaluate(async () => {
+        const session = await (await fetch("/api/session")).json();
+        const prefs = await (await fetch("/api/preferences")).json();
+        await fetch("/api/preferences", { method: "PATCH", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: JSON.stringify({ notifications: { ...prefs.notifications, mode: "browser" } }) });
+      });
+      await cleo.page.reload();
+      await cleo.page.getByRole("button", { name: /^Notifications/ }).waitFor();
+      await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+      await openSend(ann.page);
+      await sendTo(ann.page, CLEO, null);
+      await cleo.page.waitForFunction(() => ((window as unknown as { __alerts?: unknown[] }).__alerts ?? []).length > 0, undefined, { timeout: 20_000 });
+      await cleo.page.evaluate(() => (window as unknown as { __alerts: { onclick: () => void }[] }).__alerts[0]!.onclick());
+      const opened = dialogNamed(cleo.page, t.received.title);
+      await opened.waitFor({ timeout: 5000 });
+      await opened.getByText("Ann Archer").waitFor();
+      await cleo.context.close();
+    });
+
+    await scenario("F6: Forget, Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
+      await stopApi();
+      {
+        const seeded = createApp(loadConfig(env as Record<string, string>));
+        try {
+          seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_1', ?, 'one@example.test', '2026-12-01T10:00:00.000Z')", seed.ann.accountId);
+          seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_2', ?, 'two@example.test', '2026-12-01T09:00:00.000Z')", seed.ann.accountId);
+          seeded.db.run("INSERT INTO send_blocks (id, account_id, sender_account_id, sender_name, sender_address, created_at) VALUES ('sbk_f6_1', ?, ?, 'Ann Archer', 'ann@example.test', '2026-12-01T10:00:00.000Z')", seed.ben.accountId, seed.ann.accountId);
+        } finally { seeded.db.close(); }
+      }
+      const without = (...names: string[]) => Object.fromEntries(Object.entries(env).filter(([k]) => !names.includes(k)));
+      const restart = async (e: NodeJS.ProcessEnv) => { await stopApi(); startApi(e); await waitFor("the API", async () => (await fetch(`${local}/api/session`)).ok, 30_000); };
+      await restart({ ...env, PURSS_SEND: "off" });
+      const openSettings = async (page: Page) => {
+        await page.goto(`${origin}/app/?dialog=settings`);
+        const dialog = dialogNamed(page, copy.words.settings);
+        await dialog.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
+        return dialog;
+      };
+      const annSettings = await openSettings(ann.page);
+      const addresses = annSettings.getByRole("list", { name: t.settings.addresses });
+      await addresses.getByText("one@example.test").waitFor();
+      assert.equal(await annSettings.getByText(t.settings.receive).count(), 0, "the switches that only Send needs are not shown");
+      await addresses.scrollIntoViewIfNeeded();
+      await shoot(ann.page, "27-settings-send-off");
+      await addresses.getByRole("button", { name: t.settings.forgetOne("one@example.test") }).click();
+      await addresses.getByText("one@example.test").waitFor({ state: "hidden" });
+      await annSettings.getByRole("button", { name: t.settings.forgetAll }).click();
+      await ann.page.getByText(t.settings.forgotAll).first().waitFor();
+      const benSettings = await openSettings(ben.page);
+      const blockedList = benSettings.getByRole("list", { name: t.settings.blocked });
+      await blockedList.getByText("Ann Archer").waitFor();
+      await blockedList.getByRole("button", { name: t.settings.unblockOne("Ann Archer") }).click();
+      await ben.page.getByText(t.settings.unblocked).first().waitFor();
+      // The same with no email set up at all.
+      await stopApi();
+      {
+        const seeded = createApp(loadConfig(env as Record<string, string>));
+        try { seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_3', ?, 'three@example.test', '2026-12-01T08:00:00.000Z')", seed.ann.accountId); } finally { seeded.db.close(); }
+      }
+      await restart(without("PURSS_SMTP_HOST", "PURSS_SMTP_PORT", "PURSS_SMTP_SECURITY", "PURSS_MAIL_FROM"));
+      const again = await openSettings(ann.page);
+      await again.getByRole("list", { name: t.settings.addresses }).getByRole("button", { name: t.settings.forgetOne("three@example.test") }).click();
+      await again.getByText("three@example.test").waitFor({ state: "hidden" });
+    });
+
+    if (failures.length) throw new Error(`${failures.length} of the checks that came out of review failed:\n${failures.map((f) => `  - ${f}`).join("\n")}`);
   } catch (err) {
     // What the pages showed when it failed, for whoever reads the failure.
     const where = SHOTS ?? os.tmpdir();
