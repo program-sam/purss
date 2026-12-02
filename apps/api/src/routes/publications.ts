@@ -25,15 +25,17 @@ export function publicationsRouter(): Router<Ctx> {
   r.put("/api/publications/for/:kind/:id", (req, ctx) => savePublication(ctx.app, requirePrincipal(ctx), parse(targetKind, req.params.kind), req.params.id!, parse(publicationSettingsSchema, req.body)));
   r.get("/api/publications/:id/preview", (req, ctx) => previewPublication(ctx.app, requirePrincipal(ctx), req.params.id!));
   r.post("/api/publications/:id/publish", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const { confirmToken } = parse(z.object({ confirmToken: z.string().min(1).max(200) }), req.body);
-    return publish(ctx.app, requirePrincipal(ctx), req.params.id!, confirmToken);
+    return publish(ctx.app, p, req.params.id!, confirmToken);
   });
   r.post("/api/publications/:id/pause", (req, ctx) => pausePublication(ctx.app, requirePrincipal(ctx), req.params.id!));
   r.delete("/api/publications/:id", (req, ctx) => stopPublishing(ctx.app, requirePrincipal(ctx), req.params.id!));
   r.get("/api/publications/:id/items", (req, ctx) => publicationItems(ctx.app, requirePrincipal(ctx), req.params.id!));
   r.put("/api/publications/:id/items/:itemId/note", (req, ctx) => {
+    const p = requirePrincipal(ctx);
     const { note } = parse(publicationNoteSchema, req.body);
-    return setPublicationNote(ctx.app, requirePrincipal(ctx), req.params.id!, req.params.itemId!, note);
+    return setPublicationNote(ctx.app, p, req.params.id!, req.params.itemId!, note);
   });
   // The Follow button maker (Settings → Connected apps) asks here, so it accepts exactly what the follow page does.
   r.get("/api/follow-link", (req, ctx) => {

@@ -49,24 +49,17 @@ const NO_SESSION_READ = new Set([
 ]);
 
 /**
- * Routes that look at their input before they look at who is asking, so signed out they answer 400 to an empty request, and
- * routes whose path takes a choice rather than an id: a valid request is given here so the sweep reaches the sign-in check, and
- * so an account naming another's resource gets past the validation to the lookup. `params` fill the path parameters that
- * aren't resource ids; `query` goes after the path.
+ * A valid request for the routes whose path takes a choice rather than an id, or whose input is checked before the lookup, so an
+ * account naming another's resource gets past the validation to the lookup. `params` fill the path parameters that aren't
+ * resource ids; `query` goes after the path. Signed-out requests never use these: they are bare, and still answer 401.
  */
 type Sample = { params?: Record<string, string>; query?: string; body?: unknown };
 const SAMPLES: Record<string, Sample> = {
-  "GET /api/items/number/:number": {},
-  "POST /api/items/delete-preview": { body: { itemIds: ["itm_x"] } },
-  "POST /api/notifications/seen": { body: { ids: "all" } },
   "POST /api/reminders/:id": { body: { action: "hide" } },
-  "POST /api/import": { body: { token: "not-a-staged-import" } },
-  "POST /api/opml/preview": { body: { opml: "<opml><body></body></opml>" } },
   "POST /api/sources/:id/reconnect": { body: { token: "not-a-staged-import" } },
   "POST /api/publications/:id/publish": { body: { confirmToken: "not-a-token" } },
   "PUT /api/publications/:id/items/:itemId/note": { body: { note: "a note" } },
   "POST /api/reconcile/:id": { body: { action: "dismiss" } },
-  "GET /api/frame-check": { query: "?url=https%3A%2F%2Fexample.org%2F" },
   "GET /api/sends/targets/:kind/:id": { params: { kind: "item" } },
   "PATCH /api/items/:id/state": { body: { workflow: "toread", expectedRevision: 0 } },
   "PATCH /api/items/:id/title": { body: { title: "Renamed by someone else" } },
@@ -185,8 +178,23 @@ async function boot() {
   return { w, server, close: async () => { await server.close(); cleanup(); } };
 }
 
-/** A route's path with every parameter given a stand-in that names nothing. */
-const blankPath = (route: RouteKey) => pathFor(route, (resource) => (resource === "number" ? "1" : "x_unknown"));
+/** A route's path with every parameter given a stand-in that names nothing, whatever the route's sample says. */
+const blankPath = (route: RouteKey) => "/" + route.pattern.split("/").slice(1).map((s) => (s.startsWith(":") ? "x_unknown" : s)).join("/");
+
+/** Nonsense for the parameters the list and link routes read, so a route that checks its query before who is asking answers 400 to it. */
+const MALFORMED_QUERY = "?limit=-1&sort=!&mix=1&url=";
+
+/**
+ * What a route is sent from no session, with a path that names nothing: first nothing (an empty body, no query), then input no
+ * route accepts (an array for a body, nonsense for the query). A route that reads its input before it asks who is asking
+ * answers 400 to one of them; some answer to the first, some only to the second.
+ */
+const signedOutRequests = (w: World, server: { base: string }, route: RouteKey) => {
+  const headers = { "x-forwarded-for": `198.51.100.${Math.floor(Math.random() * 250) + 1}` };
+  const path = blankPath(route);
+  const send = (suffix: string, body?: unknown) => call(w.app, server.base, route.method, path + suffix, null, body, { headers });
+  return isMutation(route) ? [send("", {}), send("", [])] : [send(""), send(MALFORMED_QUERY)];
+};
 
 test("the public list names only routes that exist, and the router mounts no route twice", () => {
   const keys = allRoutes().map(label);
@@ -200,8 +208,9 @@ test("signed out, every route that is not on the public list answers 401", async
   const answered: string[] = [];
   for (const route of allRoutes()) {
     if (PUBLIC.has(label(route))) continue;
-    const reply = await request(b.w, b.server, route, blankPath(route), null);
-    if (reply.status !== 401) answered.push(`${label(route)} -> ${reply.status} ${reply.json?.error?.code ?? ""}`);
+    for (const reply of await Promise.all(signedOutRequests(b.w, b.server, route))) {
+      if (reply.status !== 401) answered.push(`${label(route)} -> ${reply.status} ${reply.json?.error?.code ?? ""}`);
+    }
   }
   assert.deepEqual(answered, [], "answers someone who isn't signed in (list it as public, or have it check who is asking before anything else)");
 });

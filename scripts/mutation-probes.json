@@ -150,12 +150,6 @@
   "test": "apps/api/src/routes/route-inventory.test.ts"
  },
  {
-  "source": "apps/api/src/routes/on-this-day.ts",
-  "find": "reminderAction(ctx.app, requirePrincipal(ctx), req.params.id!, action)",
-  "replace": "reminderAction(ctx.app, ctx.principal!, req.params.id!, action)",
-  "test": "apps/api/src/routes/route-inventory.test.ts"
- },
- {
   "source": "apps/api/src/server.ts",
   "find": "if (!auth.startsWith(\"Bearer \") || !safeEqual(auth.slice(7), app.serviceToken)) throw",
   "replace": "if (!auth.startsWith(\"Bearer \")) throw",
@@ -796,5 +790,29 @@
   "find": "  if ([iv, tag, body].some((b, i) => b.toString(\"base64url\") !== parts[i])) return null;\n",
   "replace": "",
   "test": "apps/api/src/secrets.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/on-this-day.ts",
+  "find": "const p = requirePrincipal(ctx);\n    const { action } = parse(reminderActionSchema, req.body);",
+  "replace": "const p = ctx.principal!;\n    const { action } = parse(reminderActionSchema, req.body);",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/frame-check.ts",
+  "find": "const p = requirePrincipal(ctx);\n    const url = req.query.get(\"url\");\n    if (!url || url.length > 2048) throw badRequest(server.api.frameCheckRoute.webAddressNeeded);",
+  "replace": "const url = req.query.get(\"url\");\n    if (!url || url.length > 2048) throw badRequest(server.api.frameCheckRoute.webAddressNeeded);\n    const p = requirePrincipal(ctx);",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/reconcile.ts",
+  "find": "const p = requirePrincipal(ctx);\n    const { ids } = parse(z.object({ ids: z.array(z.string().max(60)).max(500).optional() }), req.body);",
+  "replace": "const { ids } = parse(z.object({ ids: z.array(z.string().max(60)).max(500).optional() }), req.body);\n    const p = requirePrincipal(ctx);",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/routes/public.ts",
+  "find": "const p = requirePrincipal(ctx);\n    const q = parse(itemIdsQuerySchema, Object.fromEntries(req.query));",
+  "replace": "const q = parse(itemIdsQuerySchema, Object.fromEntries(req.query));\n    const p = requirePrincipal(ctx);",
+  "test": "apps/api/src/routes/route-inventory.test.ts"
  }
 ]
