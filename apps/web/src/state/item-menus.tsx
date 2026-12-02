@@ -53,7 +53,7 @@ export function useItemMenus() {
   const copy = useCallback(async (text: string, message: string) => {
     try { await navigator.clipboard.writeText(text); toast(message); } catch { toast(t.couldntCopy); }
   }, [toast]);
-  /** "Share…" (Send by email, Copy link) and "Copy your private link to this item". */
+  /** "Share" (Send by email, Copy link) and "Copy your private link to this item". */
   const linkEntries = useCallback((item: ItemDTO): MenuEntry[] => copyLinkEntries({
     purssLink: `${platform.publicOrigin()}${itemPath(item.number)}`,
     copy: (text, message) => void copy(text, message),

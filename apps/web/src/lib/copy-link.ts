@@ -12,7 +12,7 @@ export function copyableOriginal(item: Pick<ItemDTO, "url" | "media" | "linkIsMe
 }
 
 /**
- * An item's two ways to hand it on, as menu entries: "Share…" (the chooser: Send by email, Copy link) and "Copy your private link to this
+ * An item's two ways to hand it on, as menu entries: "Share" (the chooser: Send by email, Copy link) and "Copy your private link to this
  * item", which opens the item here, for the person who is signed in.
  */
 export function copyLinkEntries(o: { purssLink: string; copy: (text: string, message: string) => void; share: () => void }): MenuEntry[] {

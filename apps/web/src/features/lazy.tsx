@@ -30,7 +30,7 @@ export const discoverCategoryRoute = (id: CatalogueCategory) => () => wrap(<Disc
 export const AdminPageRoute = () => wrap(<Admin />);
 /** The Publish popup of a basket or collection, opened from its page or from the Published pages page. */
 export const PublishRoute = (p: { kind: "basket" | "collection"; id: string; name: string; onClose: () => void }) => <Suspense fallback={null}><Publish {...p} /></Suspense>;
-/** Share…, Send, and a card someone sent: popups that load when first opened. */
+/** Share, Send, and a card someone sent: popups that load when first opened. */
 export const ShareRoute = (p: { target: ShareTarget }) => <Suspense fallback={null}><Share {...p} /></Suspense>;
 export const SendRoute = (p: { target: SendTarget }) => <Suspense fallback={null}><Send {...p} /></Suspense>;
 export const SentCardRoute = (p: { id: string }) => <Suspense fallback={null}><SentCard {...p} /></Suspense>;

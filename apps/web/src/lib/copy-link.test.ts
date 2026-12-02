@@ -15,10 +15,10 @@ function run() {
 }
 const original = (url: string | null, media: ItemDTO["media"] = null, linkIsMedia?: boolean) => copyableOriginal({ url, media, ...(linkIsMedia === undefined ? {} : { linkIsMedia }) });
 
-test("an item's menu offers Share… and, separately, the PURSS link", () => {
+test("an item's menu offers Share and, separately, the PURSS link", () => {
   const r = run();
   assert.deepEqual(r.labels, [app.send.share.menu, t.private]);
-  assert.equal(r.shared, 1, "Share… opens the chooser");
+  assert.equal(r.shared, 1, "Share opens the chooser");
   assert.deepEqual(r.copied, [["https://work.example/app/?item=itm_1", t.privateCopied]], "only the PURSS link is copied straight from the menu");
 });
 

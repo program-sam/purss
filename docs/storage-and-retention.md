@@ -153,8 +153,8 @@ allowance and none of them an item: the send (the card as it was sent, the sende
 a count of the attempt, and, for a member who received it, their own card. A send, its link and a card last 90 days and then go; the counts
 that limits use go with them. The ceilings on an address and on the installation are counted from separate records of the address's HMAC and a time, kept 24 hours and tied to no account, so deleting an account gives nothing back. A card is not kept in the sense of this page: nothing guarantees the page it points to stays up, and keeping it
 means the ordinary keep (a link kept by hand, counted like any other). Removing a card empties it and leaves a marker until the 90 days are
-over, so the same send can't make it again. The addresses a person has sent to are kept (as the person typed them, in lower case) until they forget them one by one or
-all together, or turn remembering off, which forgets them; forgetting changes no limit. An address that opted out is kept only as an
+over, so the same send can't make it again. The addresses a person has sent to are kept (as the person typed them, in lower case) until they remove them one by one or
+all together (Forget all), or turn remembering off, which forgets them; removing changes no limit. An address that opted out is kept only as an
 HMAC under the installation's key and stays when the account that held it goes. Deleting an account removes what it sent (nothing waiting
 goes out and its links stop) and what it received; cards other people received from it stay theirs.
 
@@ -233,7 +233,7 @@ the staged file stays for a retry. Sources already here are recognised by their 
 file holds no link: two private sources that share a name stay two, and one already here stands for at most one of them),
 and an unfollowed one the file follows is taken up again. Import deletes nothing: items already here are not added twice, publishing
 arrives switched off, private sources arrive as *needs reconnecting*, preferences are applied only when the
-account has none, and cards and remembered addresses arrive as records only: no email is sent, no notification is made, and a card has no send behind it to block or report with. A person's list holds at most 200 addresses and 1,000 cards (a card past that is not made when it is sent, and the email still goes), in an export and in an import alike; what a file holds that doesn't come in (not an address or a card, expired, or past those figures) is counted in the result, and the export reads these sections in the same snapshot as the rest. Moving to a fresh installation recreates the followed public sources, and the entries its engine
+account has none, and cards and remembered addresses arrive as records only: no email is sent, no notification is made, and a card has no send behind it to block or report with. A person's list holds at most 200 addresses and 1,000 cards (a card past that is not made when it is sent, and the email still goes), in an export and in an import alike; what a file holds that doesn't come in (not an address or a card, a card of a kind that isn't sent (only an item or a source is), expired, or past those figures) is counted in the result, and the export reads these sections in the same snapshot as the rest. Moving to a fresh installation recreates the followed public sources, and the entries its engine
 then delivers are matched by link to the imported items instead of being added a second time.
 
 ## Backups

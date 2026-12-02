@@ -147,22 +147,24 @@ link, checks the notice, that the first browser was signed out, and that only th
 ## Send
 
 `tests/acceptance/send.ts` runs after the account email journey (alone: `node tests/acceptance/send.ts` after `npm run build`; free ports; with
-`PURSS_SHOTS=<directory>` it also saves a screenshot of every screen in light, dark and phone width and the emails' HTML there). It starts a local SMTP
+`PURSS_SHOTS=<directory>` it also saves a screenshot of every screen in light, dark and phone width, the text each screen shows (`text-*.txt`) and the emails' HTML there). It starts a local SMTP
 server and an installation with email, two people with confirmed addresses, one with a library, a published basket, a private source and an item in Arabic,
-and an administrator. The sender opens **Share…** from an item's row menu (Send and Copy link, no Publish), sends the item with a note, sends an Arabic item to an
-address with no account, sends a source with a double tap (one request), and from a published basket's Share sees Publish's Manage and sends its page; the address box
-suggests what was sent to before and works from the keyboard (arrows, Enter chooses and never sends, Esc closes the list and not the dialog, Shift+Delete forgets); offline,
-Share says so and turns Send off. The emails have a fixed subject, the sender's name and address, Reply-To and the note. The receiver finds the three cards pinned in the bell
-(*Mark all as seen* leaves them), keeps one in a basket, follows another's source through the ordinary lookup and reports it, and blocks the sender from the third; Settings
-lists the blocked sender with Unblock and turns cards off and on. The link in an email, opened signed out, loses its fragment at once, asks the server nothing until **Show**, then
-sends one POST with no referrer and stores nothing, and its Keep leads to signing in and back to the ordinary Keep dialog with nothing of the send; a reload and a made-up link each say one sentence.
-Signed in, Keep opens the ordinary Keep dialog. The administrator finds the report among the reports (marked Send), reads the card as reported, pauses the sender with a reason, sees the
-counts, and the sender is told at Share; resuming brings Send back. A hold (Send's key was lost) shows its warning, needs a tick to clear, and clearing brings Send back.
+and an administrator. Each screen's text is compared with the exact words it may show, so a hint or a sentence that slips in fails the run. The sender opens **Share** from an item's row
+menu (Send to email/PURSS and Copy original link, a title and a button each, no Publish), sends the item (the Send dialog is To, Note, one line and two buttons; the counter is a bare number in the last 20 characters; a note with a web address
+gets the server's answer), sends an Arabic item, sends a source with a double tap (one request) and an item to an address with no account; a published basket's Share is only Manage and Copy published link. The address box shows
+nothing on focus, then matching addresses as rows with a Remove button (a combobox with a grid popup) that work from the keyboard (arrows, Right reaches Remove, Enter chooses and never sends, Esc closes the rows and not the dialog, Shift+Delete removes); offline
+or paused, the Send button is unavailable with the reason as its tooltip and no sentence in the chooser. The emails have a fixed subject, the sender's name and address, Reply-To and the note, end with
+"Sent with PURSS · Stop these emails · Report" and explain nothing. The receiver finds the three cards pinned in the bell, each titled "Ann Archer sent you an article" (or source) with the full title as its body
+(*Mark all as seen* leaves them), keeps one in a basket, follows another's source through the ordinary lookup and reports it (five reasons, none about copyright), and blocks the sender from the third; Settings
+lists the blocked sender with Unblock beside two switches and no sentence, and turns cards off and on. The link in an email, opened signed out, shows its card at once and loses its fragment, sends one POST
+with no referrer, stores nothing in any storage, keeps the token in the history entry's state so a reload shows the card again, and its Keep leads to signing in and back to the ordinary Keep dialog with nothing of the send; a bare address
+and a made-up link each say one sentence. Signed in, Keep opens the ordinary Keep dialog. The administrator finds the report among the reports (marked Send), reads the card as reported, pauses the sender with a reason, sees the
+counts, and the sender's Send button says why; resuming brings Send back. A hold (Send's key was lost) shows its warning, needs a tick to clear, and clearing brings Send back.
 Then each fix that came out of review has a scenario of its own, recorded when it fails so one run says which hold: on the page a link opens, signed out the button leads to plain sign-in
 (`/app/signin`, nothing of the card) and says to open the link again, and signed in it opens the Keep dialog from memory, also for the longest address a card carries; a cold load and a second link in the same
 tab register no listener and run none that could read the fragment but the scrubbing (spies on `addEventListener`); in a second tab of the same browser, signing out and in as someone else closes the first tab's open
-Send dialog and leaves none of the first account's addresses or note on its page, the bell of the account that was there is never on the page (even when the bell can't be fetched for the new one), and an administrator's report dialog in the first tab closes when a second administrator signs in over the session in another; each remembered address has a Forget button, a refused request shows its message and is not announced as forgotten, and a slow one is
-announced only once answered, never waiting for the list to be fetched again, which is the only Send query asked for again; a browser alert (a stand-in `Notification`) for a card opens its card; and with Send turned off, and again with no email set up, Settings still lists the addresses to forget and the blocked
+Send dialog and leaves none of the first account's addresses or note on its page, the bell of the account that was there is never on the page (even when the bell can't be fetched for the new one), and an administrator's report dialog in the first tab closes when a second administrator signs in over the session in another; each matching address has a Remove button, a refused request shows its message and is not announced as removed, and a slow one is
+announced only once answered, never waiting for the list to be fetched again, which is the only Send query asked for again; a browser alert (a stand-in `Notification`) for a card says only that something was sent while titles are off, who sent what with them on, and opens its card; and with Send turned off, and again with no email set up, Settings still lists the addresses (in a box that scrolls at 240 pixels, each with ×, and Forget all) and the blocked
 senders to unblock. `PURSS_WEB_DIST=<directory>` runs it against another build of the web app.
 
 ## Browser extension and bookmarklets

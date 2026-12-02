@@ -27,6 +27,11 @@ export function tokenInHistory(state: unknown): string | null {
   return typeof kept === "string" && TOKEN.test(kept) ? kept : null;
 }
 
+/** A history entry's state with the token in it, whatever else the state holds. */
+export function stateWithToken(state: unknown, token: string): Record<string, unknown> {
+  return { ...(typeof state === "object" && state !== null ? state : {}), [STATE_KEY]: token };
+}
+
 export type SentLocation = { pathname: string; search: string; hash: string };
 
 /**
@@ -68,8 +73,7 @@ export type CaptureWindow = {
 export function installCapture(win: CaptureWindow, o: { sentPath: string; holder: ReturnType<typeof createTokenHolder>; start: () => void }): void {
   const take = () => {
     const found = captureFragment(win.location, (url, token) => {
-      const state = win.history.state;
-      win.history.replaceState(token ? { ...(typeof state === "object" && state !== null ? state : {}), [STATE_KEY]: token } : state, "", url);
+      win.history.replaceState(token ? stateWithToken(win.history.state, token) : win.history.state, "", url);
     }, (path) => path === o.sentPath);
     if (found) { o.holder.take(found); return; }
     if (win.location.pathname !== o.sentPath) return;
@@ -81,6 +85,15 @@ export function installCapture(win: CaptureWindow, o: { sentPath: string; holder
   win.addEventListener("popstate", take, true);
   win.addEventListener("hashchange", take, true);
   o.start();
+}
+
+/**
+ * Put the token back into this history entry's state when something else has replaced the state without it: the router does, when it starts
+ * on an entry whose state it doesn't know (it makes one of its own). The address is not touched, and the router is not told.
+ */
+export function keepSentToken(token: string): void {
+  if (typeof window === "undefined" || tokenInHistory(window.history.state) === token) return;
+  History.prototype.replaceState.call(window.history, stateWithToken(window.history.state, token), "");
 }
 
 /** The one place the token is held, for the page that shows the card. */

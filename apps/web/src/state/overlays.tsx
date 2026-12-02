@@ -28,7 +28,7 @@ export type Overlay =
   | { kind: "keep-in"; itemIds: string[] }
   | { kind: "delete-items"; itemIds: string[] }
   | { kind: "publish"; target: PublicationTarget; targetId: string; name: string }
-  /** Share…: the chooser for Send, Publish and Copy link. */
+  /** Share: the chooser for Send, Publish and Copy link. */
   | { kind: "share"; target: ShareTarget }
   /** Send one thing to one address. */
   | { kind: "send"; target: SendTarget }

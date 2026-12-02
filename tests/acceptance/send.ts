@@ -1,10 +1,12 @@
 // Acceptance journey for Send, against the real API serving the built web app and a local SMTP server (no FreshRSS, worker or
-// network): a person sends an item, an Arabic item and a source to another account's address and a published basket to an address with no
+// network): a person sends an item, an Arabic item and a source to another account's address and an item to an address with no
 // account (the emails are read from the mail server), the receiver finds the three cards pinned in the bell and keeps one, looks up a source
-// from another and reports it, and blocks the sender from a card in Arabic, the link in an email is opened signed out (inert until Show, token
-// out of the address, no referrer) and signed in, an administrator reads the report, pauses and resumes the sender, and clears a hold.
+// from another and reports it, and blocks the sender from a card in Arabic, the link in an email shows its card at once (token out of the
+// address and kept in the history entry for a reload, no referrer) signed out and signed in, an administrator reads the report, pauses and
+// resumes the sender, and clears a hold. A basket's Share offers only Publish and Copy published link. Every screen's text is compared with
+// the exact list of words it may show.
 // Run: node tests/acceptance/send.ts (after npm run build). With PURSS_SHOTS=<directory> it also saves a screenshot of every screen
-// (light, dark, phone width and the e-ink display), the accessible tree of the main parts and the emails' HTML there.
+// (light, dark, phone width and the e-ink display), the accessible tree of the main parts, the text each screen shows and the emails' HTML there.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,8 +16,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import type { BrowserContext, Page } from "@playwright/test";
-import { REPORT_REASON_LABELS } from "@purss/domain";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
+import { REPORT_REASON_LABELS, SEND_NOTE_MAX } from "@purss/domain";
 import { app as copy } from "@purss/translations/app";
 import { server as serverCopy } from "@purss/translations/server";
 import { claim, ensureClaimCode } from "../../apps/api/src/auth/accounts.ts";
@@ -43,7 +45,7 @@ async function freePort(): Promise<number> {
   await new Promise((resolve) => srv.close(resolve));
   return port;
 }
-// A name that isn't local: a published page's address has to be a public one to be sent (the server refuses localhost and private addresses).
+// A name that isn't local: an address that is sent has to be a public one (the server refuses localhost and private addresses).
 // The browser is told where the name leads; this journey's own requests use the address itself.
 const PORT = await freePort();
 const HOST = "purss.example.org";
@@ -91,8 +93,8 @@ async function waitFor(what: string, fn: () => Promise<boolean> | boolean, ms = 
   throw new Error(`Timed out waiting for ${what}`);
 }
 
-type Seed = { ann: Person; ben: Person; cleo: Person; longSourceId: string; longTitle: string; longUrl: string; item: string; itemTitle: string; sourceId: string; sourceTitle: string; basketId: string; basketName: string; arabicItem: string; privateItem: string };
-/** Two people with confirmed addresses, one of them with a library, a published basket, a private source and an item in Arabic; an administrator. */
+type Seed = { ann: Person; ben: Person; cleo: Person; longSourceId: string; longTitle: string; longUrl: string; item: string; itemTitle: string; sourceId: string; sourceTitle: string; basketId: string; arabicItem: string; privateItem: string };
+/** Two people with confirmed addresses, one of them with a library, a published basket (which Share offers to manage, not to send), a private source and an item in Arabic; an administrator. */
 function prepare(env: NodeJS.ProcessEnv): Seed {
   const app = createApp(loadConfig(env as Record<string, string>));
   try {
@@ -121,7 +123,7 @@ function prepare(env: NodeJS.ProcessEnv): Seed {
     publicationRow(app, ann, "basket", basket.id, "published", "Ann");
     createBasket(app, ben, { name: "Later", captureMode: "metadata" });
     const itemTitle = app.db.get<{ title: string }>("SELECT title FROM items WHERE id = ?", lib.itemIds[0]!)!.title;
-    return { ann, ben, cleo, longSourceId: longLib.sourceId, longTitle, longUrl, item: lib.itemIds[0]!, itemTitle, sourceId: lib.sourceId, sourceTitle: "Sediment Letters", basketId: basket.id, basketName: "Reading list", arabicItem, privateItem: secret.itemIds[0]! };
+    return { ann, ben, cleo, longSourceId: longLib.sourceId, longTitle, longUrl, item: lib.itemIds[0]!, itemTitle, sourceId: lib.sourceId, sourceTitle: "Sediment Letters", basketId: basket.id, arabicItem, privateItem: secret.itemIds[0]! };
   } finally {
     app.db.close();
   }
@@ -165,6 +167,30 @@ async function ariaOf(locator: ReturnType<Page["locator"]>, name: string): Promi
   return tree;
 }
 
+/**
+ * Every line of text a screen shows, and what its fields show inside them, kept with the screenshots; when the words it may show are given, the
+ * two must be the same, so a hint or a sentence that slips in is a failure of this journey.
+ */
+async function visible(locator: Locator, name: string, expected?: string[]): Promise<string[]> {
+  const read = await locator.evaluate((el) => {
+    const hidden = [...el.querySelectorAll<HTMLElement>(".sr")];
+    const spoken = hidden.map((h) => h.textContent?.trim() ?? "").filter(Boolean);
+    // Text meant only for assistive technology is not shown: it is listed on its own, and the rest is what is on the screen.
+    const was = hidden.map((h) => h.style.display);
+    for (const h of hidden) h.style.display = "none";
+    const shown = (el as HTMLElement).innerText;
+    hidden.forEach((h, i) => { h.style.display = was[i]!; });
+    return { shown, spoken, fields: [...el.querySelectorAll<HTMLInputElement>("input,textarea")].map((f) => f.placeholder).filter(Boolean) };
+  });
+  const lines = read.shown.split("\n").map((l) => l.trim()).filter(Boolean);
+  const all = [...lines, ...read.fields.map((p) => `[placeholder] ${p}`)];
+  if (SHOTS) writeFileSync(path.join(SHOTS, `text-${name}.txt`), `${all.join("\n")}\n${read.spoken.map((l) => `[screen reader only] ${l}`).join("\n")}${read.spoken.length ? "\n" : ""}`);
+  if (expected) assert.deepEqual(all, expected, `${name}: the screen shows exactly its words`);
+  return all;
+}
+/** The lines of a card (its kind, host, title, source and summary), which come from what was sent. */
+const cardLines = async (scope: Locator): Promise<string[]> => (await scope.locator(".sc").first().innerText()).split("\n").map((l) => l.trim()).filter(Boolean);
+
 // ---------- the page
 
 async function signIn(page: Page, email: string): Promise<void> {
@@ -207,25 +233,25 @@ async function confirmIfAsked(page: Page): Promise<void> {
   }
 }
 
-const dialogNamed = (page: Page, name: string) => page.getByRole("dialog", { name });
-/** Open the row's … menu for an item and choose Share…. */
+const dialogNamed = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
+/** Open the row's … menu for an item and choose Share. */
 async function shareItem(page: Page, sourceId: string, title: string): Promise<void> {
   await page.goto(`${origin}/app/s/${sourceId}`);
   const row = page.locator("main .irow").filter({ has: page.locator(".title", { hasText: title }) }).first();
   await row.waitFor();
   await row.getByRole("button", { name: /^Actions for/ }).click();
-  await page.getByRole("menuitem", { name: t.share.menu }).click();
+  await page.getByRole("menuitem", { name: t.share.menu, exact: true }).click();
   await dialogNamed(page, t.share.title).waitFor();
 }
 async function openSend(page: Page): Promise<void> {
-  await dialogNamed(page, t.share.title).getByRole("button", { name: t.share.sendButton }).click();
+  await dialogNamed(page, t.share.title).getByRole("button", { name: t.share.sendButton, exact: true }).click();
   await dialogNamed(page, t.dialog.title).waitFor();
 }
 /** Fill the Send dialog and press Send; returns once the dialog has closed and "Sent" shows. */
 async function sendTo(page: Page, address: string, note: string | null, opts: { shot?: string } = {}): Promise<void> {
   const dialog = dialogNamed(page, t.dialog.title);
-  await dialog.getByRole("combobox", { name: new RegExp(`^${esc(t.dialog.to)}`) }).fill(address);
-  if (note) await dialog.getByRole("textbox", { name: new RegExp(`^${esc(copy.words.noteOptional)}`) }).fill(note);
+  await dialog.getByRole("combobox", { name: t.dialog.to, exact: true }).fill(address);
+  if (note) await dialog.getByRole("textbox", { name: t.dialog.note, exact: true }).fill(note);
   if (opts.shot) { await shoot(page, opts.shot); await einkShot(page, opts.shot); }
   await dialog.getByRole("button", { name: t.dialog.send, exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
@@ -299,35 +325,55 @@ async function main(): Promise<void> {
 
     await shareItem(ann.page, seed.sourceId, seed.itemTitle);
     const share = dialogNamed(ann.page, t.share.title);
-    await share.getByRole("button", { name: t.share.sendButton }).waitFor();
-    await share.getByRole("button", { name: t.share.copyButton }).waitFor();
+    await share.getByRole("button", { name: t.share.sendButton, exact: true }).and(ann.page.locator(":enabled")).waitFor();
+    assert.equal(await ann.page.evaluate(() => document.activeElement?.getAttribute("role")), "dialog", "the chooser itself has focus when it opens, so its title is read first");
+    await visible(share, "share-item", [t.share.title, t.share.sendTitle, t.share.sendButton, t.share.copyTitle.original, t.share.copyButton]);
     assert.equal(await share.getByText(t.share.publishTitle, { exact: true }).count(), 0, "Publish is for baskets and collections only");
-    await share.getByRole("button", { name: t.share.sendButton }).and(ann.page.locator(":enabled")).waitFor();
+    assert.equal(await share.getByRole("button", { name: t.share.sendButton, exact: true }).getAttribute("aria-disabled"), null);
     await ariaOf(share, "share-dialog");
     await shoot(ann.page, "01-share-item");
     await einkShot(ann.page, "01-share-item");
-    // Copy link copies the original's address.
-    await share.getByRole("button", { name: t.share.copyButton }).click();
+    // Copy copies the original's address.
+    await share.getByRole("button", { name: t.share.copyButton, exact: true }).click();
     await ann.page.getByText(t.share.copied, { exact: true }).first().waitFor();
-    assert.match(await ann.page.evaluate(() => (window as unknown as { copied: string }).copied), /^https:\/\/example\.org\/post\/\d+$/, "Copy link copies the original's address");
-    step("Share… on an item offers Send and Copy link; Copy link copies the original address");
+    assert.match(await ann.page.evaluate(() => (window as unknown as { copied: string }).copied), /^https:\/\/example\.org\/post\/\d+$/, "Copy copies the original's address");
+    step("Share on an item is Send and Copy original link, a title and one button each, and Copy copies the original address");
 
     await openSend(ann.page);
     const send = dialogNamed(ann.page, t.dialog.title);
     await send.getByRole("heading", { name: seed.itemTitle }).waitFor();
     assert.equal(await ann.page.evaluate(() => document.activeElement?.getAttribute("role")), "combobox", "the address box has focus when Send opens");
+    await visible(send, "send-dialog", [t.dialog.title, ...(await cardLines(send)), t.dialog.to, t.dialog.note, t.dialog.seen, t.dialog.copyLink, t.dialog.send, `[placeholder] ${t.dialog.toPlaceholder}`, `[placeholder] ${t.dialog.notePlaceholder}`]);
     const dialogTree = await ariaOf(send, "send-dialog");
     assert.match(dialogTree, /combobox "To"/, "the address box is a combobox named To");
-    assert.match(dialogTree, /textbox "Note \(optional\)"/);
-    assert.match(await send.locator(".sd-forward").innerText(), new RegExp(esc(ANN)), "the dialog says which address they see");
+    assert.match(dialogTree, /textbox "Note"/);
+    assert.equal(await send.getByRole("combobox").getAttribute("aria-haspopup"), "grid", "its popup is a grid");
     const sendButton = send.getByRole("button", { name: t.dialog.send, exact: true });
     assert.equal(await sendButton.isDisabled(), true, "Send waits for an address");
     await send.getByRole("combobox").fill("not an address");
     assert.equal(await sendButton.isDisabled(), true, "and for one that could be an address");
     await send.getByRole("combobox").fill("");
+    // The counter is a bare number, and only in the last twenty characters.
+    const noteBox = send.getByRole("textbox", { name: t.dialog.note, exact: true });
+    await noteBox.fill("x".repeat(SEND_NOTE_MAX - 21));
+    assert.equal(await send.locator(".sd-left").count(), 0, "no counter before the last twenty");
+    await noteBox.fill("x".repeat(SEND_NOTE_MAX - 20));
+    assert.equal(await send.locator(".sd-left").innerText(), "20");
+    await noteBox.fill("x".repeat(SEND_NOTE_MAX - 5));
+    assert.equal(await send.locator(".sd-left").innerText(), "5");
+    await noteBox.fill("");
+    // A note with a web address is refused by the server, and its answer is what the dialog says.
+    await send.getByRole("combobox").fill(BEN);
+    await noteBox.fill("Read https://example.org/x");
+    await sendButton.click();
+    await send.getByRole("alert").getByText(serverCopy.send.errors.noteHasAddress).waitFor();
+    assert.equal(await send.isVisible(), true, "the dialog stays, with what was typed");
+    await noteBox.fill("");
+    await send.getByRole("combobox").fill("");
+    const refused = posts.length;
     await sendTo(ann.page, BEN, ENGLISH_NOTE, { shot: "02-send-dialog" });
-    assert.equal(posts.length, 1);
-    step("Send emails an item to one address, says only Sent, and closes");
+    assert.equal(posts.length - refused, 1);
+    step("Send is To, Note and one line; the counter is a bare number in the last twenty; a note with an address gets the server's answer; Send emails an item and closes");
 
     // An item in Arabic, with a note in Arabic.
     await shareItem(ann.page, (await getJson(ann.page, `/api/items/${seed.arabicItem}`)).sourceId as string, ARABIC_TITLE);
@@ -339,8 +385,9 @@ async function main(): Promise<void> {
     // A source, with a double tap on Send: one request.
     await ann.page.goto(`${origin}/app/s/${seed.sourceId}`);
     await ann.page.getByRole("button", { name: new RegExp(`^${esc(copy.pages.listing.manage)}`) }).first().click();
-    await ann.page.getByRole("menuitem", { name: t.share.menu }).click();
+    await ann.page.getByRole("menuitem", { name: t.share.menu, exact: true }).click();
     await dialogNamed(ann.page, t.share.title).waitFor();
+    await visible(dialogNamed(ann.page, t.share.title), "share-source", [t.share.title, t.share.sendTitle, t.share.sendButton, t.share.copyTitle.original, t.share.copyButton]);
     await shoot(ann.page, "04-share-source");
     await openSend(ann.page);
     const before = posts.length;
@@ -348,68 +395,92 @@ async function main(): Promise<void> {
     await dialogNamed(ann.page, t.dialog.title).getByRole("button", { name: t.dialog.send, exact: true }).dblclick();
     await dialogNamed(ann.page, t.dialog.title).waitFor({ state: "hidden" });
     assert.equal(posts.length - before, 1, "a double tap on Send is one request");
-    step("Share… is in a source's Manage menu; a double tap on Send sends once");
+    step("Share is in a source's Manage menu; a double tap on Send sends once");
 
-    // A published basket: Share offers Publish (to manage it) and Send; the address box suggests, and forgets.
+    // A published basket: Share offers Manage and Copy published link, and nothing to send.
     await ann.page.goto(`${origin}/app/b/${seed.basketId}`);
-    await ann.page.getByRole("button", { name: t.share.menu }).click();
+    await ann.page.getByRole("button", { name: t.share.menu, exact: true }).click();
     const basketShare = dialogNamed(ann.page, t.share.title);
-    await basketShare.getByText(t.share.publishTitle, { exact: true }).waitFor();
-    await basketShare.getByRole("button", { name: t.share.manageButton }).waitFor();
-    await basketShare.getByRole("button", { name: t.share.sendButton }).and(ann.page.locator(":enabled")).waitFor();
+    await basketShare.getByRole("button", { name: t.share.manageButton, exact: true }).waitFor();
+    await visible(basketShare, "share-basket", [t.share.title, t.share.publishTitle, t.share.manageButton, t.share.copyTitle.published, t.share.copyButton]);
+    assert.equal(await basketShare.getByRole("button", { name: t.share.sendButton, exact: true }).count(), 0, "a basket is not sent");
     await shoot(ann.page, "05-share-basket");
+    await einkShot(ann.page, "05-share-basket");
+    await basketShare.getByRole("button", { name: t.share.copyButton, exact: true }).click();
+    await ann.page.getByText(t.share.copied, { exact: true }).first().waitFor();
+    assert.ok((await ann.page.evaluate(() => (window as unknown as { copied: string }).copied)).startsWith(`${origin}/p/`), "Copy copies the published page's address");
+    await ann.page.keyboard.press("Escape");
+    step("a published basket's Share is Publish (Manage) and Copy published link, with no Send");
+
+    // The address box: nothing on focus; matching addresses as rows with a Remove button; the keys; Shift+Delete removes.
+    await shareItem(ann.page, seed.sourceId, seed.itemTitle);
     await openSend(ann.page);
     const sendsSoFar = posts.length;
     const box = dialogNamed(ann.page, t.dialog.title).getByRole("combobox");
+    await box.focus();
+    await ann.page.keyboard.press("ArrowDown");
+    assert.equal(await ann.page.getByRole("grid").count(), 0, "no list on focus or on an arrow key with nothing typed, though addresses are remembered");
     await box.fill("be");
-    const list = ann.page.getByRole("listbox", { name: t.combo.listLabel });
-    await list.waitFor();
-    assert.deepEqual(await list.getByRole("option").allInnerTexts(), [BEN], "the address typed before is suggested");
+    const grid = ann.page.getByRole("grid", { name: t.combo.listLabel });
+    await grid.waitFor();
+    await visible(grid, "address-autofill", [BEN, t.combo.remove]);
     assert.equal(await box.getAttribute("aria-expanded"), "true");
     assert.equal(await box.getAttribute("aria-autocomplete"), "list");
-    assert.equal(await box.getAttribute("aria-controls"), await list.getAttribute("id"), "the combobox names its list");
-    assert.match(await ariaOf(list, "address-suggestions"), /listbox "Addresses you have sent to"[^]*option "ben@example\.test"/, "each suggestion is an option in a named list");
+    assert.equal(await box.getAttribute("aria-controls"), await grid.getAttribute("id"), "the combobox names its popup");
+    assert.match(await ariaOf(grid, "address-suggestions"), /grid "Addresses you have sent to"[^]*gridcell "ben@example\.test"[^]*button "Remove ben@example\.test"/, "each suggestion is a row of its address and a real Remove button");
     await shoot(ann.page, "06-address-suggestions");
+    await einkShot(ann.page, "06-address-suggestions");
     await ann.page.keyboard.press("Escape");
-    await list.waitFor({ state: "hidden" });
+    await grid.waitFor({ state: "hidden" });
     await dialogNamed(ann.page, t.dialog.title).waitFor();
-    step("Esc closes the suggestions first, and the dialog stays");
+    step("nothing shows on focus; matches appear as rows (a grid popup) as one types; Esc closes them first, and the dialog stays");
     await ann.page.keyboard.press("ArrowDown");
-    await list.waitFor();
-    assert.equal(await list.getByRole("option", { selected: true }).innerText(), BEN, "the arrow key opens the list again with the first suggestion highlighted");
-    assert.ok(await box.getAttribute("aria-activedescendant"), "the highlighted suggestion is the active descendant");
+    await grid.waitFor();
+    const activeLabel = () => ann.page.evaluate(() => { const el = document.getElementById(document.activeElement?.getAttribute("aria-activedescendant") ?? ""); return el ? (el.getAttribute("aria-label") ?? el.textContent) : null; });
+    assert.equal(await activeLabel(), BEN, "the arrow key opens the list again with the first address highlighted");
+    assert.equal(await ann.page.evaluate(() => document.activeElement?.getAttribute("role")), "combobox", "focus stays in the field");
+    await ann.page.keyboard.press("ArrowRight");
+    assert.equal(await activeLabel(), t.combo.removeOne(BEN), "Right reaches the row's Remove button");
+    await ann.page.keyboard.press("ArrowLeft");
+    assert.equal(await activeLabel(), BEN);
     await ann.page.keyboard.press("Enter");
-    assert.equal(await box.inputValue(), BEN, "Enter chooses the suggestion and sends nothing");
+    assert.equal(await box.inputValue(), BEN, "Enter on the address chooses it and sends nothing");
     assert.equal(await dialogNamed(ann.page, t.dialog.title).isVisible(), true);
     assert.equal(posts.length, sendsSoFar, "Enter sent nothing");
     await box.fill("be");
-    await list.waitFor();
+    await grid.waitFor();
     await ann.page.keyboard.press("ArrowDown");
     await ann.page.keyboard.press("Shift+Delete");
-    await list.waitFor({ state: "hidden" });
-    await ann.page.getByText(t.combo.forgot(BEN), { exact: false }).first().waitFor({ state: "attached" });
-    await waitFor("Ben to be forgotten", async () => !(((await getJson(ann.page, "/api/sends/people")).people as { address: string }[])).some((p) => p.address === BEN));
+    await grid.waitFor({ state: "hidden" });
+    await ann.page.getByText(t.combo.removed(BEN), { exact: false }).first().waitFor({ state: "attached" });
+    await waitFor("Ben to be removed", async () => !(((await getJson(ann.page, "/api/sends/people")).people as { address: string }[])).some((p) => p.address === BEN));
     // To an address with no account.
     await box.fill(CAROL);
     await dialogNamed(ann.page, t.dialog.title).getByRole("button", { name: t.dialog.send, exact: true }).click();
     await dialogNamed(ann.page, t.dialog.title).waitFor({ state: "hidden" });
-    step("the address box is a keyboard-operable combobox: arrows, Enter, Shift+Delete forgets, Esc closes; a published page goes to an address with no account");
+    step("the address box works with the keys: arrows, Right to Remove, Enter chooses, Shift+Delete removes; an item goes to an address with no account");
 
     // A private source can't be sent, and says why.
     assert.equal((await getJson(ann.page, `/api/sends/targets/item/${seed.privateItem}`)).blocked, "private");
+    // A published page isn't a kind of thing that is sent.
+    assert.equal(await ann.page.evaluate(async (id) => (await fetch(`/api/sends/targets/publication/${id}`)).status, seed.basketId), 400);
 
     // Offline: nothing is kept to send later.
     await shareItem(ann.page, seed.sourceId, seed.itemTitle);
     await ann.context.setOffline(true);
     await ann.page.evaluate(() => window.dispatchEvent(new Event("offline")));
-    await dialogNamed(ann.page, t.share.title).getByText(t.share.why.offline).waitFor();
-    assert.equal(await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton }).isDisabled(), true);
+    const offlineSend = dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton, exact: true });
+    await offlineSend.and(ann.page.locator('[aria-disabled="true"]')).waitFor();
+    assert.equal(await offlineSend.getAttribute("title"), t.share.why.offline, "why is the button's tooltip");
+    assert.equal(await offlineSend.getAttribute("aria-description"), t.share.why.offline, "and its description");
+    assert.equal(await dialogNamed(ann.page, t.share.title).getByText(t.share.why.offline).count(), 0, "and not a sentence in the chooser");
+    await visible(dialogNamed(ann.page, t.share.title), "share-offline", [t.share.title, t.share.sendTitle, t.share.sendButton, t.share.copyTitle.original, t.share.copyButton]);
     await shoot(ann.page, "07-share-offline");
     await ann.context.setOffline(false);
     await ann.page.evaluate(() => window.dispatchEvent(new Event("online")));
-    await dialogNamed(ann.page, t.share.title).getByText(t.share.why.offline).waitFor({ state: "hidden" });
+    await offlineSend.and(ann.page.locator(":not([aria-disabled])")).waitFor();
     await ann.page.keyboard.press("Escape");
-    step("offline, Share says so and Send is off; online again it comes back");
+    step("offline, the Send button is unavailable and says why as its tooltip; online again it comes back");
 
     // ---------- the emails
     await waitFor("four emails", () => sink.received.length >= 4, 30_000);
@@ -429,22 +500,37 @@ async function main(): Promise<void> {
       writeFileSync(path.join(SHOTS, "email-item.html"), htmlOf(toBen[0]!));
       writeFileSync(path.join(SHOTS, "email-item.txt"), textOf(toBen[0]!));
       writeFileSync(path.join(SHOTS, "email-arabic.html"), htmlOf(toArabic));
-      writeFileSync(path.join(SHOTS, "email-page-no-account.html"), htmlOf(toCarol));
+      writeFileSync(path.join(SHOTS, "email-item-no-account.html"), htmlOf(toCarol));
       const mailPage = await browser.newPage({ viewport: { width: 700, height: 900 } });
-      for (const [file, m] of [["email-item", toBen[0]!], ["email-arabic", toArabic], ["email-page-no-account", toCarol]] as const) {
+      for (const [file, m] of [["email-item", toBen[0]!], ["email-arabic", toArabic], ["email-item-no-account", toCarol]] as const) {
         await mailPage.setContent(htmlOf(m));
         await mailPage.screenshot({ path: path.join(SHOTS, `${file}.png`), fullPage: true });
       }
       await mailPage.close();
     }
-    step("the emails: fixed subject, sender's name and address, Reply-To, note, one per send");
+    // The footer is one line, and the email explains nothing about itself.
+    const footer = `Sent with PURSS · ${serverCopy.send.mail.footer.stop} · ${serverCopy.send.mail.footer.report}`;
+    for (const m of [...toBen, toCarol]) {
+      const words = htmlOf(m).replace(/<style[^]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      assert.ok(words.endsWith(footer), `the email ends with "${footer}"`);
+      assert.ok(textOf(m).replace(/\r\n/g, "\n").includes(`Sent with PURSS\n\n${serverCopy.send.mail.footer.stop}:\n${origin}/send/optout/`), "the text part has the same footer, its links on their own lines");
+      for (const gone of ["Reply to this email", "chose to send you this", "mailing list", "didn't check it", "forward this email"]) assert.ok(!words.includes(gone) && !textOf(m).includes(gone), `no "${gone}"`);
+      assert.deepEqual([...htmlOf(m).matchAll(/<a href="[^"]*\/send\/(optout|report)\/[^"]*"[^>]*>([^<]*)<\/a>/g)].map((x) => x[2]), [serverCopy.send.mail.footer.stop, serverCopy.send.mail.footer.report], "the last two are the links");
+    }
+    step("the emails: fixed subject, sender's name and address, Reply-To, note, one per send, and the footer \"Sent with PURSS · Stop these emails · Report\"");
 
     // ---------- the receiver
     const ben = await newPerson(browser, BEN);
     await ben.page.getByRole("button", { name: /^Notifications/ }).click();
     const bell = ben.page.getByRole("dialog", { name: copy.words.notifications });
-    await bell.getByText(copy.shell.notifications.sentWaiting).waitFor();
+    await bell.locator(".notif-list.pinned li").first().waitFor();
     assert.equal(await bell.locator(".notif-list.pinned li").count(), 3, "the three cards wait at the top of the bell");
+    assert.equal(await bell.locator(".notif-list.pinned").getAttribute("aria-label"), copy.shell.notifications.sentWaiting, "the group is named for assistive technology");
+    assert.equal(await bell.getByText(copy.shell.notifications.sentWaiting).count(), 0, "and has no heading of words");
+    const waiting = await bell.locator(".notif-list.pinned li").allInnerTexts();
+    for (const [type, body] of [["article", "Tidal flats part 1"], ["article", ARABIC_TITLE], ["source", seed.sourceTitle]] as const) {
+      assert.ok(waiting.some((entry) => entry.includes(serverCopy.send.notification.title("Ann Archer", type)) && entry.includes(body)), `a card says "${serverCopy.send.notification.title("Ann Archer", type)}" and the full title ${body}`);
+    }
     await shoot(ben.page, "08-bell-cards");
     await einkShot(ben.page, "08-bell-cards");
     // Mark all as seen never removes a card.
@@ -459,6 +545,8 @@ async function main(): Promise<void> {
     await card.getByText("Ann Archer").waitFor();
     await card.getByText(ANN).waitFor();
     await card.getByText(ENGLISH_NOTE).waitFor();
+    assert.equal(await card.getByText("Their note").count() + (await card.getByText(/^From$/).count()), 0, "the sender and the note speak for themselves: no label over them");
+    await visible(card, "sent-card", [t.received.title, `Ann Archer ${ANN}`, ENGLISH_NOTE, ...(await cardLines(card)), copy.words.keep, copy.words.openOriginal, t.received.remove, t.received.block, t.received.report, copy.words.close]);
     const keep = card.getByRole("button", { name: copy.words.keep, exact: true });
     assert.equal(await ben.page.evaluate(() => document.activeElement?.id), "rc-first", "the main button has focus when the card opens");
     const cardTree = await ariaOf(card, "sent-card");
@@ -499,6 +587,8 @@ async function main(): Promise<void> {
     await ben.page.keyboard.press("Escape");
     await openCardOf(ben.page, "source");
     await card.getByRole("button", { name: t.received.report, exact: true }).click();
+    assert.equal(await card.getByRole("radio").count(), 5, "five reasons");
+    assert.equal(await card.getByText(REPORT_REASON_LABELS.copyright, { exact: true }).count(), 0, "copyright is not among them: what is sent is a link");
     const reasonLabel = REPORT_REASON_LABELS.spam;
     await card.getByRole("radio", { name: reasonLabel }).check({ force: true }).catch(async () => { await card.getByText(reasonLabel, { exact: true }).click(); });
     await card.getByLabel(t.received.reportForm.details).fill("This is not something I asked for.");
@@ -528,8 +618,10 @@ async function main(): Promise<void> {
     const blocked = settings.getByRole("list", { name: t.settings.blocked });
     await blocked.getByText("Ann Archer").waitFor();
     await settings.getByText(t.settings.receive).scrollIntoViewIfNeeded();
+    const sendPart = settings.locator("fieldset").filter({ hasText: t.settings.receive }).last();
+    await visible(sendPart, "settings-send", [t.settings.title, t.settings.receive, t.settings.remember, t.settings.blocked, `Ann Archer ${ANN}`, t.settings.unblock]);
     await shoot(ben.page, "15-settings-send");
-    const receive = settings.getByRole("checkbox", { name: new RegExp(`^${esc(t.settings.receive)}`) });
+    const receive = settings.getByRole("checkbox", { name: t.settings.receive, exact: true });
     assert.equal(await receive.isChecked(), true);
     await settings.locator("label.chk", { hasText: t.settings.receive }).click();
     await waitFor("receiving off", async () => (await getJson(ben.page, "/api/preferences")).notifications.include.sent === false);
@@ -537,7 +629,7 @@ async function main(): Promise<void> {
     await waitFor("receiving on", async () => (await getJson(ben.page, "/api/preferences")).notifications.include.sent === true);
     await blocked.getByRole("button", { name: t.settings.unblockOne("Ann Archer") }).click();
     await ben.page.getByText(t.settings.unblocked).first().waitFor();
-    step("Settings: cards on or off, and blocked senders with Unblock");
+    step("Settings: two switches, and blocked senders as rows with Unblock, with no sentence under any of them");
 
     // ---------- the link in an email
     const token = tokenOf(toBen[0]!);
@@ -546,33 +638,44 @@ async function main(): Promise<void> {
     const requests: { url: string; method: string; referer: string | undefined; body: string | null }[] = [];
     page.on("request", (r) => requests.push({ url: r.url(), method: r.method(), referer: r.headers().referer, body: r.postData() }));
     await page.goto(`${origin}/app/sent#${token}`);
-    await page.getByRole("button", { name: t.page.show, exact: true }).waitFor();
-    assert.equal(new URL(page.url()).hash, "", "the token was taken out of the address");
-    assert.equal(requests.some((r) => r.url.includes("/api/sends/preview")), false, "nothing is asked of the server until Show is pressed");
-    assert.equal(requests.some((r) => r.url.includes(token)), false, "no request carries the token in its address");
-    await shoot(page, "16-sent-page-inert");
-    await ariaOf(page.locator("main"), "sent-page-inert");
-    await page.getByRole("button", { name: t.page.show, exact: true }).click();
+    // The card is there at once: nothing to press first.
     await page.getByText("Ann Archer").waitFor();
+    assert.equal(new URL(page.url()).hash, "", "the token was taken out of the address");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "sp-h", "focus moves to the heading when the card is shown");
+    assert.equal(requests.some((r) => r.url.includes(token)), false, "no request carries the token in its address");
     await ariaOf(page.locator("main"), "sent-page-shown");
     const preview = requests.find((r) => r.url.includes("/api/sends/preview"))!;
     assert.equal(preview.method, "POST");
     assert.ok(!preview.referer, "the preview request sends no referrer");
-    assert.deepEqual(JSON.parse(preview.body!), { token }, "the token travels in the body, once");
+    assert.deepEqual(JSON.parse(preview.body!), { token }, "the token travels in the body");
+    assert.equal(requests.filter((r) => r.url.includes("/api/sends/preview")).length, 1, "in one request");
     const storage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
-    assert.equal(storage.includes(token), false, "the token is stored nowhere");
+    assert.equal(storage.includes(token), false, "the token is stored in no storage and no cookie");
+    assert.equal(await page.evaluate((x) => (history.state as Record<string, unknown> | null)?.purssSentToken === x, token), true, "it is kept in the history entry's state, for a reload of this tab");
     await page.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
-    await shoot(page, "17-sent-page-shown");
-    await einkShot(page, "17-sent-page-shown");
+    await visible(page.locator("main"), "sent-page-signed-out", [t.page.brand, t.page.title, `Ann Archer ${ANN}`, ENGLISH_NOTE, ...(await cardLines(page.locator("main"))), t.page.openOriginal, t.page.signInToKeep, t.page.signInToFollowSource, t.page.signedOutHint]);
+    assert.equal(await page.getByText("Anyone who has this link").count() + (await page.getByText("Sent by").count()) + (await page.getByText("Their note").count()), 0, "no sentence about forwarding, and no label over the sender or the note");
+    await shoot(page, "16-sent-page");
+    await einkShot(page, "16-sent-page");
+    // A reload of the same tab shows the card again, with the address still holding nothing.
     await page.reload();
-    await page.getByText(t.page.noLink).waitFor();
-    await shoot(page, "18-sent-page-reloaded");
+    await page.getByText("Ann Archer").waitFor();
+    assert.equal(new URL(page.url()).hash, "");
+    assert.equal(requests.filter((r) => r.url.includes("/api/sends/preview")).length, 2, "the reload asks again with the token it kept");
+    assert.equal(requests.some((r) => r.url.includes(token)), false, "and no request carries the token in its address");
+    assert.equal(await page.getByText(t.page.noLink).count(), 0);
+    // With no token at all (a fresh tab on the bare address) it says to open the link in the email again.
+    const bare = await (await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" })).newPage();
+    await bare.goto(`${origin}/app/sent`);
+    await bare.getByText(t.page.noLink).waitFor();
+    await visible(bare.locator("main"), "sent-page-no-link", [t.page.brand, t.page.title, t.page.noLink]);
+    await shoot(bare, "18-sent-page-no-link");
+    await bare.context().close();
     await page.goto(`${origin}/app/sent#${"B".repeat(43)}`);
-    await page.getByRole("button", { name: t.page.show, exact: true }).click();
     await page.getByText(t.page.expired).waitFor();
+    await visible(page.locator("main"), "sent-page-expired", [t.page.brand, t.page.title, t.page.expired]);
     await shoot(page, "19-sent-page-expired");
-    step("/app/sent: token out of the address, inert until Show, one POST with no referrer, nothing stored; a bad link says one sentence");
+    step("/app/sent: the card at once, token out of the address and kept in the history entry for a reload, one POST with no referrer, nothing stored; no token or a bad one says one sentence");
 
     // ---------- the administrator
     const admin = await newPerson(browser, OPERATOR);
@@ -602,17 +705,19 @@ async function main(): Promise<void> {
 
     // A paused sender sees why, at Share.
     await shareItem(ann.page, seed.sourceId, seed.itemTitle);
-    await dialogNamed(ann.page, t.share.title).getByText(t.share.why.paused).waitFor();
-    assert.equal(await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton }).isDisabled(), true);
+    const pausedSend = dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton, exact: true });
+    await pausedSend.and(ann.page.locator('[aria-disabled="true"]')).waitFor();
+    assert.equal(await pausedSend.getAttribute("title"), t.share.why.paused, "the reason is the button's tooltip");
+    assert.equal(await dialogNamed(ann.page, t.share.title).getByText(t.share.why.paused).count(), 0, "and no sentence of the chooser");
     await shoot(ann.page, "24-share-paused");
     await ann.page.keyboard.press("Escape");
     await row.getByRole("button", { name: t.admin.senders.resumeOne("Ann Archer") }).click();
     await confirmIfAsked(admin.page);
     await admin.page.getByText(t.admin.senders.resumed("Ann Archer")).first().waitFor();
     await shareItem(ann.page, seed.sourceId, seed.itemTitle);
-    await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton }).and(ann.page.locator(":enabled")).waitFor();
+    await dialogNamed(ann.page, t.share.title).getByRole("button", { name: t.share.sendButton, exact: true }).and(ann.page.locator(":not([aria-disabled])")).waitFor();
     await ann.page.keyboard.press("Escape");
-    step("a paused sender is told at Share; resuming brings Send back");
+    step("a paused sender's Send button says why as its tooltip; resuming brings Send back");
 
     // ---------- a hold, and clearing it
     await stopApi();
@@ -626,6 +731,7 @@ async function main(): Promise<void> {
     await admin.page.getByRole("button", { name: t.admin.tab, exact: true }).click();
     const holdGroup = admin.page.getByRole("group", { name: t.admin.hold.title });
     await holdGroup.waitFor();
+    await holdGroup.getByText(t.admin.hold.warning).waitFor();
     assert.equal(await holdGroup.getByRole("button", { name: t.admin.hold.clear }).isDisabled(), true, "clearing needs the tick");
     await shoot(admin.page, "25-admin-hold");
     await holdGroup.getByRole("checkbox").check({ force: true }).catch(async () => { await holdGroup.locator("label.chk").click(); });
@@ -643,18 +749,16 @@ async function main(): Promise<void> {
       const out = await quietContext();
       const p = await out.newPage();
       await p.goto(`${origin}/app/sent#${token}`);
-      await p.getByRole("button", { name: t.page.show, exact: true }).click();
       const signInLink = p.getByRole("link", { name: t.page.signInToKeep });
       assert.equal(await signInLink.getAttribute("href"), "/app/signin", "the sign-in link carries nothing of the card");
       await p.getByText(t.page.signedOutHint).waitFor();
       const followSource = p.getByRole("link", { name: t.page.signInToFollowSource });
       assert.equal(await followSource.getAttribute("href"), "/app/signin", "signed out, an item's second action, following its source, is there too, through the same plain sign-in link");
       await p.getByRole("link", { name: new RegExp(`^${esc(t.page.openOriginal)}`) }).waitFor();
-      await shoot(p, "17b-sent-page-signed-out");
+      await shoot(p, "17-sent-page-signed-out");
       await out.close();
 
       await ben.page.goto(`${origin}/app/sent#${token}`);
-      await ben.page.getByRole("button", { name: t.page.show, exact: true }).click();
       await ben.page.getByRole("button", { name: t.page.keep, exact: true }).click();
       const keepDialog = dialogNamed(ben.page, copy.words.keepThisPage);
       await keepDialog.waitFor();
@@ -669,7 +773,6 @@ async function main(): Promise<void> {
       await sendTo(ann.page, DAVE, null);
       const longToken = tokenOf(await mailFor(sink, DAVE));
       await ben.page.goto(`${origin}/app/sent#${longToken}`);
-      await ben.page.getByRole("button", { name: t.page.show, exact: true }).click();
       await ben.page.getByRole("button", { name: t.page.keep, exact: true }).click();
       await dialogNamed(ben.page, copy.words.keepThisPage).getByText(seed.longUrl.slice(0, 60), { exact: false }).waitFor();
       await ben.page.keyboard.press("Escape");
@@ -683,9 +786,9 @@ async function main(): Promise<void> {
       await shareItem(tabA, seed.sourceId, seed.itemTitle);
       await openSend(tabA);
       const dlg = dialogNamed(tabA, t.dialog.title);
-      await dlg.getByRole("textbox", { name: new RegExp(`^${esc(copy.words.noteOptional)}`) }).fill("A note only Ann should see");
+      await dlg.getByRole("textbox", { name: t.dialog.note, exact: true }).fill("A note only Ann should see");
       await dlg.getByRole("combobox").fill("ca");
-      await tabA.getByRole("listbox", { name: t.combo.listLabel }).getByText(CAROL).waitFor();
+      await tabA.getByRole("grid", { name: t.combo.listLabel }).getByText(CAROL).waitFor();
       // Another tab of the same browser: sign out, then in as Ben.
       const tabB = await ctx.newPage();
       opened.push(tabB);
@@ -703,8 +806,9 @@ async function main(): Promise<void> {
       await tabA.goto(`${origin}/app/?dialog=settings`);
       const settingsA = dialogNamed(tabA, copy.words.settings);
       await settingsA.getByRole("button", { name: copy.dialogs.settings.dialog.tabs.notifications, exact: true }).click();
-      await settingsA.getByText(t.settings.addresses).waitFor();
+      await settingsA.getByText(t.settings.receive).waitFor();
       assert.equal(await settingsA.getByText(CAROL).count(), 0, "Ben's Settings hold none of Ann's addresses");
+      assert.equal(await settingsA.getByText(t.settings.addresses).count(), 0, "and no list of addresses at all: he has sent to none");
       await ctx.close();
     });
 
@@ -770,7 +874,7 @@ async function main(): Promise<void> {
       await ctx.close();
     });
 
-    await scenario("F2: no code but the scrubbing runs while the address still has its fragment, on a cold load and on a second link in the same tab", async () => {
+    await scenario("F2: no code but the scrubbing runs while the address still has its fragment, on a cold load and on a second link in the same tab (which shows its own card)", async () => {
       const ctx = await quietContext();
       await ctx.addInitScript(() => {
         const log = { registered: [] as { type: string; capture: boolean; hash: string }[], fired: [] as { type: string; capture: boolean; hash: string }[] };
@@ -788,7 +892,7 @@ async function main(): Promise<void> {
       });
       const p = await ctx.newPage();
       await p.goto(`${origin}/app/sent#${token}`);
-      await p.getByRole("button", { name: t.page.show, exact: true }).waitFor();
+      await p.getByText("Ann Archer").waitFor();
       const spy = () => p.evaluate(() => (window as unknown as { __spy: { registered: { type: string; capture: boolean; hash: string }[]; fired: { type: string; capture: boolean; hash: string }[] } }).__spy);
       const registeredEarly = (await spy()).registered.filter((r) => r.hash !== "" && !(r.capture && (r.type === "popstate" || r.type === "hashchange")));
       assert.deepEqual(registeredEarly, [], "on a cold load nothing else registered a listener while the address had its fragment");
@@ -799,57 +903,62 @@ async function main(): Promise<void> {
       assert.ok(fired.length > 0, "the router's own listeners ran");
       assert.deepEqual(fired.filter((f) => f.hash !== ""), [], "and none of them saw the fragment of the second link");
       assert.equal(new URL(p.url()).hash, "");
-      await p.getByRole("button", { name: t.page.show, exact: true }).click();
       await p.getByText(ARABIC_NOTE).waitFor();
       await ctx.close();
     });
 
-    await scenario("F5: each remembered address has a Forget button of its own, and what is said is what the server answered", async () => {
+    await scenario("F5: each matching address has a Remove button of its own, by pointer or by key, and what is said is what the server answered", async () => {
       await shareItem(ann.page, seed.sourceId, seed.itemTitle);
       await openSend(ann.page);
       const dlg = dialogNamed(ann.page, t.dialog.title);
-      await dlg.getByText(t.combo.manage, { exact: true }).click();
-      const forgetCarol = dlg.getByRole("button", { name: t.combo.forgetOne(CAROL) });
-      await forgetCarol.waitFor();
-      await shoot(ann.page, "26-address-forget");
+      const field = dlg.getByRole("combobox");
+      await field.fill("ca");
+      const rows = ann.page.getByRole("grid", { name: t.combo.listLabel });
+      const removeCarol = rows.getByRole("button", { name: t.combo.removeOne(CAROL) });
+      await removeCarol.waitFor();
+      assert.equal(await removeCarol.innerText(), t.combo.remove, "the button is a small ×");
+      await shoot(ann.page, "26-address-remove");
       const people = "**/api/sends/people/*";
       await ann.page.route(people, (route) => (route.request().method() === "DELETE"
         ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "boom", message: "Couldn't forget that just now." } }) } as never)
         : route.continue()));
-      await forgetCarol.click();
+      await removeCarol.click();
       await dlg.getByRole("alert").getByText("Couldn't forget that just now.").waitFor();
-      assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).count(), 0, "a failure is not announced as forgotten");
-      assert.ok(await forgetCarol.isVisible(), "the address is still listed");
+      assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.removed(CAROL) }).count(), 0, "a failure is not announced as removed");
+      assert.equal(await field.inputValue(), "ca", "the click did not choose the address");
+      assert.equal(await ann.page.evaluate(() => document.activeElement?.getAttribute("role")), "combobox", "focus stayed in the field");
+      assert.ok(await removeCarol.isVisible(), "the address is still listed");
       await ann.page.unroute(people);
       await ann.page.route(people, async (route) => { await new Promise((r) => setTimeout(r, 800)); await route.continue(); });
-      await forgetCarol.focus();
+      await ann.page.keyboard.press("ArrowDown");
+      await ann.page.keyboard.press("ArrowRight");
       await ann.page.keyboard.press("Enter");
       await ann.page.waitForTimeout(300);
-      assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).count(), 0, "nothing is said before the server has answered");
-      await dlg.locator('[role="status"]', { hasText: t.combo.forgot(CAROL) }).waitFor();
-      await forgetCarol.waitFor({ state: "hidden" });
+      assert.equal(await dlg.locator('[role="status"]', { hasText: t.combo.removed(CAROL) }).count(), 0, "nothing is said before the server has answered");
+      await dlg.locator('[role="status"]', { hasText: t.combo.removed(CAROL) }).waitFor();
+      await rows.waitFor({ state: "hidden" });
       await ann.page.unroute(people);
       await ann.page.keyboard.press("Escape");
     });
 
-    await scenario("G1: Forget is announced when the DELETE answers, and only this account's remembered addresses are asked for again", async () => {
+    await scenario("G1: Remove is announced when the DELETE answers, and only this account's remembered addresses are asked for again", async () => {
       await shareItem(ann.page, seed.sourceId, seed.itemTitle);
       await openSend(ann.page);
       await sendTo(ann.page, ERIN, null);
       await shareItem(ann.page, seed.sourceId, seed.itemTitle);
       await openSend(ann.page);
       const dlg = dialogNamed(ann.page, t.dialog.title);
-      await dlg.getByText(t.combo.manage, { exact: true }).click();
-      const forgetErin = dlg.getByRole("button", { name: t.combo.forgetOne(ERIN) });
-      await forgetErin.waitFor();
+      await dlg.getByRole("combobox").fill("er");
+      const removeErin = ann.page.getByRole("grid", { name: t.combo.listLabel }).getByRole("button", { name: t.combo.removeOne(ERIN) });
+      await removeErin.waitFor();
       const people = "**/api/sends/people";
       // The list of addresses is slow to come back: what is said about the DELETE must not wait for it.
       await ann.page.route(people, async (route) => { if (route.request().method() === "GET") await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
       const asked: string[] = [];
       const note = (r: { method(): string; url(): string }) => { const u = new URL(r.url()); if (r.method() === "GET" && u.pathname.startsWith("/api/sends/")) asked.push(u.pathname); };
       ann.page.on("request", note);
-      await forgetErin.click();
-      await dlg.locator('[role="status"]', { hasText: t.combo.forgot(ERIN) }).waitFor({ timeout: 1500 });
+      await removeErin.click();
+      await dlg.locator('[role="status"]', { hasText: t.combo.removed(ERIN) }).waitFor({ timeout: 1500 });
       await ann.page.waitForTimeout(3500);
       ann.page.off("request", note);
       assert.deepEqual([...new Set(asked)], ["/api/sends/people"], "afterwards only the remembered addresses are asked for again, not the status or what would be sent");
@@ -881,20 +990,38 @@ async function main(): Promise<void> {
       await openSend(ann.page);
       await sendTo(ann.page, CLEO, null);
       await cleo.page.waitForFunction(() => ((window as unknown as { __alerts?: unknown[] }).__alerts ?? []).length > 0, undefined, { timeout: 20_000 });
+      const alerts = () => cleo.page.evaluate(() => (window as unknown as { __alerts: { title: string; options?: { body?: string } }[] }).__alerts.map((a) => [a.title, a.options?.body ?? null]));
+      assert.deepEqual((await alerts())[0], [t.alert.anonymous, null], "with previews off the alert says only that something was sent: nothing of the sender or the thing");
       await cleo.page.evaluate(() => (window as unknown as { __alerts: { onclick: () => void }[] }).__alerts[0]!.onclick());
       const opened = dialogNamed(cleo.page, t.received.title);
       await opened.waitFor({ timeout: 5000 });
       await opened.getByText("Ann Archer").waitFor();
+      await cleo.page.keyboard.press("Escape");
+      // With previews on it is the bell's own words: who sent what, and the full title.
+      await cleo.page.evaluate(async () => {
+        const session = await (await fetch("/api/session")).json();
+        const prefs = await (await fetch("/api/preferences")).json();
+        await fetch("/api/preferences", { method: "PATCH", headers: { "content-type": "application/json", "x-purss-csrf": session.csrf }, body: JSON.stringify({ notifications: { ...prefs.notifications, previews: true } }) });
+      });
+      await cleo.page.reload();
+      await cleo.page.getByRole("button", { name: /^Notifications/ }).waitFor();
+      await shareItem(ann.page, seed.sourceId, seed.itemTitle);
+      await openSend(ann.page);
+      await sendTo(ann.page, CLEO, null);
+      await cleo.page.waitForFunction(() => ((window as unknown as { __alerts?: unknown[] }).__alerts ?? []).length > 0, undefined, { timeout: 20_000 });
+      assert.deepEqual((await alerts()).at(-1), [serverCopy.send.notification.title("Ann Archer", "article"), "Tidal flats part 1"], "with previews on: who sent what, and the full title");
       await cleo.context.close();
     });
 
-    await scenario("F6: Forget, Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
+    await scenario("F6: the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
       await stopApi();
       {
         const seeded = createApp(loadConfig(env as Record<string, string>));
         try {
           seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_1', ?, 'one@example.test', '2026-12-01T10:00:00.000Z')", seed.ann.accountId);
           seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_f6_2', ?, 'two@example.test', '2026-12-01T09:00:00.000Z')", seed.ann.accountId);
+          // Enough addresses that the box has to scroll.
+          for (let n = 0; n < 12; n++) seeded.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES (?, ?, ?, '2026-11-01T09:00:00.000Z')", `spl_f6_more${n}`, seed.ann.accountId, `more${n}@example.test`);
           seeded.db.run("INSERT INTO send_blocks (id, account_id, sender_account_id, sender_name, sender_address, created_at) VALUES ('sbk_f6_1', ?, ?, 'Ann Archer', 'ann@example.test', '2026-12-01T10:00:00.000Z')", seed.ben.accountId, seed.ann.accountId);
         } finally { seeded.db.close(); }
       }
@@ -912,8 +1039,13 @@ async function main(): Promise<void> {
       await addresses.getByText("one@example.test").waitFor();
       assert.equal(await annSettings.getByText(t.settings.receive).count(), 0, "the switches that only Send needs are not shown");
       await addresses.scrollIntoViewIfNeeded();
+      const box = await addresses.evaluate((el) => { const c = getComputedStyle(el); return { maxHeight: c.maxHeight, overflowY: c.overflowY, scrolls: el.scrollHeight > el.clientHeight, height: el.clientHeight }; });
+      assert.deepEqual([box.maxHeight, box.overflowY, box.scrolls], ["240px", "auto", true], "fourteen addresses sit in a box that scrolls past 240px");
+      assert.ok(box.height <= 240);
+      assert.deepEqual(await addresses.getByRole("button").first().innerText(), t.combo.remove, "each row ends in a small ×");
+      await visible(annSettings.locator("fieldset").filter({ hasText: t.settings.addresses }).last(), "settings-send-off", [t.settings.title, t.settings.addresses, ...(await addresses.locator("li").evaluateAll((lis) => lis.flatMap((li) => (li as HTMLElement).innerText.split("\n").map((l) => l.trim()).filter(Boolean)))), t.settings.forgetAll]);
       await shoot(ann.page, "27-settings-send-off");
-      await addresses.getByRole("button", { name: t.settings.forgetOne("one@example.test") }).click();
+      await addresses.getByRole("button", { name: t.combo.removeOne("one@example.test") }).click();
       await addresses.getByText("one@example.test").waitFor({ state: "hidden" });
       await annSettings.getByRole("button", { name: t.settings.forgetAll }).click();
       await ann.page.getByText(t.settings.forgotAll).first().waitFor();
@@ -930,7 +1062,7 @@ async function main(): Promise<void> {
       }
       await restart(without("PURSS_SMTP_HOST", "PURSS_SMTP_PORT", "PURSS_SMTP_SECURITY", "PURSS_MAIL_FROM"));
       const again = await openSettings(ann.page);
-      await again.getByRole("list", { name: t.settings.addresses }).getByRole("button", { name: t.settings.forgetOne("three@example.test") }).click();
+      await again.getByRole("list", { name: t.settings.addresses }).getByRole("button", { name: t.combo.removeOne("three@example.test") }).click();
       await again.getByText("three@example.test").waitFor({ state: "hidden" });
     });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { captureFragment, createTokenHolder, installCapture, tokenFromHash, tokenInHistory } from "./sent-capture.ts";
+import { captureFragment, createTokenHolder, installCapture, stateWithToken, tokenFromHash, tokenInHistory } from "./sent-capture.ts";
 import type { CaptureWindow } from "./sent-capture.ts";
 
 const TOKEN = "A".repeat(43);
@@ -134,4 +134,11 @@ test("going back to an entry of this page brings its token; another entry's toke
   assert.equal(holder.get(), null);
   win.goTo("/app/sent", { purssSentToken: OTHER });
   assert.equal(holder.get(), OTHER, "the entry's own token is the one held");
+});
+
+test("the token is put into a state that has other things, and into none", () => {
+  assert.deepEqual(stateWithToken({ key: "k", __TSR_index: 2 }, TOKEN), { key: "k", __TSR_index: 2, purssSentToken: TOKEN });
+  assert.deepEqual(stateWithToken({ key: "k", purssSentToken: OTHER }, TOKEN), { key: "k", purssSentToken: TOKEN }, "a newer link's token replaces the old one");
+  for (const none of [null, undefined, "text", 3]) assert.deepEqual(stateWithToken(none, TOKEN), { purssSentToken: TOKEN });
+  assert.equal(tokenInHistory(stateWithToken({ key: "k" }, TOKEN)), TOKEN);
 });

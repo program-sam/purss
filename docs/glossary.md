@@ -40,11 +40,11 @@ platform APIs.
 | **Basket** | A hand-gathered set of kept items | `basket` | folder |
 | **Keep** | Preserve an item in a basket | `kept` | bookmark, save |
 | **Kept links** | Links a person kept by hand, and the export of them | `keptLinks` | saved links |
-| **Share…** | The menu entry that offers Send, Publish and Copy link, whichever apply | `share` overlay, `ShareDialog` | |
+| **Share** | The menu entry that offers Send to email/PURSS, Publish and Copy original link or Copy published link, whichever apply: an item or a source can be sent, a basket or collection can be published | `share` overlay, `ShareDialog` | |
 | **Publish** | Make a basket or collection a public page and feed that anyone can read and follow | `publish`, `publication` | share |
 | **Published page** | The public page and Atom feed of a basket or collection, at `/p/<slug>` | `publication`, table `publications`, ids `shr_…`, `/api/publications` | shared page, share |
-| **Send** | Email one thing (an item, a source or a published page) to one address; a member's PURSS also gets it as a card | `send`, tables `sends`, `send_attempts`, `/api/sends` | share, forward, invite |
-| **Sent to you** | The cards other people sent you, where you Keep or Follow, Remove, Block or Report | `received_cards`, `ReceivedCardDTO`, `/api/sends/cards` | inbox, messages |
+| **Send** | Email one thing (an item or a source) to one address; a member's PURSS also gets it as a card | `send`, tables `sends`, `send_attempts`, `/api/sends` | share, forward, invite |
+| **Sent to you** | The cards other people sent you (and the page the link in the email opens), where you Keep or Follow, Remove, Block or Report | `received_cards`, `ReceivedCardDTO`, `/api/sends/cards` | inbox, messages |
 | **Card** | What a send shows: the thing's title, short summary and source, who sent it (name and confirmed address) and their note | `card`, `SendCardContent` | message, preview |
 | **Sender** | The person who sends; never anonymous, and shown by name and confirmed address | `sender_account_id`, `sender_name`, `sender_address` | |
 | **Opt out** | An address asking for no more Send email, from anyone or from one sender | `mail_optouts`, `send_blocks` | unsubscribe, block (that is an account's choice) |

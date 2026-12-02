@@ -139,12 +139,12 @@ async function signIn(page: Page): Promise<void> {
   await page.getByRole("button", { name: app.words.addSource }).first().waitFor();
 }
 
-/** Share… on the open row menu: how many Copy link buttons its chooser has (the original page's address, when the item has one). */
+/** Share on the open row menu: how many Copy buttons its chooser has (the original page's address, when the item has one). */
 async function sharedLinks(page: Page): Promise<number> {
-  await page.getByRole("menuitem", { name: app.send.share.menu }).click();
-  const dialog = page.getByRole("dialog", { name: app.send.share.title });
+  await page.getByRole("menuitem", { name: app.send.share.menu, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: app.send.share.title, exact: true });
   await dialog.waitFor();
-  const copies = await dialog.getByRole("button", { name: app.send.share.copyButton }).count();
+  const copies = await dialog.getByRole("button", { name: app.send.share.copyButton, exact: true }).count();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   return copies;

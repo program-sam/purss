@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { REPORT_REASONS } from "./features.ts";
 import type { ReportReason } from "./features.ts";
 
 /*

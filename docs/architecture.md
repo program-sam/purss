@@ -233,7 +233,7 @@ normalised link, made with `secrets/feed-key`. The database holds a fingerprint 
 (`installation.feed_key_check`); when the file is lost, damaged or replaced, the API logs a warning at
 the next start and makes every private source's key again from its link file.
 
-**Send.** One person sends one thing (an item, a source or a published page of their own) to one email address
+**Send.** One person sends one thing (an item or a source of their own) to one email address
 (`POST /api/sends`, `apps/api/src/services/sends.ts`). The same request again (its id and an HMAC of its content) is answered first, as it was, whatever has
 changed since; then accepting is one transaction that depends only on the sender: a
 confirmed, active, unpaused sender; a request id (another request under a used id is refused); a target projected on the server from the sender's own id by
@@ -243,15 +243,15 @@ email sealed with the mail queue's key (so the database alone never holds an add
 address belongs to. Dispatch (`services/send-dispatch.ts`) runs after the answer, from a step scheduled right after the commit and
 from the maintenance tick, and decides each pending send once, in one transaction: the sender and the thing are still
 fit to send, the address and the installation haven't had enough today, whether a confirmed, usable account holds the address and
-isn't blocking the sender and receives sends (it gets a `received_cards` row and a notification of kind `sent`, which stays pinned
+isn't blocking the sender and receives sends (it gets a `received_cards` row and a notification of kind `sent`, titled "<name> sent you <a|an> <type>" with the full title as its body, which stays pinned
 in the bell until the card is handled), and whether the address has opted out (no mail is queued then). A second account that
 confirms the address later gets nothing. The mail is the same for a member and a non-member. It waits in `send_queue`, in its own lane
 (`mail/send-lane.ts`): account mail is always sent first, one message at a time with a pause between them, health kept apart from
 account mail's. A message is claimed (its row re-read and every condition checked again) before it is handed to the mail server; it
 is put back for a later try only when the server positively didn't take it (connect() failed, its name wasn't found, the login or TLS was refused, or it answered 4xx to MAIL FROM,
 an address or DATA), and is never sent again when that can't be known (a close or reset looks the same whether the message arrived or not) or the
-process stopped after the claim; the pause between messages holds across calls. The notification about a card is listed first and kept while the card waits. The email links to `/app/sent#<token>` (a bearer preview the app reads with `POST /api/sends/preview`,
-which changes nothing and makes no card; the token never leaves the fragment), to `/send/optout/<token>` and `/send/report/<token>` (pages outside
+process stopped after the claim; the pause between messages holds across calls. The notification about a card is listed first and kept while the card waits. The email links to `/app/sent#<token>` (a bearer preview the page reads, as soon as it loads, with `POST /api/sends/preview`,
+which changes nothing and makes no card; the token never leaves the fragment, and the page keeps it only in memory and in its history entry's state), to `/send/optout/<token>` and `/send/report/<token>` (pages outside
 `/api`, served before any session is looked up), and to the source's `/follow` page. Cards, blocks, reports, pauses and
 the administrator's counts are in `routes/sends.ts`. A card is kept with the ordinary keep (a link kept by hand) and a source is followed through
 the ordinary link lookup, both by the recipient's own request. Expiry is 90 days for a send, its link and a card.

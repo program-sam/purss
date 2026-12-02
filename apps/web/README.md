@@ -36,7 +36,7 @@ origin and passkey checks match (defaults: dev server `http://localhost:5173`, A
 | `src/platform/` | What differs between the browser, the mobile app (`native/`) and the desktop app (`desktop/`): transport, offline copies, player backend, downloads, share intake (below) |
 | `src/downloads/` | "Downloaded" in the mobile and desktop apps: the download manager, automatic rules, the reader section, the Downloaded page, Settings → This device, and the article read from a publisher's page for a summary-only item (`readable-page.ts`: Readability on an inert document, then a strict allowlist) |
 | `src/share/` | Links shared into the mobile app: finding the link, Keep link or Add as source |
-| `src/features/send/` | Share…, Send, the card a person received, the page a link in an email opens, Send's Settings and its administration (below) |
+| `src/features/send/` | Share, Send, the card a person received, the page a link in an email opens, Send's Settings and its administration (below) |
 | `src/annotations/` | Highlights and notes: anchoring (`anchor.ts`, pure), drawing and selection (`highlight-dom.ts`), the offline outbox (`outbox.ts`, `outbox-store.ts`), hooks and the reader UI |
 | `public/` | Copied to the site root: web manifest and icons |
 | `src/app.css`, `src/extra.css` | A3 layout CSS ported from the prototype, plus real-app additions |
@@ -75,24 +75,24 @@ Shared tokens and primitives are in `packages/ui`.
 `src/features/send/` holds what people see of Send; the rules that need no page are in `send-model.ts` (with its tests) and the server's shapes
 are `packages/domain/src/send.ts`. Every word is in `packages/translations/src/en/app/send.ts`; nothing in the interface names a limit.
 
-- **Share…** (`ShareDialog.tsx`, overlay `share`) is the one entry in an item's menus (row, board, right-click and the reader's More), a source's Manage and right-click menus, and a basket's or collection's page.
-  It is a small chooser: *Send* (private, one person), *Publish* (a basket or collection) and *Copy link*. Only the options that apply show; one that applies but
-  can't be used says why in a sentence (`sendOffer`: offline, then the person's own part from `GET /api/sends/status`, then the thing's from
-  `GET /api/sends/targets/:kind/:id`). A basket or collection is sent as its published page, so its publication comes first. *Copy your private link to this item* stays in the item's menu.
-- **Send** (`SendDialog.tsx`, overlay `send`) shows the card (`SendCard.tsx`), the address box (`AddressBox.tsx`, an ARIA combobox: focus stays in the field, arrows move through the
-  remembered addresses, Enter chooses one and never sends, Esc closes the list before the dialog, Shift+Delete or the pointer-only Forget forgets one), a note and the line
-  that says what the person will see. It never works offline and nothing goes to the outbox. One pressing of Send is one request id (`requestIdFor`): a double tap or a retry keeps it, a changed
+- **Share** (`ShareDialog.tsx`, overlay `share`) is the one entry in an item's menus (row, board, right-click and the reader's More), a source's Manage and right-click menus, and a basket's or collection's page.
+  It is a small chooser, a title and one button to a row, with the dialog itself focused when it opens. An item or a source offers *Send to email/PURSS* (`sendOffer`: offline, then the person's own part from `GET /api/sends/status`, then the thing's from
+  `GET /api/sends/targets/:kind/:id`) and *Copy original link*; a basket or collection offers *Publish* (*Manage* once published) and, once published, *Copy published link*, and is never sent. A row that applies but can't be used keeps its
+  button, unavailable (`aria-disabled`), with the reason as the button's `title` and `aria-description`; nothing of it is written in the chooser. *Copy your private link to this item* stays in the item's menu.
+- **Send** (`SendDialog.tsx`, overlay `send`) shows the card (`SendCard.tsx`), *To* (`AddressBox.tsx`, an ARIA combobox with a grid popup: nothing shows until something is typed, then each matching remembered address is a row of its address and a real
+  Remove button; focus stays in the field, Up and Down move between rows, Right reaches Remove, Enter chooses or removes, Esc closes the rows before the dialog, Shift+Delete removes), *Note* (a bare character counter in its last 20 characters), one line (*They see your name and email.*) and *Copy link* and *Send*. It never works offline
+  and nothing goes to the outbox; the Send button is unavailable with the reason as its tooltip. One pressing of Send is one request id (`requestIdFor`): a double tap or a retry keeps it, a changed
   address or note makes another. After sending it says *Sent* and nothing about the recipient.
 - **Sent to you.** A `sent` notification carries `cardId` and `pinned`; the bell lists pinned cards first and opens `SentCardDialog.tsx` (overlay `sent-card`), which shows the sender's name and address, their note
   and the card, with Keep (a basket chooser, then `POST /api/sends/cards/:id/keep`) or Follow (the ordinary Add source lookup, with the card's id so following it handles the card), Open original, Remove, Block sender and Report. A phone's
   notification opens the same card from `purss://open?card=<id>` (`platform/open-link.ts`).
 - **`/app/sent`** (`SentPage.tsx`) is a route outside the signed-in shell. `index.html` loads `src/entry.ts`, which imports only `features/send/sent-capture.ts` (no imports of its own), takes the token out of the address's fragment, removes the whole
-  fragment with `history.replaceState` and only then loads `main.tsx`, so no other module sees it. The same module listens for `popstate` and `hashchange` in the capture phase, ahead of the router's own listener, so a second link opened in the same tab (which
-  changes only the fragment) is scrubbed before the router reads it and starts the page again. The token is kept in memory only, never in storage, a query or `next`. The page is inert until *Show*; then one `POST /api/sends/preview` (no cache, no referrer) reads the card.
+  fragment with `history.replaceState` (keeping the token in that history entry's state, `purssSentToken`) and only then loads `main.tsx`, so no other module sees it. The same module listens for `popstate` and `hashchange` in the capture phase, ahead of the router's own listener, so a second link opened in the same tab (which
+  changes only the fragment) is scrubbed before the router reads it and starts the page again. The token is kept in memory and in the history entry's state, so a reload of the tab or going back to the page finds it again, never in storage, a query or `next`. The page shows the card at once: one `POST /api/sends/preview` (no cache, no referrer) reads it, and with no token anywhere the page says to open the link in the email again.
   Keep and Follow open the ordinary Keep this page and Add source popups on Home from the card in memory when signed in (`cardOpens`); signed out the page links to plain sign-in, for Keep or Follow and for following an item's source, and says to open the link in the email again (`pageActions`). Nothing of the card is ever put in an address.
-- **Settings** (`SendSettings.tsx`, under Notifications and New): cards on or off (`notifications.include.sent`), remembering addresses, the list with Forget and Forget all, and blocked senders with Unblock. Where Send is off or the installation sends no email the switches are left out but the lists
-  stay (`settingsParts`) while there is anything in them. The address box's suggestions only choose (an ARIA combobox); each remembered address has a Forget button in a list under the box, and Shift+Delete forgets the highlighted suggestion; the
-  outcome is announced after the server answers and a failure is shown. **Administration** has a *Send* tab (`AdminSend.tsx`: on or off, the hold with its warning, queue and health, each sender's counts with Pause and Resume, all behind a recent sign-in) and
+- **Settings** (`SendSettings.tsx`, under Notifications and New): two switches (*Cards for what people send me*, *Remember addresses I send to*), the remembered addresses as rows of an address and a Remove button in a box that scrolls past 240 pixels, with *Forget all*, and
+  blocked senders as rows with *Unblock*, in the same style as the address box's rows (`.ar-*`); an empty list isn't shown. Where Send is off or the installation sends no email the switches are left out but the lists
+  stay (`settingsParts`) while there is anything in them. Removing is announced after the server answers and a failure is shown. **Administration** has a *Send* tab (`AdminSend.tsx`: on or off, the hold with its warning, queue and health, each sender's counts with Pause and Resume, all behind a recent sign-in) and
   reports about sends join the Reports tab, marked *Send*.
 - **Other tabs and the saved bell.** Every Send query is keyed by the account (`skeys`). Each tab tells the others on a BroadcastChannel (`lib/session-sync.ts`, announced whenever the session is fetched) who it last saw signed in; a tab that hears
   another account (or none) closes every popup, removes every cached answer but the session (removed, not marked stale: stale answers, the bell with a card's title among them, would still render while refetched or if that failed),
@@ -151,7 +151,7 @@ web pages for originals that allow PURSS to frame them (see below).
 
 **An episode's original.** Listen or Watch leads the item's panel, above State and Keep. A podcast's episode
 (`offeredLink`: kind podcast, with a file to play, from a podcast or private source or one no longer followed) has no
-*Open original*, only *Open the show's website*; its page is still what *Share… → Copy link* copies. An article a news feed sends with a
+*Open original*, only *Open the show's website*; its page is still what *Share → Copy original link* copies. An article a news feed sends with a
 narration keeps *Open original*, which is the item's own page and never the audio or video file: a link that is the same address as one of the item's enclosures, or ends in a
 media file name, is not a page (the server decides, `ItemDTO.linkIsMedia`, from the enclosures as the feed sent them, so
 a private source never offers its file address). Such an item offers *Open the show's website* too. That is the source's

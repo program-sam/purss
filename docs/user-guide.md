@@ -303,7 +303,7 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
   source's episodes show theirs the same way.
 - **Listen or Watch comes first** in the item's panel, above State and Keep, and is the item's main button. A podcast's episode
   has no **Open original**: it offers **Open the show's website** when the feed names one (a feed that names only itself doesn't
-  count), and nothing otherwise. The row's **…** menu follows the same rule. **Share… → Copy link** still copies the
+  count), and nothing otherwise. The row's **…** menu follows the same rule. **Share → Copy original link** still copies the
   episode's own page, to send to someone. Many podcast feeds have no page for an episode and send only the audio file as its
   link; that file is never offered as the original, and such an episode has no page to copy. A source marked private is judged the same way, though PURSS never shows its files' addresses
   (they can carry a secret): the server says only whether the link is the file. Other items keep **Open original**, and so does an article that a news feed sends with a narration.
@@ -543,19 +543,22 @@ ask your administrator.
 
 ## Sharing, sending and copying a link
 
-**Share…** is in an item's **More** menu (in the reader, a row's **…** menu, a board card's menu and the right-click menu), in a
-source's **Manage** menu and right-click menu, and under the name of a basket or collection. It opens a small chooser with the
-options that apply to that thing:
+**Share** is in an item's **More** menu (in the reader, a row's **…** menu, a board card's menu and the right-click menu), in a
+source's **Manage** menu and right-click menu, and under the name of a basket or collection. It opens a small chooser, each option a
+title and one button, with only the options that apply to that thing:
 
-- **Send** emails it to one person, privately. See [Sending something to one person](#sending-something-to-one-person).
+- **Send to email/PURSS** (an item or a source) emails it to one person, privately. See [Sending something to one person](#sending-something-to-one-person).
 - **Publish** (a basket or collection) makes it a public page and feed that anyone can read. See
-  [Publishing a basket or collection](#publishing-a-basket-or-collection). **Manage…** takes its place once the page is published.
-- **Copy link** copies the thing's own address: an item's original page (an episode whose feed gives only its audio file has no
-  page, so there is nothing to copy), a source's website, or a published page's address. Anyone can open it without an account here.
+  [Publishing a basket or collection](#publishing-a-basket-or-collection). The button says **Manage** once the page is published. A basket
+  or collection is never sent.
+- **Copy original link** (an item or a source) copies the thing's own address: an item's original page (an episode whose feed gives only its
+  audio file has no page, so there is nothing to copy) or a source's website. **Copy published link** (a published basket or collection)
+  copies its page's address. Anyone can open either without an account here.
 
-An option that applies but can't be used now says why in a short sentence instead: the source is private, the thing has no public address, the
-page isn't published yet (publish it first), this PURSS can't send email, sending is on hold or paused, you are offline (Send needs a
-connection), or your email address isn't confirmed, with a way to confirm it.
+An option that applies but can't be used now keeps its title and a button that is unavailable; hover over the button (or ask your screen reader
+for its description) to read why: the source is private, the thing has no public address, the thing is gone, this PURSS can't send email,
+sending is on hold or paused, you are offline (Send needs a connection), or your email address isn't confirmed (confirm it in Settings →
+Security).
 
 An item's **More** menu also has **Copy your private link to this item**. It copies the item's short link, such as `/app/i/48213`: every item has a number of its own in your PURSS,
 and no other item ever gets it, even after the item is deleted. Only you can open the link (anyone
@@ -566,63 +569,72 @@ imported items new ones.
 
 ## Sending something to one person
 
-Send emails one thing to one email address: an item, a source, or the published page of a basket or collection. It is for telling
-someone about something, not for talking to them: there is no inbox, no reply thread and no receipt. You need a confirmed email
-address on your account, and this PURSS needs to send email; otherwise **Share…** shows **Copy link** only and says why.
+Send emails one thing to one email address: an item or a source. A basket or collection is not sent; publish it and copy its page's link
+instead. Send is for telling someone about something, not for talking to them: there is no inbox, no reply thread and no receipt. You need a
+confirmed email address on your account, and this PURSS needs to send email; otherwise the **Send** button of **Share** is unavailable and its
+tooltip says why.
 
-Press **Share… → Send…**. The dialog shows the thing as a small card (its source's icon or coloured initials, title, where it is
+Press **Share → Send**. The dialog, **Send**, shows the thing as a small card (its source's icon or coloured initials, title, where it is
 from and a short summary): that card, and nothing you added privately (your notes, reading state, readable copies, highlights, or the
 basket it is in), is what goes. Then:
 
-- **To:** one address. As you type, the addresses you have sent to before are suggested; use the arrow keys and Enter to choose one
-  (Shift and Delete forgets the one you are on). Under the box, **Remembered addresses** lists them all, each with its own **Forget**
-  button, and says whether it worked or why it didn't. Enter alone never sends.
-- **Note** (optional): a few words for them. A note can't hold web addresses.
+- **To:** one address. Nothing is listed until you type. As you type, the addresses you have sent to before that fit appear as rows right under
+  the box, each the address and a small **×**. Choose one with the pointer or with the arrow keys and Enter; Right Arrow reaches a row's **×**,
+  and Shift and Delete removes the row you are on. Removing an address says so only once PURSS has answered, or shows why it couldn't.
+  Enter alone never sends.
+- **Note**: a few words for them (the placeholder says *Optional*). A note can't hold web addresses; if it does, the dialog shows the answer
+  and keeps what you typed. In the last 20 characters a bare number counts what is left.
 - **Copy link** copies the thing's own address instead; **Send** sends.
 
-The dialog says what they will see: your name and your confirmed email address, replies going to that address, and that **anyone
-the email is forwarded to can open it too**. Send needs a connection and is never saved to send later: offline, the dialog says so.
-Pressing **Send** twice is one send. Afterwards you see only *Sent*: PURSS never tells you whether the address belongs to an account,
-whether they received it, or what they did with it, and nothing in your PURSS changes. If you send a lot in one day, PURSS asks you to wait until tomorrow.
+One line above the buttons says **They see your name and email.** Send needs a connection and is never saved to send later: offline, **Send** is
+unavailable. Pressing **Send** twice is one send. Afterwards you see only *Sent*: PURSS never tells you whether the address belongs to an
+account, whether they received it, or what they did with it, and nothing in your PURSS changes. If you send a lot in one day, PURSS asks you to
+wait until tomorrow.
 
-What they get is an email with a fixed subject, your name and address, your note, the card, and two buttons of equal weight:
-**Open in PURSS** and **Open original** (with the original's website beside it). It also has links to opt out of this kind of email
-(from everyone or from you) and to report it. A private source, and anything from one, can't be sent, and nor can a thing with no public address or a
-published page that isn't live. If the address belongs to someone with an account on this PURSS, they also get a card in their bell (below); you can't tell which.
+What they get is an email with a fixed subject, your name and address (replies go to that address), your note, the card, and two buttons of
+equal weight: **Open in PURSS** and **Open original** (with the original's website beside it). Its last line is **Sent with PURSS · Stop these
+emails · Report**: the last two are links to opt out of this kind of email (from everyone or from you) and to report it. A private source, and
+anything from one, can't be sent, and nor can a thing with no public address. Anyone who has the email can open it, so it can be forwarded. If
+the address belongs to someone with an account on this PURSS, they also get a card in their bell (below); you can't tell which.
 
-Settings → Notifications and New → **Send** lists the addresses you have sent to, each with **Forget**, with **Forget all**, and can
-stop remembering them, and **Forget**, **Forget all** and **Unblock** stay there even where this PURSS has no Send (it is turned off, or sends
-no email), for as long as there is anything to forget or unblock. Forgetting an address doesn't change how much you can send. A send and its link expire after 90 days. If your
-account is deleted, its sends stop and the links in them stop working; what other people received as cards stays theirs.
+Settings → Notifications and New → **Send** has two switches, **Cards for what people send me** and **Remember addresses I send to**. Below
+them, **Addresses you have sent to** lists every remembered address in a box that scrolls (240 pixels tall), each row the address and a small
+**×**, with **Forget all** under it; **Blocked senders** lists the senders you blocked the same way, each with **Unblock**. A list with nothing
+in it isn't shown. Turning *Remember addresses I send to* off forgets them. The lists stay, with their
+buttons, even where this PURSS has no Send (it is turned off, or sends no email), for as long as there is anything to remove or unblock. Removing an
+address doesn't change how much you can send. A send and its link expire after 90 days. If your account is deleted, its sends stop and the
+links in them stop working; what other people received as cards stays theirs.
 
-An administrator can pause sending for a person, and sees reports and counts for each sender (how many sends, new addresses,
-reports, refusals and opt-outs), never what was sent or to whom unless it was reported.
+An administrator can pause sending for a person, and sees reports and counts for each sender (how many sends, new addresses, reports, refusals
+and opt-outs), never what was sent or to whom unless it was reported.
 
 ## Sent to you
 
-When someone sends you something and your email address is confirmed here, the bell shows a card, listed at the top of the bell
-and **kept there until you deal with it**, seen or not. (*Mark all as seen* never removes one.) Opening it shows who sent it
-(their name and the address it came from), their note, and the card. Nothing is kept or followed until you choose:
+When someone sends you something and your email address is confirmed here, the bell shows a card, listed at the top of the bell and **kept
+there until you deal with it**, seen or not. (*Mark all as seen* never removes one.) Its title says who sent what, *Ann Archer sent you an
+article* (or a video, paper, post, podcast episode, link or source), and its body is the full title. Opening it shows who sent it (their name
+and the address it came from), their note as a quote, and the card. Nothing is kept or followed until you choose:
 
-- **Keep** (an item or a published page) asks which basket and keeps the link there, the ordinary way, by your own request; or
-  **Follow** (a source) opens the ordinary lookup for it, which you confirm like any other source. A card's source name, where
-  there is one to follow, does the same.
+- **Keep** (an item) asks which basket and keeps the link there, the ordinary way, by your own request; or **Follow** (a source) opens the
+  ordinary lookup for it, which you confirm like any other source. A card's source name, where there is one to follow, does the same.
 - **Open original** opens the thing's own page.
 - **Remove** empties the card. **Block sender** stops cards from that person (their email still reaches your inbox; to stop that, use
-  the opt-out link in the email). **Report** sends the card, as you see it, with a reason and an optional explanation, to this PURSS's
-  administrators, who can dismiss it or pause the sender. Blocked senders are listed in Settings → Notifications and New → **Send**, with **Unblock**.
+  the opt-out link in the email). **Report** sends the card, as you see it, with a reason (illegal content, spam, harassment, privacy or other) and an optional
+  explanation, to this PURSS's administrators, who can dismiss it or pause the sender. Blocked senders are listed in Settings → Notifications and New → **Send**, with **Unblock**.
 
 *Settings → Notifications and New → Send → Cards for what people send me* turns the cards off; the email arrives either way. A browser or
-desktop alert for a card, and a tapped notification on a phone, opens the card (only its id travels in a phone's notification, and the sender and text
-appear only if you show titles in notifications). A card is never saved on the device for offline reading: the saved copy of the bell leaves
+desktop alert for a card, and a tapped notification on a phone, opens the card. With titles in notifications off, an alert or a phone's
+notification says only *Someone sent you something*, with no body (only the card's id travels in a phone's notification); with them on, it reads like the bell's. A card is never saved on the device for offline reading: the saved copy of the bell leaves
 out the notifications about cards, and on a shared computer the bell is not saved at all. If you sign out, or in as someone else, in
 another tab of the same browser, this tab closes every popup and dialog, drops everything it had fetched for the first account (a card's notification in the
 bell included) and starts the signed-in page again.
 
-**The link in the email** (`/app/sent`) opens without an account, and does nothing until you press **Show**; then it shows the sender, the note
-and the card with **Open original**, and **Keep** or **Follow**, which need you to sign in. Signed in, **Keep** or **Follow** opens the
+**The link in the email** (`/app/sent`) opens without an account and shows the card at once: the sender's name and address, the note as a quote
+and the card, with **Open original**, and **Keep** or **Follow**, which need you to sign in. The link's token is taken out of the address before
+anything else runs and kept in memory and in the page's entry in this tab's history (never in the address, storage, a log or a sign-in's *next*), so
+reloading the tab, or coming back to it with Back, shows the card again; a tab opened on the bare address with no token says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
 ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep or Follow, and for following an item's source) and says to sign in and then open the
-link in the email again (nothing of the card goes into any address). Anyone who has the link can open it, and it expires with the send. A link that
+link in the email again (nothing of the card goes into any address). The link expires with the send. A link that
 has expired or isn't valid says only that.
 
 ## Workflow states

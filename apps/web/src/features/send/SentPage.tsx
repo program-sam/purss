@@ -10,7 +10,7 @@ import { useOverlays } from "../../state/overlays.tsx";
 import { SendCard } from "./SendCard.tsx";
 import { previewSend } from "./send-api.ts";
 import { cardOpens, copyableLink, pageActions } from "./send-model.ts";
-import { dropSentToken, heldSentToken, subscribeSentToken } from "./sent-capture.ts";
+import { dropSentToken, heldSentToken, keepSentToken, subscribeSentToken } from "./sent-capture.ts";
 import "./send.css";
 
 const t = app.send.page;
@@ -43,6 +43,8 @@ function SentFor({ token }: { token: string | null }) {
   const settled = phase.name === "shown" || phase.name === "expired";
   useEffect(() => { if (settled) heading.current?.focus(); }, [settled]);
   useEffect(() => () => dropSentToken(token), [token]);
+  // The router replaced the entry's state when it started, without the token; the entry keeps it so a reload of the tab shows the card again.
+  useEffect(() => { if (token) keepSentToken(token); }, [token]);
   useEffect(() => {
     if (!token) return;
     let live = true;
