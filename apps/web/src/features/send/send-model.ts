@@ -122,28 +122,3 @@ export function deepLinkPath(link: { dialog: string; url: string; title?: string
 export function pinnedFirst<T extends Pick<NotificationDTO, "pinned">>(list: readonly T[]): { pinned: T[]; rest: T[] } {
   return { pinned: list.filter((n) => n.pinned), rest: list.filter((n) => !n.pinned) };
 }
-
-// ---------- /app/sent: the link in an email
-
-/** What the server issues: 32 random bytes in base64url. */
-const TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
-
-/** The token in an address's fragment, or null when it holds none. */
-export function tokenFromHash(hash: string): string | null {
-  const t = hash.startsWith("#") ? hash.slice(1) : hash;
-  return TOKEN.test(t) ? t : null;
-}
-
-export type SentLocation = { pathname: string; search: string; hash: string };
-
-/**
- * Read the token out of the fragment of /sent and remove the whole fragment from the address before anything else runs, so the token
- * is never in the history, in a bookmark, in `next` or in a reload. Returns the token (null when there was none or this isn't that page);
- * the caller keeps it in memory and nowhere else.
- */
-export function captureFragment(at: SentLocation, replace: (url: string) => void, isSentPath: (pathname: string) => boolean): string | null {
-  if (!isSentPath(at.pathname) || !at.hash) return null;
-  const token = tokenFromHash(at.hash);
-  replace(`${at.pathname}${at.search}`);
-  return token;
-}

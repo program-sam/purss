@@ -25,10 +25,6 @@ import { AnnotationSync } from "./annotations/use-annotations.ts";
 import { LateProgressSync } from "./state/late-progress-sync.ts";
 import { initPlatform, platform } from "./platform/index.ts";
 import { registerDevicePages } from "./downloads/pages.ts";
-import { captureSentToken } from "./features/send/sent-token.ts";
-
-// A link in a Send email carries its token in the fragment: take it out of the address before anything else can read or keep it.
-captureSentToken();
 
 // First paint: use the last known look so a reload doesn't flash the wrong theme. An e-ink display is always light.
 applyDisplayMode();

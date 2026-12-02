@@ -8,7 +8,7 @@ import { inApp } from "../../app-base.ts";
 import { SendCard } from "./SendCard.tsx";
 import { previewSend } from "./send-api.ts";
 import { cardAction, cardDeepLink, copyableLink, deepLinkPath } from "./send-model.ts";
-import { dropSentToken, heldSentToken, subscribeSentToken } from "./sent-token.ts";
+import { dropSentToken, heldSentToken, subscribeSentToken } from "./sent-capture.ts";
 import "./send.css";
 
 const t = app.send.page;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { stepActive, cardAction, cardDeepLink, captureFragment, charactersLeft, copyableLink, deepLinkPath, looksLikeAddress, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor, tokenFromHash } from "./send-model.ts";
+import { stepActive, cardAction, cardDeepLink, charactersLeft, copyableLink, deepLinkPath, looksLikeAddress, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -103,23 +103,4 @@ test("the bell puts the cards that wait first and keeps each group's order", () 
   const { pinned, rest } = pinnedFirst(list);
   assert.deepEqual(pinned.map((n) => n.id), ["b", "d"]);
   assert.deepEqual(rest.map((n) => n.id), ["a", "c"]);
-});
-
-test("the token is read from the fragment and the whole fragment is removed from the address first", () => {
-  const token = "A".repeat(43);
-  assert.equal(tokenFromHash(`#${token}`), token);
-  assert.equal(tokenFromHash(token), token);
-  for (const bad of ["", "#", "#short", `#${token}&x=1`, `#${token}/`, `#${"A".repeat(101)}`, "#a b"]) assert.equal(tokenFromHash(bad), null, bad);
-
-  const replaced: string[] = [];
-  const onSent = (p: string) => p === "/app/sent";
-  assert.equal(captureFragment({ pathname: "/app/sent", search: "", hash: `#${token}` }, (u) => replaced.push(u), onSent), token);
-  assert.deepEqual(replaced, ["/app/sent"], "the address that stays has no fragment");
-  replaced.length = 0;
-  assert.equal(captureFragment({ pathname: "/app/sent", search: "?a=1", hash: "#nonsense here" }, (u) => replaced.push(u), onSent), null);
-  assert.deepEqual(replaced, ["/app/sent?a=1"], "whatever the fragment held, it is gone");
-  replaced.length = 0;
-  assert.equal(captureFragment({ pathname: "/app/sent", search: "", hash: "" }, (u) => replaced.push(u), onSent), null);
-  assert.equal(captureFragment({ pathname: "/app/c/x", search: "", hash: `#${token}` }, (u) => replaced.push(u), onSent), null);
-  assert.deepEqual(replaced, [], "no change to any other page's address");
 });
