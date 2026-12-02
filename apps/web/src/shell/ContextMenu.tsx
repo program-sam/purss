@@ -101,6 +101,7 @@ export function ContextMenus() {
               ? { label: cm.stopFullArticles, onSelect: () => void set({ fullText: false }, cm.stoppedFullArticles(s.title)) }
               : { label: app.words.saveFullArticles, onSelect: () => void set({ fullText: true }, cm.savingFullArticles(s.title)) } as MenuEntry] : []),
             ...(s.siteUrl ? [{ label: cm.openWebsite, icon: "ext" as const, onSelect: () => platform.openExternal(s.siteUrl!) } as MenuEntry] : []),
+            { label: app.send.share.menu, icon: "share", onSelect: () => overlays.open({ kind: "share", target: { kind: "source", id: s.id, name: s.title, copyUrl: s.kind === "private" ? null : s.siteUrl, iconUrl: s.iconUrl } }) },
             { type: "separator" },
             { label: app.words.unfollow, icon: "trash", onSelect: () => overlays.open({ kind: "unfollow", id: s.id }) },
           ],

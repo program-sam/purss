@@ -168,8 +168,8 @@ export function NewTab() {
   return <span className="sr"> (opens in a new tab)</span>;
 }
 
-export function SharedBy({ curator }: { curator: string | null }) {
-  return curator ? <span className="shared">{t.sharedBy}<span dir="auto">{curator}</span></span> : null;
+export function PublishedBy({ curator }: { curator: string | null }) {
+  return curator ? <span className="published-by">{t.publishedBy}<span dir="auto">{curator}</span></span> : null;
 }
 
 /** Reading progress, shown only when there is some. Never colour alone: the number is always there. */

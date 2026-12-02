@@ -17,8 +17,8 @@ import { claimDeletion, runDeletions } from "./deletion.ts";
 import { createBasket, createCollection } from "./collections.ts";
 import { enqueue, expireLeases } from "./jobs.ts";
 import { setPreferences } from "./preferences.ts";
-import { setShareNote } from "./shares.ts";
-import { shareRow } from "../features-testing.ts";
+import { setPublicationNote } from "./publications.ts";
+import { publicationRow } from "../features-testing.ts";
 import { changeState, keepItem } from "./state.ts";
 import { reserve } from "./storage.ts";
 import { applySyncBatch, recordSyncSuccess } from "./sync.ts";
@@ -47,6 +47,29 @@ function withFiles(app: App, m: Member): { secret: string; stage: string } {
   return { secret: path.join(app.config.secretsDir, "source-urls", sourceId), stage: stageFile(app, token) };
 }
 
+/**
+ * What Send holds for the member as a sender (a send waiting to go, the counts about it, a report about it, a pause) and as a recipient
+ * (a card from the owner, a block of the owner's, an address remembered), and what the owner holds about the member's sends. The owner's card from
+ * the member's send stays the owner's (its row names only the send), so it is not among the rows that must go.
+ */
+function seedSend(app: App, m: Member, owner: Member): void {
+  const later = new Date(Date.now() + 86400_000).toISOString();
+  const attempt = (sender: string, id: string) => app.db.run("INSERT INTO send_attempts (id, sender_account_id, request_id, fingerprint, recipient_key, is_new_address, created_at) VALUES (?, ?, ?, 'f', 'k', 1, ?)", id, sender, `r-${id}`, nowIso());
+  const send = (sender: string, id: string, state: string) => app.db.run("INSERT INTO sends (id, sender_account_id, kind, target_id, snapshot, sender_name, sender_address, token_hash, recipient_key, sealed_message, state, created_at, expires_at) VALUES (?, ?, 'item', 'x', '{\"title\":\"T\"}', 'N', 'n@example.org', ?, 'k', 'sealed', ?, ?, ?)", id, sender, `h-${id}`, state, nowIso(), later);
+  attempt(m.accountId, "snd_member00000000000000000a"); send(m.accountId, "snd_member00000000000000000a", "pending");
+  attempt(owner.accountId, "snd_owner000000000000000000a"); send(owner.accountId, "snd_owner000000000000000000a", "done");
+  app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES ('crd_member00000000000000000a', ?, 'snd_owner000000000000000000a', 'item', '{}', 'O', 'o@example.org', ?, ?)", m.accountId, nowIso(), later);
+  app.db.run("INSERT INTO received_cards (id, account_id, send_id, kind, snapshot, sender_name, sender_address, created_at, expires_at) VALUES ('crd_owner0000000000000000000a', ?, 'snd_member00000000000000000a', 'item', '{}', 'M', 'm@example.org', ?, ?)", owner.accountId, nowIso(), later);
+  app.db.run("INSERT INTO send_people (id, account_id, address, last_sent_at) VALUES ('spl_member00000000000000000a', ?, 'friend@example.org', ?)", m.accountId, nowIso());
+  app.db.run("INSERT INTO send_blocks (id, account_id, sender_account_id, sender_name, sender_address, created_at) VALUES ('sbk_member00000000000000000a', ?, ?, 'O', 'o@example.org', ?)", m.accountId, owner.accountId, nowIso());
+  app.db.run("INSERT INTO send_blocks (id, account_id, sender_account_id, sender_name, sender_address, created_at) VALUES ('sbk_owner0000000000000000000a', ?, ?, 'M', 'm@example.org', ?)", owner.accountId, m.accountId, nowIso());
+  app.db.run("INSERT INTO send_reports (id, send_id, sender_account_id, origin, reporter_account_id, kind, snapshot, sender_name, sender_address, reason, details, created_at) VALUES ('srp_about000000000000000000a', 'snd_member00000000000000000a', ?, 'card', ?, 'item', '{}', 'M', 'm@example.org', 'spam', 'x', ?)", m.accountId, owner.accountId, nowIso());
+  app.db.run("INSERT INTO send_reports (id, send_id, sender_account_id, origin, reporter_account_id, kind, snapshot, sender_name, sender_address, reason, details, created_at, resolved_at, resolution, resolved_by) VALUES ('srp_by0000000000000000000a', 'snd_owner000000000000000000a', ?, 'card', ?, 'item', '{}', 'O', 'o@example.org', 'spam', 'x', ?, ?, 'paused', ?)", owner.accountId, m.accountId, nowIso(), nowIso(), m.accountId);
+  app.db.run("INSERT INTO send_pauses (sender_account_id, reason, paused_by, paused_at) VALUES (?, 'r', ?, ?)", m.accountId, owner.accountId, nowIso());
+  app.db.run("INSERT INTO send_pauses (sender_account_id, reason, paused_by, paused_at) VALUES (?, 'r', ?, ?)", owner.accountId, m.accountId, nowIso());
+  app.db.run("INSERT INTO send_refusals (id, sender_account_id, at, reason) VALUES ('snr_member00000000000000000a', ?, ?, 'limit')", m.accountId, nowIso());
+}
+
 /** Rows in every table that holds account data, through the real services where there is one. */
 function populate(app: App, m: Member, owner: Member): string[] {
   const p = principal(m);
@@ -62,9 +85,9 @@ function populate(app: App, m: Member, owner: Member): string[] {
   const revision = app.db.get<{ revision: number }>("SELECT revision FROM item_state WHERE item_id = ?", lib.itemIds[1])!.revision;
   changeState(app, p, lib.itemIds[1], { workflow: "toread", expectedRevision: revision }); // state, state log, undo token
   setPreferences(app, m.accountId, { theme: "dark" });
-  const shareId = shareRow(app, p, "basket", lib.baskets.reading, "published", "M");
-  setShareNote(app, p, shareId, lib.keptIds[0]!, "A public note.");
-  app.db.run("INSERT INTO share_reports (id, share_id, reason, details, created_at) VALUES (?, ?, 'spam', 'A visitor reported it.', ?)", newId("rpt"), shareId, nowIso());
+  const publicationId = publicationRow(app, p, "basket", lib.baskets.reading, "published", "M");
+  setPublicationNote(app, p, publicationId, lib.keptIds[0]!, "A public note.");
+  app.db.run("INSERT INTO publication_reports (id, publication_id, reason, details, created_at) VALUES (?, ?, 'spam', 'A visitor reported it.', ?)", newId("rpt"), publicationId, nowIso());
   app.db.run("INSERT INTO confirm_tokens (token, account_id, purpose, data, expires_at) VALUES ('ct1', ?, 'item-delete', '[]', ?)", m.accountId, new Date(Date.now() + 600_000).toISOString());
   app.db.run("INSERT INTO reminders (id, account_id, item_id, basket_id, kept_at, for_date, created_at) VALUES (?, ?, ?, ?, ?, '2026-11-05', ?)", newId("rem"), m.accountId, lib.keptIds[0]!, lib.baskets.reading, nowIso(), nowIso());
   app.db.run("INSERT INTO item_reminders (id, account_id, item_id, remind_on, note, created_at) VALUES (?, ?, ?, '2026-11-20', 'Ask again', ?)", newId("irm"), m.accountId, lib.keptIds[0]!, nowIso()); // "Remind me"
@@ -87,6 +110,7 @@ function populate(app: App, m: Member, owner: Member): string[] {
   recordSyncSuccess(app, m.engineUserId);
   signIn(app, m.accountId);
   enqueue(app, "engine.sync", { engineUserId: m.engineUserId }, { accountId: m.accountId});
+  seedSend(app, m, owner);
   seedAdjacent(app, p); // connected apps, playback, annotations, browser capture, a kept picture, email, OAuth
   // A list of feeds being followed, with a private link waiting in the secrets folder.
   const list = newId("opl");
@@ -231,7 +255,7 @@ test("on a populated database the purge passes every foreign key, and afterwards
 
   const memberIds = [m.accountId, m.engineUserId,
     ...b.app.db.all<{ id: string }>(`SELECT id FROM items WHERE account_id = ? UNION SELECT id FROM sources WHERE account_id = ? UNION SELECT id FROM collections WHERE account_id = ?
-      UNION SELECT id FROM baskets WHERE account_id = ? UNION SELECT id FROM shares WHERE account_id = ?`, m.accountId, m.accountId, m.accountId, m.accountId, m.accountId).map((r) => r.id),
+      UNION SELECT id FROM baskets WHERE account_id = ? UNION SELECT id FROM publications WHERE account_id = ?`, m.accountId, m.accountId, m.accountId, m.accountId, m.accountId).map((r) => r.id),
     ...b.app.db.all<{ id: string }>("SELECT id FROM oauth_grants WHERE account_id = ?", m.accountId).map((r) => r.id), // its access tokens name only the grant
     ...b.app.db.all<{ id: string }>("SELECT id FROM opml_imports WHERE account_id = ?", m.accountId).map((r) => r.id)]; // its feeds name only the list
   // Every table that holds account data has rows for the member, so the order really is exercised.
@@ -239,7 +263,7 @@ test("on a populated database the purge passes every foreign key, and afterwards
     WHERE m.type = 'table' AND c.name IN ('account_id', 'account_id', 'engine_user_id') AND m.name NOT IN ('audit_events', 'account_deletions')`).map((r) => r.name);
   const mentioned = new Set(rowsMentioning(b.app, [m.accountId, m.engineUserId]).map((s) => s.split(".")[0]));
   for (const table of scoped) assert.ok(mentioned.has(table), `${table} has rows of the member before the purge`);
-  for (const table of ["share_notes", "share_reports", "collection_sources", "items_fts_docsize", "annotations_fts_docsize", "oauth_access_tokens"]) {
+  for (const table of ["publication_notes", "publication_reports", "collection_sources", "items_fts_docsize", "annotations_fts_docsize", "oauth_access_tokens"]) {
     assert.ok(b.app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)!.n > 0, `${table} is populated`);
   }
   const ownerBefore = snapshotWithout(b.app, memberIds);

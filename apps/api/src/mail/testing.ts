@@ -63,8 +63,13 @@ export async function startSmtpSink(opts: { reject?: RegExp } = {}): Promise<Smt
 }
 
 /** The decoded plain-text part of a received message (quoted-printable, base64 or 7bit). */
-export function textOf(message: Received): string {
-  const m = /Content-Type: text\/plain[^\r]*\r\n((?:[^\r]+\r\n)*)\r\n([^]*?)(?:\r\n--|$)/i.exec(message.data);
+export const textOf = (message: Received): string => partOf(message, "text/plain");
+/** The decoded HTML part of a received message. */
+export const htmlOf = (message: Received): string => partOf(message, "text/html");
+
+/** The decoded part of a received message with this content type. */
+function partOf(message: Received, type: string): string {
+  const m = new RegExp(`Content-Type: ${type.replace("/", "\\/")}[^\\r]*\\r\\n((?:[^\\r]+\\r\\n)*)\\r\\n([^]*?)(?:\\r\\n--|$)`, "i").exec(message.data);
   if (!m) return message.data;
   const headers = m[1]!;
   const body = m[2]!;

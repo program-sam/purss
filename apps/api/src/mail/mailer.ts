@@ -16,10 +16,21 @@ import { ensureSecret, readSecret, seal, unseal } from "../secrets.ts";
  * server is down, the process stopped) is tried again by the maintenance tick, after a restart too,
  * for up to a day. Invitations and the test message are sent while the person waits (sendMail).
  * The key is made at startup (prepareMail), so queueing in a request never writes a file.
+ *
+ * Send's email (a person emailing one thing to one address) uses this module's transport, key and log but has its own queue,
+ * drain and health in send-lane.ts, and waits for everything above: `accountMailBusy` says whether account mail has the server.
  */
 
-export type MailKind = "invitation" | "signup" | "account_exists" | "verify" | "reset" | "password_changed" | "email_changed" | "reminder" | "digest" | "test";
-export type Message = { to: string; subject: string; text: string; html: string };
+export type MailKind = "invitation" | "signup" | "account_exists" | "verify" | "reset" | "password_changed" | "email_changed" | "reminder" | "digest" | "test" | "send";
+/**
+ * `from`, `replyTo`, `messageId`, `headers` and `attachments` are for Send's email (mail/send-lane.ts); account mail sets none of them.
+ * An attachment is shown inside the message by its `cid`, never loaded from anywhere.
+ */
+export type Message = {
+  to: string; subject: string; text: string; html: string;
+  from?: string; replyTo?: string; messageId?: string; headers?: Record<string, string>;
+  attachments?: { cid: string; contentType: string; contentBase64: string }[];
+};
 
 /** The part that talks to a mail server. Tests swap in their own. */
 export type Transport = {
@@ -28,7 +39,7 @@ export type Transport = {
 };
 
 export type MailStatus = "unchecked" | "ok" | "failing";
-type State = { transport: Transport; status: MailStatus; checkedAt: number; lastError: string | null; pending: Set<Promise<unknown>>; draining: boolean; drainAgain: boolean };
+type State = { transport: Transport; status: MailStatus; checkedAt: number; lastError: string | null; pending: Set<Promise<unknown>>; draining: boolean; drainAgain: boolean; direct: number };
 
 const states = new WeakMap<App, State>();
 const RECHECK_MS = 10 * 60_000;
@@ -50,7 +61,13 @@ export function smtpTransport(cfg: MailConfig): Transport {
     disableUrlAccess: true,
   });
   return {
-    async send(m) { await t.sendMail({ from: m.from, to: m.to, subject: m.subject, text: m.text, html: m.html }); },
+    async send(m) {
+      await t.sendMail({
+        from: m.from, to: m.to, subject: m.subject, text: m.text, html: m.html,
+        ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.messageId ? { messageId: m.messageId } : {}), ...(m.headers ? { headers: m.headers } : {}),
+        ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ cid: a.cid, contentType: a.contentType, content: Buffer.from(a.contentBase64, "base64"), contentDisposition: "inline" as const, filename: false as const })) } : {}),
+      });
+    },
     async verify() { await t.verify(); },
   };
 }
@@ -59,7 +76,7 @@ function state(app: App): State | null {
   if (!app.config.mail) return null;
   let s = states.get(app);
   if (!s) {
-    s = { transport: smtpTransport(app.config.mail), status: "unchecked", checkedAt: 0, lastError: null, pending: new Set(), draining: false, drainAgain: false };
+    s = { transport: smtpTransport(app.config.mail), status: "unchecked", checkedAt: 0, lastError: null, pending: new Set(), draining: false, drainAgain: false, direct: 0 };
     states.set(app, s);
   }
   return s;
@@ -67,7 +84,7 @@ function state(app: App): State | null {
 
 /** TEST ONLY: use this transport instead of SMTP (the app must have a mail configuration). */
 export function useTransport(app: App, transport: Transport): void {
-  states.set(app, { transport, status: "unchecked", checkedAt: 0, lastError: null, pending: new Set(), draining: false, drainAgain: false });
+  states.set(app, { transport, status: "unchecked", checkedAt: 0, lastError: null, pending: new Set(), draining: false, drainAgain: false, direct: 0 });
 }
 
 export function mailConfigured(app: App): boolean {
@@ -150,18 +167,49 @@ async function deliver(app: App, s: State, kind: MailKind, accountId: string | n
     fault = serverFault(err);
     if (fault) { s.status = "failing"; s.lastError = error; s.checkedAt = Date.now(); }
   }
+  logMail(app, kind, accountId, message.to, error);
+  return !error ? "sent" : fault ? "server" : "refused";
+}
+
+/** Record one message in the send log: its kind, the masked address and the outcome, never what it said. */
+export function logMail(app: App, kind: MailKind, accountId: string | null, to: string, error: string | null): void {
   try {
     app.db.run("INSERT INTO mail_log (id, at, kind, account_id, recipient, outcome, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      newId("mlg"), nowIso(), kind, accountId, maskAddress(message.to), error ? "failed" : "sent", error);
+      newId("mlg"), nowIso(), kind, accountId, maskAddress(to), error ? "failed" : "sent", error);
   } catch { /* the database is closing; the message itself went or didn't */ }
-  return !error ? "sent" : fault ? "server" : "refused";
 }
 
 /** Send one message while the caller waits. Resolves to whether it was accepted by the server. */
 export async function sendMail(app: App, kind: MailKind, accountId: string | null, message: Message): Promise<boolean> {
   const s = state(app);
   if (!s || !app.config.mail) return false;
-  return (await deliver(app, s, kind, accountId, message)) === "sent";
+  s.direct++;
+  try {
+    return (await deliver(app, s, kind, accountId, message)) === "sent";
+  } finally {
+    s.direct--;
+  }
+}
+
+/** The part that talks to the mail server, for Send's own lane (mail/send-lane.ts); null without email. */
+export function transportOf(app: App): Transport | null {
+  return state(app)?.transport ?? null;
+}
+
+/** Account mail has the mail server first: a message is being sent while someone waits, or one is due in the queue or being sent. Send's lane waits while this is true. */
+export function accountMailBusy(app: App): boolean {
+  const s = states.get(app);
+  if (!s) return false;
+  return s.direct > 0 || s.draining || !!app.db.get("SELECT 1 FROM mail_queue WHERE next_attempt_at <= ? LIMIT 1", nowIso());
+}
+
+/** Seal text with the mail queue's key: the database alone never holds what a Send's email says. */
+export function sealMail(app: App, text: string): string {
+  return seal(queueKey(app), text);
+}
+/** The text sealed by `sealMail`, or null when it was sealed with another key. */
+export function unsealMail(app: App, sealed: string): string | null {
+  return unseal(queueKey(app), sealed);
 }
 
 function track(s: State, p: Promise<unknown>): void {

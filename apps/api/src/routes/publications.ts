@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { z } from "zod";
-import { REPORT_REASONS, REPORT_REASON_LABELS, shareNoteSchema, shareSettingsSchema } from "@purss/domain";
+import { REPORT_REASONS, REPORT_REASON_LABELS, publicationNoteSchema, publicationSettingsSchema } from "@purss/domain";
 import type { Ctx } from "../app.ts";
 import { requirePrincipal } from "../app.ts";
 import { Router, badRequest, clientAddress, parse } from "../http.ts";
 import {
-  findPublished, followUrl, limitPublicRead, listShares, pauseShare, previewShare, publishShare, renderAtom, renderPage, reportShare, saveShare,
-  setShareNote, shareFor, shareItems, stopSharing,
-} from "../services/shares.ts";
-import type { PublicShare, ReportInput } from "../services/shares.ts";
+  findPublished, followUrl, limitPublicRead, listPublications, pausePublication, previewPublication, publish, renderAtom, renderPage, reportPublication, savePublication,
+  setPublicationNote, publicationFor, publicationItems, stopPublishing,
+} from "../services/publications.ts";
+import type { PublishedPage, ReportInput } from "../services/publications.ts";
 import { followTarget, pageShell, renderFollowError, renderFollowPage } from "../services/public-pages.ts";
 import { escapeHtml, httpUrlOrNull } from "../services/text-safety.ts";
 import { publishedPost, renderNewsAtom, renderNewsPage, renderNewsPostPage } from "../services/news.ts";
@@ -17,23 +17,23 @@ import { server } from "@purss/translations/server";
 
 const targetKind = z.enum(["basket", "collection"]);
 
-/** Sharing a basket or collection, for its owner (signed in). */
-export function sharingRouter(): Router<Ctx> {
+/** Publishing a basket or collection, for its owner (signed in). */
+export function publicationsRouter(): Router<Ctx> {
   const r = new Router<Ctx>();
-  r.get("/api/shares", (_req, ctx) => listShares(ctx.app, requirePrincipal(ctx)));
-  r.get("/api/shares/for/:kind/:id", (req, ctx) => shareFor(ctx.app, requirePrincipal(ctx), parse(targetKind, req.params.kind), req.params.id!));
-  r.put("/api/shares/for/:kind/:id", (req, ctx) => saveShare(ctx.app, requirePrincipal(ctx), parse(targetKind, req.params.kind), req.params.id!, parse(shareSettingsSchema, req.body)));
-  r.get("/api/shares/:id/preview", (req, ctx) => previewShare(ctx.app, requirePrincipal(ctx), req.params.id!));
-  r.post("/api/shares/:id/publish", (req, ctx) => {
+  r.get("/api/publications", (_req, ctx) => listPublications(ctx.app, requirePrincipal(ctx)));
+  r.get("/api/publications/for/:kind/:id", (req, ctx) => publicationFor(ctx.app, requirePrincipal(ctx), parse(targetKind, req.params.kind), req.params.id!));
+  r.put("/api/publications/for/:kind/:id", (req, ctx) => savePublication(ctx.app, requirePrincipal(ctx), parse(targetKind, req.params.kind), req.params.id!, parse(publicationSettingsSchema, req.body)));
+  r.get("/api/publications/:id/preview", (req, ctx) => previewPublication(ctx.app, requirePrincipal(ctx), req.params.id!));
+  r.post("/api/publications/:id/publish", (req, ctx) => {
     const { confirmToken } = parse(z.object({ confirmToken: z.string().min(1).max(200) }), req.body);
-    return publishShare(ctx.app, requirePrincipal(ctx), req.params.id!, confirmToken);
+    return publish(ctx.app, requirePrincipal(ctx), req.params.id!, confirmToken);
   });
-  r.post("/api/shares/:id/pause", (req, ctx) => pauseShare(ctx.app, requirePrincipal(ctx), req.params.id!));
-  r.delete("/api/shares/:id", (req, ctx) => stopSharing(ctx.app, requirePrincipal(ctx), req.params.id!));
-  r.get("/api/shares/:id/items", (req, ctx) => shareItems(ctx.app, requirePrincipal(ctx), req.params.id!));
-  r.put("/api/shares/:id/items/:itemId/note", (req, ctx) => {
-    const { note } = parse(shareNoteSchema, req.body);
-    return setShareNote(ctx.app, requirePrincipal(ctx), req.params.id!, req.params.itemId!, note);
+  r.post("/api/publications/:id/pause", (req, ctx) => pausePublication(ctx.app, requirePrincipal(ctx), req.params.id!));
+  r.delete("/api/publications/:id", (req, ctx) => stopPublishing(ctx.app, requirePrincipal(ctx), req.params.id!));
+  r.get("/api/publications/:id/items", (req, ctx) => publicationItems(ctx.app, requirePrincipal(ctx), req.params.id!));
+  r.put("/api/publications/:id/items/:itemId/note", (req, ctx) => {
+    const { note } = parse(publicationNoteSchema, req.body);
+    return setPublicationNote(ctx.app, requirePrincipal(ctx), req.params.id!, req.params.itemId!, note);
   });
   // The Follow button maker (Settings → Connected apps) asks here, so it accepts exactly what the follow page does.
   r.get("/api/follow-link", (req, ctx) => {
@@ -42,8 +42,8 @@ export function sharingRouter(): Router<Ctx> {
     const feed = followTarget(raw);
     if (feed) return { followUrl: followUrl(ctx.app, feed) };
     throw httpUrlOrNull(raw)
-      ? badRequest(server.api.sharingRoute.privateFeedLink, "private_link")
-      : badRequest(server.api.sharingRoute.enterFeedAddress, "not_a_link");
+      ? badRequest(server.api.publicationsRoute.privateFeedLink, "private_link")
+      : badRequest(server.api.publicationsRoute.enterFeedAddress, "not_a_link");
   });
   return r;
 }
@@ -51,7 +51,7 @@ export function sharingRouter(): Router<Ctx> {
 const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 /** The report form posts to itself; nothing else on these pages submits anything. */
 const FORM_CSP = PAGE_CSP.replace("form-action 'none'", "form-action 'self'");
-const NOT_FOUND_PAGE = server.api.sharingRoute.notFoundPage;
+const NOT_FOUND_PAGE = server.api.publicationsRoute.notFoundPage;
 
 function notFoundPage(res: ServerResponse, kind: "html" | "feed"): void {
   const body = kind === "html" ? NOT_FOUND_PAGE : server.api.shared.notFound;
@@ -81,21 +81,21 @@ function sendPage(res: ServerResponse, status: number, body: string, csp = PAGE_
   res.end(body);
 }
 
-function reportForm(pub: PublicShare, input: ReportInput, error: string | null): string {
+function reportForm(pub: PublishedPage, input: ReportInput, error: string | null): string {
   const action = `/p/${pub.slug}/report`;
   const reasons = REPORT_REASONS.map((r) => `<label class="opt"><input type="radio" name="reason" value="${r}" required${input.reason === r ? " checked" : ""}> ${escapeHtml(REPORT_REASON_LABELS[r])}</label>`).join("\n");
   return pageShell({
-    title: server.api.sharingRoute.reportTitle(pub.title),
+    title: server.api.publicationsRoute.reportTitle(pub.title),
     indexable: false,
-    body: server.api.sharingRoute.reportFormBody(escapeHtml(pub.title), escapeHtml(pub.curatorName), error ? `<p class="err" role="alert">${escapeHtml(error)}</p>` : "", escapeHtml(action), reasons, escapeHtml(input.details), escapeHtml(input.contact), escapeHtml(pub.slug)),
+    body: server.api.publicationsRoute.reportFormBody(escapeHtml(pub.title), escapeHtml(pub.curatorName), error ? `<p class="err" role="alert">${escapeHtml(error)}</p>` : "", escapeHtml(action), reasons, escapeHtml(input.details), escapeHtml(input.contact), escapeHtml(pub.slug)),
   });
 }
 
-function reportThanks(pub: PublicShare): string {
+function reportThanks(pub: PublishedPage): string {
   return pageShell({
-    title: server.api.sharingRoute.reportSent,
+    title: server.api.publicationsRoute.reportSent,
     indexable: false,
-    body: server.api.sharingRoute.reportThanksBody(escapeHtml(pub.title), escapeHtml(pub.slug)),
+    body: server.api.publicationsRoute.reportThanksBody(escapeHtml(pub.title), escapeHtml(pub.slug)),
   });
 }
 
@@ -104,7 +104,7 @@ function readForm(body: unknown): ReportInput {
   return { reason: f.get("reason") ?? "", details: f.get("details") ?? "", contact: f.get("contact") ?? "" };
 }
 
-/** Public shared pages, their feeds and report forms, and the follow page. Anonymous and rate-limited; they serve only published projections. */
+/** Public published pages, their feeds and report forms, and the follow page. Anonymous and rate-limited; they serve only published projections. */
 export function publicPagesRouter(): Router<Ctx> {
   const r = new Router<Ctx>();
   for (const method of ["GET", "HEAD"]) {
@@ -150,7 +150,7 @@ export function publicPagesRouter(): Router<Ctx> {
     r.on(method, "/follow", (req, ctx, res) => {
       limitPublicRead(clientAddress(req.raw, ctx.app.config.trustProxy));
       const feed = followTarget(req.query.get("url"));
-      // One of this installation's own shared pages is named as such; anything else by its host.
+      // One of this installation's own published pages is named as such; anything else by its host.
       const own = feed?.match(/^(.*)\/p\/([a-z0-9-]{3,80})\/feed\.atom$/);
       const pub = own && own[1] === ctx.app.config.publicOrigin ? findPublished(ctx.app, own[2]!) : null;
       sendPage(res, feed ? 200 : 400, feed ? renderFollowPage(ctx.app, feed, pub && { name: pub.title, by: pub.curatorName, atom: true }) : renderFollowError());
@@ -166,11 +166,11 @@ export function publicPagesRouter(): Router<Ctx> {
     const site = req.raw.headers["sec-fetch-site"];
     const origin = req.raw.headers.origin;
     if ((site && site !== "same-origin" && site !== "none") || (origin && origin !== ctx.app.config.publicOrigin)) {
-      sendPage(res, 403, reportForm(pub, { reason: "", details: "", contact: "" }, server.api.sharingRoute.sendFromThisPage), FORM_CSP);
+      sendPage(res, 403, reportForm(pub, { reason: "", details: "", contact: "" }, server.api.publicationsRoute.sendFromThisPage), FORM_CSP);
       return undefined;
     }
     const input = readForm(req.body);
-    const out = reportShare(ctx.app, pub, input, address);
+    const out = reportPublication(ctx.app, pub, input, address);
     if (out.ok) sendPage(res, 200, reportThanks(pub));
     else sendPage(res, out.status, reportForm(pub, input, out.error), FORM_CSP);
     return undefined;

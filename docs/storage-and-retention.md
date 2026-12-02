@@ -12,9 +12,9 @@ full. An item is removed only by one of these:
 | Action | What goes | What stays |
 | --- | --- | --- |
 | **Delete permanently** on chosen items | The items with their versions, readable copies, kept pictures, highlights and notes, state and playback position, basket pins | A tombstone per engine entry, so the entry is not added again |
-| **Unfollow** with *Also delete the items you haven't kept* | The source's items that no basket holds, that carry no highlight or note and no public note on a shared page | Everything else; the source's kept items stay |
+| **Unfollow** with *Also delete the items you haven't kept* | The source's items that no basket holds, that carry no highlight or note and no public note on a published page | Everything else; the source's kept items stay |
 | **Unfollow** alone | Nothing; the source's unkept items leave lists and search, except those with highlights or notes | Everything |
-| Deleting a **news post** (an administrator) | Its items that nobody kept, shared or annotated | The rest |
+| Deleting a **news post** (an administrator) | Its items that nobody kept, annotated or gave a public note | The rest |
 | **Deleting an account** | Everything, after a 7-day grace period (see [architecture](architecture.md)) | Nothing but the audit log's account id |
 
 Two records belong to the installation and to no account: `discovery_misses` (the site, by registrable domain, and why a lookup
@@ -86,9 +86,10 @@ made small (WebP, at most 720 px wide). A basket that keeps readable text stores
 while Instagram's addresses for them are valid, a few days, and afterwards the first picture (a video's still);
 a post nobody kept loads nothing from Instagram.
 
-A source's icon is also stored (one small WebP per source, re-found weekly), and for a podcast episode with a cover of its own two small
-WebP copies of it (160 and 512 px, about 25 KB together). They can be rebuilt, so they are neither counted nor exported. A cover's copies
-are forgotten 90 days after they were made, unless the episode is in a basket, To listen or In progress, and made again when it is shown.
+(server-fetched and browser, finished and failed) and its workflow, progress and New state, preferences, the log of
+workflow changes, the person's live highlights and notes, kept pictures, reminders,
+publishing settings with public notes, Smart and Basic filters (an import turns Smart filters off), the addresses remembered for Send and the cards sent to the person (the sender's name and
+address as the card showed them, never a link's token, a key or another account's id).
 
 ### What is not stored
 
@@ -115,8 +116,7 @@ Each object is counted once. An item in three baskets has one version and one se
 extra basket adds one pin record of about 120 bytes. Taking an item out of a basket releases its pin record and
 leaves the other objects as they are.
 
-Not counted: the search indexes, source icons, episode covers, the definitions of sources, collections and baskets,
-preferences, reminders, notifications, shared-page settings and public notes, sessions, jobs, logs, Discovery's
+notifications, Discovery's previews and dismissals; what filters decided about posts, playback positions, source icons (and their emails' PNG) and episode covers; and anything never
 data, the engine's data, and backups. A media file is not counted because the server holds none.
 
 The sidebar meter shows followed sources against the plan limit, and its panel adds, where a storage allowance is set, the bytes used against it.
@@ -145,6 +145,18 @@ compares each account's ledger with its objects and corrects the total if it dri
   collection, on every path (following, OPML, import, assistants). An account over its plan, after moving to a
   smaller one, keeps everything: following and creating wait until it is back under, and reading and export are
   unaffected. See [self-hosting](self-hosting.md#plans-in-hosted-mode).
+
+## What Send keeps
+
+Sending something to an address (Send) keeps a few small rows, none of them counted against the sender's or the recipient's storage
+allowance and none of them an item: the send (the card as it was sent, the sender's name and confirmed address, their note, a hash of the link's token),
+a count of the attempt, and, for a member who received it, their own card. A send, its link and a card last 90 days and then go; the counts
+that limits use go with them. The ceilings on an address and on the installation are counted from separate records of the address's HMAC and a time, kept 24 hours and tied to no account, so deleting an account gives nothing back. A card is not kept in the sense of this page: nothing guarantees the page it points to stays up, and keeping it
+means the ordinary keep (a link kept by hand, counted like any other). Removing a card empties it and leaves a marker until the 90 days are
+over, so the same send can't make it again. The addresses a person has sent to are kept (as the person typed them, in lower case) until they remove them one by one or
+all together (Forget all), or turn remembering off, which forgets them; removing changes no limit. An address that opted out is kept only as an
+HMAC under the installation's key and stays when the account that held it goes. Deleting an account removes what it sent (nothing waiting
+goes out and its links stop) and what it received; cards other people received from it stay theirs.
 
 ## At the limit
 
@@ -193,14 +205,17 @@ plain words what it leaves out.
 **In the file:** sources (followed and unfollowed), collections and their filters, baskets, memberships with the
 version each keeps and when, every item (kept or not) with all its stored versions (each saying whether the feed's text was
 too large to store, so that it holds the summary only), its readable copies
-(server-fetched and browser, finished and failed) and its workflow, progress and New state, preferences, the log of
-workflow changes, the person's live highlights and notes, kept pictures, reminders,
-sharing settings with public notes, and Smart and Basic filters (an import turns Smart filters off).
+A source's icon is also stored (one small WebP per source, re-found weekly), with a small PNG of the same picture
+beside it for emails, which cannot show WebP reliably, and for a podcast episode with a cover of its own two small
+WebP copies of it (160 and 512 px, about 25 KB together). They can be rebuilt, so they are neither counted nor exported (the PNG is
+never served either, only put in a Send email). A cover's copies
+are forgotten 90 days after they were made, unless the episode is in a basket, To listen or In progress, and made again when it is shown.
 
 **Never in the file:** passwords, passkeys, sessions and access tokens; service secrets, FreshRSS's data and
 identifiers; how a source was found and when it was unfollowed; private source links and any link, picture or media address of an item from a private source;
 addresses that carry a password or access key; readable copies still in progress, undo history, pending confirmations,
-notifications, Discovery's previews and dismissals; what filters decided about posts, playback positions, source icons and episode covers; and anything never
+Not counted: the search indexes, source icons, episode covers, the definitions of sources, collections and baskets,
+preferences, reminders, notifications, published-page settings and public notes, what Send keeps (below), sessions, jobs, logs, Discovery's
 captured (pages, pictures, audio and video that stayed at the publisher).
 
 A private source is exported as a reference without its link and comes back as *needs reconnecting*: the person
@@ -216,9 +231,9 @@ hours. Applying is one transaction that lands completely or not at all, and over
 the staged file stays for a retry. Sources already here are recognised by their address as when following one
 (a private source by the id it has here when the file came from this account, even after a rename, else by its name, as the
 file holds no link: two private sources that share a name stay two, and one already here stands for at most one of them),
-and an unfollowed one the file follows is taken up again. Import deletes nothing: items already here are not added twice, sharing
-arrives switched off, private sources arrive as *needs reconnecting*, and preferences are applied only when the
-account has none. Moving to a fresh installation recreates the followed public sources, and the entries its engine
+and an unfollowed one the file follows is taken up again. Import deletes nothing: items already here are not added twice, publishing
+arrives switched off, private sources arrive as *needs reconnecting*, preferences are applied only when the
+account has none, and cards and remembered addresses arrive as records only: no email is sent, no notification is made, and a card has no send behind it to block or report with. A person's list holds at most 200 addresses and 1,000 cards (a card past that is not made when it is sent, and the email still goes), in an export and in an import alike; what a file holds that doesn't come in (not an address or a card, a card of a kind that isn't sent (only an item or a source is), expired, or past those figures) is counted in the result, and the export reads these sections in the same snapshot as the rest. Moving to a fresh installation recreates the followed public sources, and the entries its engine
 then delivers are matched by link to the imported items instead of being added a second time.
 
 ## Backups

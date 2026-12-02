@@ -36,6 +36,7 @@ origin and passkey checks match (defaults: dev server `http://localhost:5173`, A
 | `src/platform/` | What differs between the browser, the mobile app (`native/`) and the desktop app (`desktop/`): transport, offline copies, player backend, downloads, share intake (below) |
 | `src/downloads/` | "Downloaded" in the mobile and desktop apps: the download manager, automatic rules, the reader section, the Downloaded page, Settings → This device, and the article read from a publisher's page for a summary-only item (`readable-page.ts`: Readability on an inert document, then a strict allowlist) |
 | `src/share/` | Links shared into the mobile app: finding the link, Keep link or Add as source |
+| `src/features/send/` | Share, Send, the card a person received, the page a link in an email opens, Send's Settings and its administration (below) |
 | `src/annotations/` | Highlights and notes: anchoring (`anchor.ts`, pure), drawing and selection (`highlight-dom.ts`), the offline outbox (`outbox.ts`, `outbox-store.ts`), hooks and the reader UI |
 | `public/` | Copied to the site root: web manifest and icons |
 | `src/app.css`, `src/extra.css` | A3 layout CSS ported from the prototype, plus real-app additions |
@@ -68,6 +69,34 @@ Shared tokens and primitives are in `packages/ui`.
   stylesheet (`[dir="auto"]`, `bdi`); `lib/bidi.ts` isolates names inside plain strings such as toasts.
   A video card's play mark is part of the card: pressing it opens the item in the reader, like the rest of the card.
 - Font sizes in the stylesheets are in `rem`; the Settings text size sets the root font size per device (`lib/text-size.ts`).
+
+## Share, Send and Sent to you
+
+`src/features/send/` holds what people see of Send; the rules that need no page are in `send-model.ts` (with its tests) and the server's shapes
+are `packages/domain/src/send.ts`. Every word is in `packages/translations/src/en/app/send.ts`; nothing in the interface names a limit.
+
+- **Share** (`ShareDialog.tsx`, overlay `share`) is the one entry in an item's menus (row, board, right-click and the reader's More), a source's Manage and right-click menus, and a basket's or collection's page.
+  It is a small chooser, a title and one button to a row, with the dialog itself focused when it opens. An item offers *Send to email/PURSS* (`sendOffer`: offline, then the person's own part from `GET /api/sends/status`, then the thing's from
+  `GET /api/sends/targets/:kind/:id`) and *Copy original link*; a source offers only *Copy original link* (its website), because a source is not sent; a basket or collection offers *Publish* (*Manage* once published) and, once published, *Copy published link*, and is never sent. A row that applies but can't be used keeps its
+  button, unavailable (`aria-disabled`), with the reason as the button's `title` and `aria-description`; nothing of it is written in the chooser. *Copy your private link to this item* stays in the item's menu.
+- **Send** (`SendDialog.tsx`, overlay `send`) shows the card (`SendCard.tsx`), *To* (`AddressBox.tsx`, an ARIA combobox with a grid popup: nothing shows until something is typed, then each matching remembered address is a row of its address and a real
+  Remove button; focus stays in the field, Up and Down move between rows, Right reaches Remove, Enter chooses or removes, Esc closes the rows before the dialog, Shift+Delete removes), *Note* (a bare character counter in its last 20 characters), one line (*They see your name and email.*) and *Copy link* and *Send*. It never works offline
+  and nothing goes to the outbox; the Send button is unavailable with the reason as its tooltip. One pressing of Send is one request id (`requestIdFor`): a double tap or a retry keeps it, a changed
+  address or note makes another. After sending it says *Sent* and nothing about the recipient.
+- **Sent to you.** A `sent` notification carries `cardId` and `pinned`; the bell lists pinned cards first and opens `SentCardDialog.tsx` (overlay `sent-card`), which shows the sender's name and address, their note
+  and the card, with Keep (a basket chooser, then `POST /api/sends/cards/:id/keep`), Open original, Remove, Block sender and Report; its source's name, where the source can be followed, opens the ordinary Add source lookup (with the card's id so following it handles the card). A phone's
+  notification opens the same card from `purss://open?card=<id>` (`platform/open-link.ts`).
+- **`/app/sent`** (`SentPage.tsx`) is a route outside the signed-in shell. `index.html` loads `src/entry.ts`, which imports only `features/send/sent-capture.ts` (no imports of its own), takes the token out of the address's fragment, removes the whole
+  fragment with `history.replaceState` (the entry's state is left as it was) and only then loads `main.tsx`, so no other module sees it. The same module listens for `popstate` and `hashchange` in the capture phase, ahead of the router's own listener, so a second link opened in the same tab (which
+  changes only the fragment) is scrubbed before the router reads it and starts the page again. The token is kept in memory only, never in the address, the history entry's state, storage, a query or `next`: the link works in the tab it was opened in, for the entry that opened it. A `popstate` that brings no link (Back or Forward, also between two links opened in one tab, which are both `/app/sent`) forgets it, so does the route's `onLeave`, and so do `pagehide` and a `pageshow` with `persisted` (a page restored from the back-forward cache comes back with its memory and its card, and fires neither `popstate` nor a route change); a reload finds none; the page reads it from the holder with `useHeldSentToken` (a store hook, so a replay of effects can't make the page and the holder disagree). The page shows the card at once: one `POST /api/sends/preview` (no cache, no referrer) reads it, and with no token the page says to open the link in the email again.
+  Keep and the source's name open the ordinary Keep this page and Add source popups on Home from the card in memory when signed in (`cardOpens`); signed out the page links to plain sign-in, for Keep and for following the source, and says to open the link in the email again (`pageActions`). Nothing of the card is ever put in an address.
+- **Settings** (`SendSettings.tsx`, under Notifications and New): two switches (*Cards for what people send me*, *Remember addresses I send to*), the remembered addresses as rows of an address and a Remove button in a box that scrolls past 240 pixels, with *Forget all*, and
+  blocked senders as rows with *Unblock*, in the same style as the address box's rows (`.ar-*`); an empty list isn't shown. Where Send is off or the installation sends no email the switches are left out but the lists
+  stay (`settingsParts`) while there is anything in them. Removing is announced after the server answers and a failure is shown. **Administration** has a *Send* tab (`AdminSend.tsx`: on or off, the hold with its warning, queue and health, each sender's counts with Pause and Resume, all behind a recent sign-in) and
+  reports about sends join the Reports tab, marked *Send*.
+- **The saved bell.** Every Send query is keyed by the account (`skeys`). The service worker's saved copy of `/api/notifications` is made without the `sent`
+  notifications, a new build clears older copies, and on a shared computer's session (`sharedComputer`, from the page's `state` message and from the session answer the worker itself observes, rechecked before a saved bell is served) the bell is network-only. A browser or desktop alert opens a card like the bell does (`shell/notification-target.ts`).
+- Everything written by someone else (a title, a note, a sender's name and address) carries `dir="auto"` or sits in a `<bdi>`.
 
 ## Player
 
@@ -120,7 +149,7 @@ web pages for originals that allow PURSS to frame them (see below).
 
 **An episode's original.** Listen or Watch leads the item's panel, above State and Keep. A podcast's episode
 (`offeredLink`: kind podcast, with a file to play, from a podcast or private source or one no longer followed) has no
-*Open original*, only *Open the show's website*; its page is still what *Copy link to the original* copies. An article a news feed sends with a
+*Open original*, only *Open the show's website*; its page is still what *Share → Copy original link* copies. An article a news feed sends with a
 narration keeps *Open original*, which is the item's own page and never the audio or video file: a link that is the same address as one of the item's enclosures, or ends in a
 media file name, is not a page (the server decides, `ItemDTO.linkIsMedia`, from the enclosures as the feed sent them, so
 a private source never offers its file address). Such an item offers *Open the show's website* too. That is the source's
@@ -266,13 +295,13 @@ tick as kept items. Annotated items stay in lists and search after their source 
 searchable, is in the JSON export, appears to assistants as the person's own writing (they can't write annotations) and
 is never in a publication.
 
-## Adding a page (data, sharing, admin)
+## Adding a page (data, published pages, admin)
 
-Add a page to `featurePages` in `src/features/pages.tsx` (Discovery, sharing, your data, review and administration are
+Add a page to `featurePages` in `src/features/pages.tsx` (Discovery, published pages, your data, review and administration are
 there), or push one onto `purssPages` in `src/plugins.ts` before the router is created:
 
 ```ts
-purssPages.push({ path: "/sharing", title: "Sharing", component: SharingPage, nav: { label: "Sharing", icon: "link" } });
+purssPages.push({ path: "/published", title: "Published pages", component: PublicationsPage, nav: { label: "Published pages", icon: "link" } });
 ```
 
 The route is mounted under the signed-in shell automatically; `nav` adds a sidebar link,
@@ -317,5 +346,5 @@ system on both.
 
 ## Tests The component map is in [architecture](../../docs/architecture.md#components).
 
-`src/lib/*.test.ts`, `src/sw/*.test.ts`, `src/offline/*.test.ts`, `src/outbox/*.test.ts`, `src/platform/**/*.test.ts`, `src/downloads/*.test.ts` and `src/share/*.test.ts` are pure Node tests run by the root `npm test`. Browser behaviour is checked
+`src/lib/*.test.ts`, `src/features/**/*.test.ts`, `src/sw/*.test.ts`, `src/offline/*.test.ts`, `src/outbox/*.test.ts`, `src/platform/**/*.test.ts`, `src/downloads/*.test.ts` and `src/share/*.test.ts` are pure Node tests run by the root `npm test`. Browser behaviour is checked
 against the real stack (see the [acceptance journeys](../../tests/acceptance/README.md) and [testing](../../docs/development.md#testing-and-acceptance)).

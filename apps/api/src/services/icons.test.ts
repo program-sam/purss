@@ -7,8 +7,9 @@ import { publicRouter } from "../routes/public.ts";
 import { extraRouters } from "../routes/index.ts";
 import { addSeconds } from "../http.ts";
 import { completeLeasedJob, failLeasedJob, leaseJobs } from "./jobs.ts";
-import { completeIconCheck, failIconCheck, scheduleIconChecks } from "./icons.ts";
+import { completeIconCheck, failIconCheck, mailIcon, scheduleIconChecks } from "./icons.ts";
 import { getSource, listSources } from "./sources.ts";
+import { MAX_MAIL_ICON_BYTES } from "@purss/connectors";
 
 const webp = (r: number) => sharp({ create: { width: 64, height: 64, channels: 4, background: { r, g: 10, b: 10, alpha: 1 } } }).webp().toBuffer();
 const found = async (r = 200) => ({ found: true, data: (await webp(r)).toString("base64"), width: 64, from: "https://news.example/touch.png" });
@@ -128,4 +129,109 @@ test("a found icon is stored, the job keeps no bytes, and a final failure still 
   assert.ok(app.db.get<{ c: string | null }>("SELECT icon_checked_at AS c FROM sources WHERE id = ?", b)!.c);
   scheduleIconChecks(app);
   assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'source.icon' AND status = 'queued'")!.n, 0);
+});
+
+// ---------- the PNG beside an icon, for emails
+
+const pngOf = (r: number, side = 96) => sharp({ create: { width: side, height: side, channels: 4, background: { r, g: 10, b: 10, alpha: 1 } } }).png().toBuffer();
+const withPng = async (r = 200, png: Buffer | string | undefined = undefined) => ({ ...(await found(r)), png: png === undefined ? (await pngOf(r)).toString("base64") : png instanceof Buffer ? png.toString("base64") : png });
+const storedPng = (app: ReturnType<typeof makeTestApp>["app"], id: string) => app.db.get<{ png: Uint8Array | null }>("SELECT png FROM source_icons WHERE source_id = ?", id)!.png;
+
+test("a PNG that comes with the icon is stored beside it, replaced by a new one and cleared when a changed icon has none", async (t) => {
+  const { app, cleanup } = makeTestApp();
+  t.after(cleanup);
+  const p = makeOwner(app);
+  const id = makeSource(app, p, "News", "feed/1");
+  assert.equal(mailIcon(app, id, p.accountId), null, "no icon, no PNG");
+
+  completeIconCheck(app, id, await withPng(200));
+  assert.deepEqual(Buffer.from(mailIcon(app, id, p.accountId)!.bytes), await pngOf(200));
+  const first = getSource(app, p, id).iconUrl;
+
+  completeIconCheck(app, id, await withPng(20));
+  assert.deepEqual(Buffer.from(mailIcon(app, id, p.accountId)!.bytes), await pngOf(20), "a changed icon takes its new PNG");
+  assert.notEqual(getSource(app, p, id).iconUrl, first);
+
+  completeIconCheck(app, id, await found(90));
+  assert.equal(mailIcon(app, id, p.accountId), null, "a changed icon whose answer has no PNG doesn't keep the old picture's");
+  assert.ok(getSource(app, p, id).iconUrl, "the icon itself is stored as today");
+});
+
+test("an icon whose WebP did not change keeps its PNG, however the next answer looks, and gets one it lacked", async (t) => {
+  const { app, cleanup } = makeTestApp();
+  t.after(cleanup);
+  const p = makeOwner(app);
+  const id = makeSource(app, p, "News", "feed/1");
+  completeIconCheck(app, id, await found(200)); // stored before PNGs existed
+  assert.equal(storedPng(app, id), null);
+  const url = getSource(app, p, id).iconUrl;
+
+  completeIconCheck(app, id, await withPng(200));
+  assert.deepEqual(Buffer.from(mailIcon(app, id, p.accountId)!.bytes), await pngOf(200), "its next weekly check brings it");
+  assert.equal(getSource(app, p, id).iconUrl, url, "the icon's address does not change for that");
+
+  for (const answer of [await found(200), await withPng(200, "not a png"), { ...(await found(200)), png: 5 }, await withPng(200, await pngOf(1, 200)), { found: false }]) {
+    completeIconCheck(app, id, answer);
+    assert.deepEqual(Buffer.from(mailIcon(app, id, p.accountId)!.bytes), await pngOf(200), "the PNG it has stays");
+  }
+  assert.equal(getSource(app, p, id).iconUrl, url);
+});
+
+test("a PNG that is forged, over the size or pixel cap, or not a PNG is dropped and the icon is stored as before", async (t) => {
+  const { app, cleanup } = makeTestApp();
+  t.after(cleanup);
+  const p = makeOwner(app);
+  const good = await pngOf(30);
+  const forged = Buffer.concat([good.subarray(0, 33), Buffer.alloc(200)]); // signature and header kept, the rest is not a PNG
+  const flipped = Buffer.from(good); flipped.writeUInt8(flipped.readUInt8(20) ^ 0xff, 20); // IHDR content changed, its checksum not
+  const bad: [string, unknown][] = [
+    ["a WebP", (await webp(5)).toString("base64")],
+    ["a forged header", forged.toString("base64")],
+    ["a header that lies about its checksum", flipped.toString("base64")],
+    ["more than 96 px", (await pngOf(5, 97)).toString("base64")],
+    ["over the size cap", Buffer.concat([good.subarray(0, good.length - 12), Buffer.alloc(MAX_MAIL_ICON_BYTES), good.subarray(good.length - 12)]).toString("base64")],
+    ["an enormous string", "A".repeat(2_000_000)],
+    ["text that is not base64", "!!!"],
+    ["empty", ""],
+    ["a number", 7],
+    ["an object", { x: 1 }],
+    ["null", null],
+  ];
+  for (const [name, png] of bad) {
+    const id = makeSource(app, p, name, `feed/${name}`);
+    completeIconCheck(app, id, await withPng(100, png as string));
+    assert.ok(getSource(app, p, id).iconUrl, `${name}: the icon is still stored`);
+    assert.equal(storedPng(app, id), null, name);
+    assert.equal(mailIcon(app, id, p.accountId), null);
+  }
+});
+
+test("mailIcon gives the PNG only to the account that owns the source, and the icon route still serves only the WebP", async (t) => {
+  const { app, cleanup } = makeTestApp();
+  const server = await startTestServer(app, [publicRouter(), ...extraRouters.api()], extraRouters.pages());
+  t.after(async () => { await server.close(); cleanup(); });
+  const owner = makeOwner(app);
+  const other = makeOwner(app, { admin: false });
+  const id = makeSource(app, owner, "News", "feed/1");
+  completeIconCheck(app, id, await withPng(200));
+
+  assert.ok(mailIcon(app, id, owner.accountId));
+  assert.equal(mailIcon(app, id, other.accountId), null, "another account's id gets nothing");
+  assert.equal(mailIcon(app, "src_missing", owner.accountId), null);
+
+  const res = await fetch(server.base + getSource(app, owner, id).iconUrl!, { headers: { cookie: signIn(app, owner.accountId).cookie } });
+  assert.equal(res.headers.get("content-type"), "image/webp");
+  assert.equal((await sharp(Buffer.from(await res.arrayBuffer())).metadata()).format, "webp");
+});
+
+test("a finished icon job keeps neither the WebP nor the PNG", async (t) => {
+  const { app, cleanup } = makeTestApp();
+  t.after(cleanup);
+  const p = makeOwner(app);
+  const a = makeSource(app, p, "A", "feed/1");
+  scheduleIconChecks(app);
+  const job = leaseJobs(app, ["source.icon"], 1)[0]!;
+  assert.equal(completeLeasedJob(app, job.id, job.leaseId, await withPng(200)), true);
+  assert.equal(mailIcon(app, a, p.accountId) !== null, true);
+  assert.equal(app.db.get<{ result: string }>("SELECT result FROM jobs WHERE id = ?", job.id)!.result, JSON.stringify({ found: true }), "the stored result holds neither WebP nor PNG");
 });

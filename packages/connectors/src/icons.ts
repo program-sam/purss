@@ -59,7 +59,7 @@ export async function resolveSourceIcon(input: IconSourceInput, opts: ResolveIco
     if (res.response.status !== 200) { reasons.push(`http ${res.response.status}`); return false; }
     const n = await normalizeIcon(res.response.body);
     if (!n.ok) { reasons.push(rejection(n.reason)); return false; }
-    const found: IconFound = { mime: n.mime, data: n.data, width: n.width, height: n.height, from: res.response.url };
+    const found: IconFound = { mime: n.mime, data: n.data, width: n.width, height: n.height, png: n.png, from: res.response.url };
     if (!best || found.width > best.width) best = found;
     return found.width >= GOOD_SIDE;
   };

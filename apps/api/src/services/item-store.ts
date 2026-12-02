@@ -399,7 +399,7 @@ export function deleteItemNow(app: App, p: Pick<Principal, "accountId">, id: str
   for (const table of ["basket_items", "captures", "item_images", "item_covers", "external_ids", "item_state", "state_log", "reminders"]) {
     app.db.run(`DELETE FROM ${table} WHERE item_id = ?`, id);
   }
-  app.db.run("DELETE FROM share_notes WHERE item_id = ?", id);
+  app.db.run("DELETE FROM publication_notes WHERE item_id = ?", id);
   app.db.run("UPDATE items SET current_version_id = NULL WHERE id = ?", id);
   app.db.run("DELETE FROM item_versions WHERE item_id = ?", id);
   app.db.run("DELETE FROM notifications WHERE item_id = ?", id);

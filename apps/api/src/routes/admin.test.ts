@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { makeOwner, makeTestApp, testPassword } from "../testing.ts";
 import type { Principal } from "../app.ts";
-import { call, seedLibrary, shareRow, signIn, startTestServer } from "../features-testing.ts";
+import { call, seedLibrary, publicationRow, signIn, startTestServer } from "../features-testing.ts";
 import type { Reply, TestSession } from "../features-testing.ts";
 import { extraRouters } from "./index.ts";
 import { acceptInvite } from "../auth/accounts.ts";
@@ -139,7 +139,7 @@ test("hosted accounts: minimal metadata, allowance changes, suspension, and the 
   const pa = makeOwner(b.app, { admin: false, allowanceBytes: 10_000_000 });
   b.app.db.run("UPDATE accounts SET display_name = 'Pat' WHERE id = ?", pa.accountId);
   const lib = seedLibrary(b.app, pa);
-  shareRow(b.app, pa, "basket", lib.baskets.reading);
+  publicationRow(b.app, pa, "basket", lib.baskets.reading);
   const patSession = signIn(b.app, pa.accountId);
 
   const list = await b.as(s).get("/api/admin/accounts");
@@ -164,7 +164,7 @@ test("hosted accounts: minimal metadata, allowance changes, suspension, and the 
   const suspended = await b.as(s).patch(`/api/admin/accounts/${pa.accountId}`, { status: "suspended" });
   assert.equal(suspended.json.status, "suspended");
   assert.equal((await b.as(patSession).get("/api/bootstrap")).status, 401);
-  assert.equal(b.app.db.get("SELECT status FROM shares")!.status, "paused");
+  assert.equal(b.app.db.get("SELECT status FROM publications")!.status, "paused");
   assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE account_id = ?", pa.accountId)!.n, 0);
   assert.equal((await b.as(s).patch(`/api/admin/accounts/${pa.accountId}`, { status: "active" })).json.status, "active");
 
@@ -444,7 +444,7 @@ test("feature routes sit behind the same sign-in, origin and CSRF checks as the 
   t.after(b.close);
   const s = signIn(b.app, b.admin.accountId);
   const call2 = (method: string, path: string, session: TestSession | null, headers: Record<string, string> = {}, body: unknown = {}): Promise<Reply> => call(b.app, b.server.base, method, path, session, body, { headers });
-  assert.equal((await call(b.app, b.server.base, "GET", "/api/shares", null)).status, 401);
+  assert.equal((await call(b.app, b.server.base, "GET", "/api/publications", null)).status, 401);
   assert.equal((await call(b.app, b.server.base, "GET", "/api/reminders", null)).status, 401);
   assert.equal((await call(b.app, b.server.base, "GET", "/api/export", null)).status, 401);
   assert.equal((await call(b.app, b.server.base, "POST", "/api/reconcile/accept-suggested", { cookie: s.cookie, csrf: "wrong" }, {})).status, 403, "wrong CSRF token");

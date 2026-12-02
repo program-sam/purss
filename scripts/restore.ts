@@ -7,6 +7,7 @@ import { loadConfig } from "../apps/api/src/config.ts";
 import { openDatabase } from "../apps/api/src/db/database.ts";
 import { reindex } from "../apps/api/src/services/item-store.ts";
 import { reconcile } from "../apps/api/src/services/storage.ts";
+import { holdAfterRestore } from "../apps/api/src/services/send-lifecycle.ts";
 import type { App } from "../apps/api/src/app.ts";
 import { describeDatabase, hashFile } from "./backup.ts";
 import type { BackupManifest } from "./backup.ts";
@@ -16,14 +17,20 @@ import type { BackupManifest } from "./backup.ts";
  * verify every file against the manifest, check the database (integrity and foreign keys),
  * apply any newer migrations, rebuild the full-text index, and report what came back.
  * A non-empty target is refused unless --force; with --force the existing database is
- * renamed aside, never deleted.
+ * renamed aside, never deleted. Everything is done to a staged copy (`product.db.restoring`), which becomes
+ * `product.db` in one rename at the very end: a restore that stops anywhere before that leaves no database to start,
+ * and never one that hasn't been through all of it (Send's hold and its dropped messages and links included).
  *
  *   node scripts/restore.ts <backup-dir> --data-dir <target> [--force] [--skip-secrets]
  */
 
 const MIGRATIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "../apps/api/src/db/migrations");
 
-export type RestoreOptions = { backupDir: string; dataDir: string; force?: boolean; skipSecrets?: boolean; now?: Date };
+export type RestoreOptions = {
+  backupDir: string; dataDir: string; force?: boolean; skipSecrets?: boolean; now?: Date;
+  /** TEST ONLY: called with the staged database once it holds everything the restore does to it (Send's hold included), before it becomes `product.db`. A throw interrupts the restore there. */
+  afterStaged?: (stagedFile: string) => void;
+};
 export type RestoreReport = {
   dataDir: string;
   backupCreatedAt: string;
@@ -35,6 +42,8 @@ export type RestoreReport = {
   usageDifferences: { accountId: string; differenceBytes: number }[];
   secretsRestored: boolean;
   replaced: string[];
+  /** The Send emails and sends that were waiting in the backup, dropped; Send is on hold until an administrator clears it. */
+  sendDropped: { queued: number; pending: number };
 };
 
 function readManifest(backupDir: string): BackupManifest {
@@ -84,6 +93,9 @@ export async function restoreBackup(opts: RestoreOptions): Promise<RestoreReport
 
   // 2. The target must be empty, or --force moves the old database aside.
   const targetDb = path.join(dataDir, "product.db");
+  const staged = path.join(dataDir, "product.db.restoring");
+  const stagedFiles = [staged, `${staged}-wal`, `${staged}-shm`];
+  for (const f of stagedFiles) rmSync(f, { force: true }); // what an earlier restore that stopped left
   const occupied = existsSync(dataDir) && readdirSync(dataDir).length > 0;
   if (occupied && !opts.force) throw new Error(`${dataDir} isn't empty. Restore into a new, empty folder, or pass --force to move the existing database aside and replace it.`);
   const dbBytes = statSync(path.join(backupDir, "product.db")).size;
@@ -99,23 +111,33 @@ export async function restoreBackup(opts: RestoreOptions): Promise<RestoreReport
     renameSync(from, from + suffix);
     replaced.push(name + suffix);
   };
+  // Only what this restore made or installed is ever removed, and only what it moved is put back: a restore that fails while moving the old
+  // database aside must leave that database, and its log files, exactly where and as they were.
   const created: string[] = [];
   const rollback = () => {
-    for (const c of created) rmSync(c, { recursive: true, force: true });
-    for (const side of [`${targetDb}-wal`, `${targetDb}-shm`]) rmSync(side, { force: true }); // left by opening a log-mode file
-    for (const r of replaced) renameSync(path.join(dataDir, r), path.join(dataDir, r.slice(0, -suffix.length)));
+    // One path that can't be removed never keeps the moved files from going back, nor hides why the restore failed.
+    for (const c of created) {
+      try { rmSync(c, { recursive: true, force: true }); } catch (err) {
+        console.error(`Couldn't remove ${c}: ${err instanceof Error ? err.message : err}.`);
+      }
+    }
+    for (const r of replaced.splice(0).reverse()) {
+      try { renameSync(path.join(dataDir, r), path.join(dataDir, r.slice(0, -suffix.length))); } catch (err) {
+        console.error(`Couldn't put ${r.slice(0, -suffix.length)} back from ${r}: ${err instanceof Error ? err.message : err}. It is still there under that name.`);
+      }
+    }
   };
 
   try {
     for (const n of ["product.db", "product.db-wal", "product.db-shm"]) moveAside(n);
-    copyFileSync(path.join(backupDir, "product.db"), targetDb);
-    created.push(targetDb);
-    chmodSync(targetDb, 0o600);
+    created.push(...stagedFiles); // before the copy, so a copy that stops half way is removed too
+    copyFileSync(path.join(backupDir, "product.db"), staged);
+    chmodSync(staged, 0o600);
 
     // 3. Verify the restored file before anything opens it for writing.
-    const info = describeDatabase(targetDb);
+    const info = describeDatabase(staged);
     if (info.integrity !== "ok") throw new Error(`The restored database failed its integrity check (${info.integrity}).`);
-    const check = new DatabaseSync(targetDb, { readOnly: true });
+    const check = new DatabaseSync(staged, { readOnly: true });
     let fkProblems = 0;
     try { fkProblems = check.prepare("PRAGMA foreign_key_check").all().length; } finally { check.close(); }
     if (fkProblems) throw new Error(`The restored database has ${fkProblems} broken references, so it wasn't kept.`);
@@ -124,27 +146,37 @@ export async function restoreBackup(opts: RestoreOptions): Promise<RestoreReport
     let secretsRestored = false;
     if (manifest.includesSecrets && !opts.skipSecrets && existsSync(path.join(backupDir, "secrets"))) {
       moveAside("secrets");
+      created.push(path.join(dataDir, "secrets")); // before the copy, so a copy that stops half way is removed too
       cpSync(path.join(backupDir, "secrets"), path.join(dataDir, "secrets"), { recursive: true });
-      created.push(path.join(dataDir, "secrets"));
       secretsRestored = true;
     }
 
     // 5. Apply newer migrations, rebuild the search index, and recheck the storage ledger.
-    const db = openDatabase(targetDb);
+    const db = openDatabase(staged);
+    let report: RestoreReport;
     try {
       const applied = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM schema_migrations")!.n - info.migrations.length;
       const app: App = { db, config: loadConfig({ PURSS_DATA_DIR: dataDir }), events: new EventEmitter(), serviceToken: "" };
       db.exec("INSERT INTO items_fts(items_fts) VALUES ('delete-all')"); // the index is derived; rebuild it from the items
       const items = db.all<{ id: string }>("SELECT id FROM items ORDER BY seq");
       for (const it of items) reindex(app, it.id);
+      // Nothing waiting to go in the backup is sent, and Send stays off until an administrator clears it (opt-outs made since the backup are not in it).
+      const send = holdAfterRestore(app);
+      opts.afterStaged?.(staged);
       const usageDifferences = db.all<{ id: string }>("SELECT id FROM accounts").map((a) => ({ accountId: a.id, differenceBytes: reconcile(app, a.id).difference })).filter((d) => d.differenceBytes !== 0);
-      return {
+      report = {
         dataDir, backupCreatedAt: manifest.createdAt, integrity: info.integrity, foreignKeyProblems: 0, migrationsApplied: applied,
-        searchEntriesRebuilt: items.length, counts: describeDatabase(targetDb).counts, usageDifferences, secretsRestored, replaced,
+        searchEntriesRebuilt: items.length, counts: describeDatabase(staged).counts, usageDifferences, secretsRestored, replaced, sendDropped: send,
       };
     } finally {
-      db.close();
+      db.close(); // the last connection closing folds the log into the file
     }
+    // 6. Only now is it the product database: one rename.
+    for (const side of [`${staged}-wal`, `${staged}-shm`]) rmSync(side, { force: true });
+    renameSync(staged, targetDb);
+    created.splice(created.indexOf(staged), 1);
+    created.push(targetDb);
+    return report;
   } catch (err) {
     rollback();
     throw err;
@@ -175,6 +207,7 @@ if (import.meta.main) {
     console.log(`  integrity: ${r.integrity}; migrations applied on top: ${r.migrationsApplied}; search entries rebuilt: ${r.searchEntriesRebuilt}`);
     console.log(`  contents: ${Object.entries(r.counts).map(([k, v]) => `${v} ${k}`).join(", ")}`);
     if (r.usageDifferences.length) console.warn(`  WARNING: ${r.usageDifferences.length} account(s) have a storage ledger that differs from their objects. Run: node apps/api/src/cli.ts reconcile-usage`);
+    console.log(`  Send is on hold (${r.sendDropped.queued} waiting emails and ${r.sendDropped.pending} waiting sends dropped): opt-outs made after this backup are not in it. An administrator clears the hold in Administration.`);
     if (r.replaced.length) console.log(`  moved aside (not deleted): ${r.replaced.join(", ")}`);
     console.log(r.secretsRestored ? "  secrets restored from the backup." : "  secrets were not restored: the app will create a new service token, and private sources will need reconnecting.");
     console.log("Next: start the app against this data directory, then restore or re-provision the collection engine; its first sync is reconciled against what you have (Review queue).");

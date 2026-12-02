@@ -13,6 +13,9 @@ import { server } from "@purss/translations/server";
  * basket on this month and day in an earlier year, using the recorded keep date only.
  * No remote fetch is made; an unavailable original still shows its retained snapshot.
  *
+ * Home shows them whenever they are on; they make a notification only when the person chose "On this day" in the
+ * notification settings (`include.onThisDay`).
+ *
  * Reminders are persisted (one row per item per local date) so a restart or a second
  * request never creates the same reminder again. A hidden reminder stays hidden. A snoozed
  * reminder returns on the next local day and is shown only on that day.
@@ -168,7 +171,7 @@ export function remindersForToday(app: App, accountId: string, now: Date = new D
     });
   }
 
-  if (out.length && prefs.notifications.include.reminders) {
+  if (out.length && prefs.notifications.include.onThisDay) {
     const single = out.length === 1 ? out[0]! : null;
     const body = prefs.notifications.previews && single ? single.title : null;
     const created = app.db.run(

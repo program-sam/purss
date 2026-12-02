@@ -153,6 +153,15 @@ services:
       PURSS_SMTP_USER: ${PURSS_SMTP_USER:-}
       PURSS_SMTP_PASSWORD: ${PURSS_SMTP_PASSWORD:-}
       PURSS_MAIL_FROM: ${PURSS_MAIL_FROM:-}
+      # Send (one person sends one thing to one address by email; docs/self-hosting.md#send). It needs outgoing email: "off" turns it off, a
+      # separate sender tells its email from account mail, and the limits count per 24 hours.
+      PURSS_SEND: ${PURSS_SEND:-}
+      PURSS_SEND_FROM: ${PURSS_SEND_FROM:-}
+      PURSS_SEND_ONE_CLICK: ${PURSS_SEND_ONE_CLICK:-}
+      PURSS_SEND_DAILY_LIMIT: ${PURSS_SEND_DAILY_LIMIT:-}
+      PURSS_SEND_NEW_ADDRESSES: ${PURSS_SEND_NEW_ADDRESSES:-}
+      PURSS_SEND_PER_ADDRESS: ${PURSS_SEND_PER_ADDRESS:-}
+      PURSS_SEND_CEILING: ${PURSS_SEND_CEILING:-}
       # Assistants signing in with OAuth: on in hosted mode; "on" to opt in when self-hosted (needs https).
       PURSS_ASSISTANT_OAUTH: ${PURSS_ASSISTANT_OAUTH:-}
       # AI filters: Jev's address and model; empty means TypeSafe's. Keys are set in the app (Settings, Admin).

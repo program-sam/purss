@@ -8,6 +8,7 @@ import { accountEmailQuery } from "../auth/AccountEmailSection.tsx";
 import type { NotifyPermission } from "../lib/browser-notify.ts";
 import { FREQUENCY_LABELS, WEEKDAYS, newDaysChoices } from "../lib/returning.ts";
 import { OTHER_BOX_ID } from "../pages/home-boxes.ts";
+import { SendSettings } from "../features/send/SendSettings.tsx";
 import { useSavePreferences } from "../state/prefs.ts";
 import { platform } from "../platform/index.ts";
 import { usePurss } from "../state/purss.tsx";
@@ -75,8 +76,9 @@ export function NotificationSettings() {
             <div className="cols">{pickable.length ? pickable.map((b) => <Check key={b.id} checked={chosen.includes(b.id)} onChange={(v) => toggleBox(b.id, v)}>{b.name}</Check>) : <p className="fine">{app.words.noCollectionsYet}</p>}</div>
           ) : <p className="fine" style={{ marginLeft: 28 }}>{t.hiddenLeftOut}</p>}
           <Check checked={n.include.problems} onChange={(v) => include({ problems: v })}>{t.problems}</Check>
-          <Check checked={n.include.reminders} onChange={(v) => include({ reminders: v })} hint={t.remindersHint}>{t.reminders}</Check>
+          <Check checked={n.include.reminders} onChange={(v) => include({ reminders: v })}>{t.reminders}</Check>
           {canEmail ? <div style={{ marginLeft: 28 }}><Check checked={n.emailReminders} disabled={!n.include.reminders} onChange={(v) => set({ emailReminders: v })} hint={t.emailRemindersHint(address)}>{t.emailReminders}</Check></div> : null}
+          <Check checked={n.include.onThisDay} onChange={(v) => include({ onThisDay: v })}>{t.onThisDay}</Check>
           <Check checked={n.include.captures} onChange={(v) => include({ captures: v })}>{t.captures}</Check>
         </div>
         <Check checked={n.previews} onChange={(v) => set({ previews: v })} hint={t.previewsHint}>{t.previews}</Check>
@@ -110,6 +112,8 @@ export function NotificationSettings() {
           </div>
           <p className="fine">{t.quietNote}</p></div>
       </fieldset>
+
+      <SendSettings />
 
       <fieldset className="field"><legend className="lbl" style={{ marginBottom: 6 }}>{t.newMarkers}</legend>
         <div className="field"><label htmlFor="new-days">{app.words.keepItemsMarkedNewFor}</label>

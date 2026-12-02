@@ -13,7 +13,8 @@ import { DEVICE_SESSION_PREFIX, idleCutoff } from "../connect/devices.ts";
 import { OAUTH_SESSION_PREFIX } from "../oauth/grants.ts";
 import { ASSISTANT_SESSION_PREFIX } from "./assistant.ts";
 import { enqueue } from "./jobs.ts";
-import { pauseAllShares } from "./shares.ts";
+import { pauseAllPublications } from "./publications.ts";
+import { deleteSendData } from "./send-lifecycle.ts";
 import { stageFile } from "./portability.ts";
 import { server } from "@purss/translations/server";
 
@@ -95,7 +96,7 @@ export function requestDeletion(app: App, p: Principal, confirm: string): Deleti
     const dueAt = addSeconds(GRACE_DAYS * 86_400);
     app.db.run("INSERT INTO account_deletions (account_id, request_id, requested_at, due_at, state) VALUES (?, ?, ?, ?, 'pending')", p.accountId, newId("adr"), now, dueAt);
     signOutEverywhere(app, p.accountId, "everything");
-    pauseAllShares(app, p.accountId);
+    pauseAllPublications(app, p.accountId);
     // Jobs aren't cancelled: running ones go back to the queue with their attempt refunded, so the
     // worker's next call for them answers lease_lost and they resume intact if the account is kept.
     app.db.run("UPDATE jobs SET status = 'queued', lease_id = NULL, lease_expires_at = NULL, attempts = MAX(attempts - 1, 0), updated_at = ? WHERE account_id = ? AND status = 'leased'", now, p.accountId);
@@ -225,13 +226,14 @@ function deleteAccountRows(app: App, accountId: string): void {
   const byAccount = (table: string) => app.db.run(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
   app.db.run("DELETE FROM items_fts WHERE rowid IN (SELECT seq FROM items WHERE account_id = ?)", accountId);
   app.db.run("DELETE FROM annotations_fts WHERE rowid IN (SELECT seq FROM annotations WHERE account_id = ?)", accountId);
+  deleteSendData(app, accountId);
   byAccount("filter_verdicts");
   byAccount("filters");
   byAccount("ai_usage");
   byAccount("annotations");
   byAccount("playback_positions");
-  app.db.run("DELETE FROM share_notes WHERE share_id IN (SELECT id FROM shares WHERE account_id = ?)", accountId);
-  app.db.run("DELETE FROM share_reports WHERE share_id IN (SELECT id FROM shares WHERE account_id = ?)", accountId);
+  app.db.run("DELETE FROM publication_notes WHERE publication_id IN (SELECT id FROM publications WHERE account_id = ?)", accountId);
+  app.db.run("DELETE FROM publication_reports WHERE publication_id IN (SELECT id FROM publications WHERE account_id = ?)", accountId);
   byAccount("basket_items");
   byAccount("captures");
   byAccount("item_images");
@@ -249,7 +251,7 @@ function deleteAccountRows(app: App, accountId: string): void {
   byAccount("item_reminders");
   byAccount("preferences");
   byAccount("discovery_dismissed");
-  byAccount("shares");
+  byAccount("publications");
   byAccount("undo_tokens");
   byAccount("confirm_tokens");
   byAccount("import_stages");

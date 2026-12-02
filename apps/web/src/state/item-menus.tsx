@@ -6,7 +6,7 @@ import { Icon } from "@purss/ui";
 import type { MenuEntry } from "@purss/ui";
 import { useCachedItem } from "../api/use-item.ts";
 import { workflowLabel } from "../lib/constants.ts";
-import { copyLinkEntries } from "../lib/copy-link.ts";
+import { copyLinkEntries, copyableOriginal } from "../lib/copy-link.ts";
 import { offeredLink } from "../lib/items.ts";
 import { platform } from "../platform/index.ts";
 import { useItemActions } from "./actions.ts";
@@ -53,11 +53,15 @@ export function useItemMenus() {
   const copy = useCallback(async (text: string, message: string) => {
     try { await navigator.clipboard.writeText(text); toast(message); } catch { toast(t.couldntCopy); }
   }, [toast]);
-  /** "Copy link to the original" and "Copy your private link to this item". */
-  const linkEntries = useCallback((item: ItemDTO): MenuEntry[] => copyLinkEntries(item, {
+  /** "Share" (Send by email, Copy link) and "Copy your private link to this item". */
+  const linkEntries = useCallback((item: ItemDTO): MenuEntry[] => copyLinkEntries({
     purssLink: `${platform.publicOrigin()}${itemPath(item.number)}`,
     copy: (text, message) => void copy(text, message),
-  }), [copy]);
+    share: () => overlays.open({
+      kind: "share",
+      target: { kind: "item", id: item.id, name: item.title, copyUrl: copyableOriginal(item), iconUrl: (item.sourceId ? sourceById.get(item.sourceId)?.iconUrl : null) ?? null },
+    }),
+  }), [copy, overlays, sourceById]);
 
   /** "Open original" or "Open the show's website", by the same rule as the panel's button; nothing when there is neither. */
   const originalEntries = useCallback((item: ItemDTO): MenuEntry[] => {

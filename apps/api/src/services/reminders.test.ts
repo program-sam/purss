@@ -7,7 +7,7 @@ import type { App, Principal } from "../app.ts";
 import { applySyncBatch } from "./sync.ts";
 import { createBasket } from "./collections.ts";
 import { keepItem } from "./state.ts";
-import { setPreferences } from "./preferences.ts";
+import { getPreferences, preferencesPatchSchema, setPreferences } from "./preferences.ts";
 import { addDays, isAnniversary, listReminders, reminderAction, remindersForToday, runReminderPass } from "./reminders.ts";
 import { HttpError } from "../http.ts";
 
@@ -107,6 +107,7 @@ test("leap-day keeps surface through the service on Feb 28 of a common year", (t
 test("a reminder is created once, survives restarts, and one notification is made per day", (t) => {
   const { app, p, basket, cleanup } = setup();
   t.after(cleanup);
+  setPreferences(app, p.accountId, { notifications: { include: { onThisDay: true } } });
   keptOn(app, p, basket, "2024-11-03T10:00:00.000Z", "Remember me");
   const a = listReminders(app, p, NOW);
   const b = listReminders(app, p, new Date(NOW.getTime() + 3600_000));
@@ -146,9 +147,42 @@ test("switching anniversary reminders off returns nothing; Never still creates t
   setPreferences(app, p.accountId, { reminders: false });
   assert.deepEqual(listReminders(app, p, NOW), []);
   assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM reminders")!.n, 0);
-  setPreferences(app, p.accountId, { reminders: true, notifications: { mode: "off", quietStart: null, quietEnd: null, previews: false } });
+  setPreferences(app, p.accountId, { reminders: true, notifications: { mode: "off", quietStart: null, quietEnd: null, previews: false, include: { onThisDay: true } } });
   assert.equal(listReminders(app, p, NOW).length, 1);
   assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'reminder'")!.n, 1);
+});
+
+test("On this day makes a notification only when the person chose it; Home's reminders are the same either way", (t) => {
+  const { app, p, basket, cleanup } = setup();
+  t.after(cleanup);
+  keptOn(app, p, basket, "2024-11-03T10:00:00.000Z", "Remember me");
+  const told = () => app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'reminder'")!.n;
+
+  // Nothing chosen: a new account, and an account whose stored choices were made before the switch existed.
+  assert.equal(getPreferences(app, p.accountId).notifications.include.onThisDay, false);
+  app.db.run("INSERT INTO preferences (account_id, value, updated_at) VALUES (?, ?, ?)", p.accountId,
+    JSON.stringify({ notifications: { include: { newItems: "all", problems: true, reminders: true, captures: true, sent: true } } }), "x");
+  assert.equal(getPreferences(app, p.accountId).notifications.include.onThisDay, false, "an existing account gets the new default");
+  assert.equal(listReminders(app, p, NOW).length, 1, "Home still shows it");
+  runReminderPass(app, NOW);
+  assert.equal(told(), 0, "but nobody is told");
+
+  // Chosen: the reminder Home already shows now makes its one notification, and the other switches don't matter.
+  setPreferences(app, p.accountId, { notifications: { include: { onThisDay: true, reminders: false } } });
+  assert.equal(listReminders(app, p, NOW).length, 1, "the same reminder");
+  assert.equal(told(), 1);
+  assert.equal(listReminders(app, p, NOW).length, 1);
+  assert.equal(told(), 1, "once for the day");
+
+  // Unchosen again: a day on, nothing is made (and the reminders on Home are the same).
+  setPreferences(app, p.accountId, { notifications: { include: { onThisDay: false, reminders: true } } });
+  keptOn(app, p, basket, "2023-11-04T10:00:00.000Z", "Tomorrow's");
+  assert.equal(listReminders(app, p, new Date("2026-11-04T12:00:00.000Z")).length, 1);
+  assert.equal(told(), 1);
+
+  // The switch is a notification choice like the others: it can be set and is read back.
+  assert.equal(preferencesPatchSchema.safeParse({ notifications: { include: { onThisDay: true } } }).success, true);
+  assert.equal(preferencesPatchSchema.safeParse({ notifications: { include: { onThisDay: "yes" } } }).success, false);
 });
 
 test("capture label reflects what was actually kept, and no network is involved", (t) => {

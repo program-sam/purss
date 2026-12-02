@@ -50,7 +50,7 @@ the whole system again. The names are the [glossary](glossary.md)'s.
 | Desktop app | `apps/desktop` | The web app's build in a Tauri native shell for Windows, macOS and Linux, connected to an installation the same way |
 | Browser extension | `apps/extension` | Popup, right-click menu, address-bar search and browser-assisted capture in the person's browser; talks only to the installation it is connected to, with a device token |
 | Public site | `apps/site` | Static public site, served by the API at `/` in hosted mode; self-hosted, `/` opens the app |
-| API | `apps/api` | Sessions, authorization, product database, search, storage ledger, job queue, share pages, maintenance tick |
+| API | `apps/api` | Sessions, authorization, product database, search, storage ledger, job queue, published pages, maintenance tick |
 | Worker | `apps/worker` | Leases jobs over the internal listener; talks to the engine; runs readable-text capture, kept-picture, source-icon and episode-cover fetches and Smart-filter judging; never opens the database |
 | Engine | `infra/engine` (FreshRSS), `packages/freshrss` (its adapter) | FreshRSS fetches feeds on a schedule and holds recent entries, a bounded buffer and not a library; the adapter is the GReader client, sync walk, fixed admin commands and local engine lifecycle |
 | Bridge | `infra/compose.yaml` (`bridge`), `scripts/bridge.ts` | RSS-Bridge turns the public pages of a few services without feeds (Telegram, Bandcamp, SoundCloud, Twitch, Mixcloud, Rutube, Apple Music, Instagram, MangaDex, VK Video), and a list of posts found on a page that has no feed (XPathBridge, [Page lists](sources.md#page-lists)), into feeds; pinned upstream image, only the listed bridges enabled |
@@ -126,9 +126,9 @@ addresses, not GUIDs.
 
 ## Data model
 
-One SQLite file, `product.db`, written only by the API. `apps/api/src/db/migrations/001_schema.sql` is
-today's database; a later change adds `002` onward. The files are applied in order whenever the database is
-opened, each in its own transaction and recorded in `schema_migrations`.
+One SQLite file, `product.db`, written only by the API. Its schema is the numbered files in
+`apps/api/src/db/migrations/`: `001_schema.sql` creates the tables and each later file changes them. The files are
+applied in order whenever the database is opened, each in its own transaction and recorded in `schema_migrations`.
 
 | Area | Main tables | Holds |
 | --- | --- | --- |
@@ -138,10 +138,11 @@ opened, each in its own transaction and recorded in `schema_migrations`.
 | Items | `items`, `item_versions`, `item_state`, `state_log`, `captures`, `item_images`, `item_covers`, `annotations`, `playback_positions`, `item_reminders`, `reminders` | An item (kind, link, `url_key`, `link_key`, date, categories, current version), its immutable versions, its workflow state and progress, workflow history, readable copies, kept pictures, small copies of episodes' covers, the person's highlights and notes, playback position, reminders |
 | Search | `items_fts`, `annotations_fts`, `search_index_state` | Full-text indexes over items and the person's notes, and how far a rebuild got |
 | Organising | `baskets`, `basket_items`, `collections`, `collection_sources`, `preferences`, `undo_tokens`, `confirm_tokens`, `import_stages` | Baskets and their pins (each names the version it keeps), collections and their query trees, preferences, 15-minute undo records, preview tokens for confirmed actions, staged imports |
-| Sharing | `shares`, `share_notes`, `share_reports` | Public pages of baskets and collections, the person's public notes, reports about a page |
+| Publishing | `publications`, `publication_notes`, `publication_reports` | Public pages of baskets and collections, the person's public notes, reports about a page |
 | Storage ledger | `storage_accounts`, `stored_objects`, `usage_events`, `reservations` | Allowance and used bytes per account, each measured stored object, its byte history, reservations held by jobs in flight |
 | Work | `jobs` | Durable background work with leases, attempts and idempotency keys |
 | Notifications and mail | `notifications`, `notification_state`, `mail_queue`, `mail_log` | The bell, digests, queued and logged outgoing messages |
+| Send | `send_attempts`, `sends`, `send_queue`, `received_cards`, `send_people`, `send_blocks`, `mail_optouts`, `send_reports`, `send_pauses`, `send_refusals` | What people sent and received by email (below) |
 | Filters | `filters`, `filter_verdicts`, `ai_usage` | Smart and Basic filters, what they decided about each post, weekly Smart filter use |
 | Installation | `installation`, `news_posts`, `news_deliveries`, `audit_events`, `discovery_*` | Installation settings, the news feed and its deliveries, the audit log, Discovery's aggregates (counts only), the routes link lookup used and the sites people could not follow |
 
@@ -188,7 +189,7 @@ What holds however the walk is interrupted:
 
 ## Query contract
 
-Lists, filter collections, shared pages and assistants read items through one typed model
+Lists, filter collections, published pages and assistants read items through one typed model
 (`packages/domain/src/query.ts`, compiled in `apps/api/src/services/item-view.ts`).
 
 - **A filter collection stores a query tree, never SQL or a pattern.** (A collection's `mode` is `filter`, or `sources` for a
@@ -231,6 +232,29 @@ private link a second time, the source row keeps `feed_key`: an HMAC-SHA-256 of 
 normalised link, made with `secrets/feed-key`. The database holds a fingerprint of that key
 (`installation.feed_key_check`); when the file is lost, damaged or replaced, the API logs a warning at
 the next start and makes every private source's key again from its link file.
+
+**Send.** One person sends one thing (an item of their own) to one email address
+(`POST /api/sends`, `apps/api/src/services/sends.ts`). The same request again (its id and an HMAC of its content) is answered first, as it was, whatever has
+changed since; then accepting is one transaction that depends only on the sender: a
+confirmed, active, unpaused sender; a request id (another request under a used id is refused); a target projected on the server from the sender's own id by
+`services/send-targets.ts` from an allowlist of public fields; and their limits, counted from `send_attempts`. It writes an
+attempt, a `sends` row with the frozen card, the sender's name and confirmed address, a hash of the link's token and the whole
+email sealed with the mail queue's key (so the database alone never holds an address or a token), and answers `{ ok: true }` whoever the
+address belongs to. Dispatch (`services/send-dispatch.ts`) runs after the answer, from a step scheduled right after the commit and
+from the maintenance tick, and decides each pending send once, in one transaction: the sender and the thing are still
+fit to send, the address and the installation haven't had enough today, whether a confirmed, usable account holds the address and
+isn't blocking the sender and receives sends (it gets a `received_cards` row and a notification of kind `sent`, titled "<name> sent you <a|an> <type>" with the full title as its body, which stays pinned
+in the bell until the card is handled), and whether the address has opted out (no mail is queued then). A second account that
+confirms the address later gets nothing. The mail is the same for a member and a non-member. It waits in `send_queue`, in its own lane
+(`mail/send-lane.ts`): account mail is always sent first, one message at a time with a pause between them, health kept apart from
+account mail's. A message is claimed (its row re-read and every condition checked again) before it is handed to the mail server; it
+is put back for a later try only when the server positively didn't take it (connect() failed, its name wasn't found, the login or TLS was refused, or it answered 4xx to MAIL FROM,
+an address or DATA), and is never sent again when that can't be known (a close or reset looks the same whether the message arrived or not) or the
+process stopped after the claim; the pause between messages holds across calls. The notification about a card is listed first and kept while the card waits. The email links to `/app/sent#<token>` (a bearer preview the page reads, as soon as it loads, with `POST /api/sends/preview`,
+which changes nothing and makes no card; the token never leaves the fragment, and the page keeps it in memory only: a reload of the tab finds none), to `/send/optout/<token>` and `/send/report/<token>` (pages outside
+`/api`, served before any session is looked up), and to the source's `/follow` page. Cards, blocks, reports, pauses and
+the administrator's counts are in `routes/sends.ts`. A card is kept with the ordinary keep (a link kept by hand) and a source is followed through
+the ordinary link lookup, both by the recipient's own request. Expiry is 90 days for a send, its link and a card.
 
 **Installation news.** Administrators' posts live in `news_posts`. Publishing one (and the
 maintenance tick) gives every usable account that never had it a source with `builtin = 'news'`
@@ -299,6 +323,16 @@ The search index records which version it is being rebuilt for and how far it go
 never mistaken for a finished one of another version. `GET /api/activity` summarises the job queue, the sync checkpoint and recent
 arrivals for the sidebar's activity line. `services/notifications.ts` is the one place that decides who is told what
 and when; `digestFor` counts a digest for a window; `runDigest` puts it in the bell and, when allowed, emails it.
+`runProblemCheck` makes one notification for the sources it finds newly failing in a run ("3 sources stopped working",
+naming the first five, no source of its own, opening Home's *Needs attention*, the sources it is about kept in its `data`) and a
+notification of their own for a lone source, keeping the once-per-failure and 24-hour bookkeeping on each source. Unfollowing a
+source (`deleteSourceNotifications`) takes it out of such a notification, which then counts and names the sources still followed,
+becomes the lone source's own notification when one is left, and is deleted when none is. "On this day" (`services/reminders.ts`) makes
+its one daily notification only when the person chose it (`include.onThisDay`, off by default); Home's reminders don't depend on it.
+`notifications.quiet` (migration `007_quiet_notifications.sql`) marks a notification that only waits in the bell: failed
+readable copies are made quiet (so are the "On this day" notices, dedup key `reminder:<date>`, made before that was opt-in; a Remind me
+notice, `remind:<id>:<date>`, is not), and a quiet notification is left out of what a phone is woken for and handed (`services/push.ts`) and of
+the browser and desktop alerts (`NotificationDTO.quiet`, `shell/BrowserNotifier.ts`).
 
 **The item store.** `services/item-store.ts` is the one module that makes, revises and removes an item, whichever
 way it arrives: an engine sync, a reconciled entry, an installation news post, a link kept by hand or an archive
@@ -409,7 +443,7 @@ detached. Annotations pin nothing; each live one is a small "Other" record in th
 the control headroom. Search covers them through `annotations_fts`. Rule-based deletion (unfollowing with
 *Also delete the items you haven't kept*) skips annotated items, which stay visible after their source is
 unfollowed; an explicit permanent delete names them and removes their annotations with the item.
-They are exported and imported, never shared, and the MCP `get_item` tool returns them labelled as
+They are exported and imported, never published, and the MCP `get_item` tool returns them labelled as
 the person's own text. Limits: a comment or note up to 10,000 characters, a passage 5,000, 64 characters
 of context on each side, 500 live annotations per item and 96 kB per request; a write over a limit is refused
 and the web app's outbox keeps it as failed with the reason.
@@ -417,10 +451,15 @@ and the web app's outbox keeps it as failed with the reason.
 **Source icons.** Every tick queues a `source.icon` job for followed sources that were never
 checked or were last checked more than a week ago, with the feed link redacted for private
 sources. The worker finds and re-encodes the icon (see the connectors README) and posts back
-a WebP. The API checks it is one and stores it in `source_icons`, one per source. A check
-that finds nothing keeps the stored icon. The web app loads it from
+a WebP. The API checks it is one and stores it in `source_icons`, one per source. The answer also carries a PNG of the same
+picture, at most 96 px and 48 KB, for emails (mail programs can't show WebP reliably); the API checks it without decoding it
+(`isMailIcon`: size, signature, every chunk's checksum, the header's dimensions and the closing chunk) and keeps it in
+`source_icons.png` beside the icon. A new or changed icon replaces the PNG with the answer's (or clears it when the answer has none), an icon
+whose bytes did not change keeps the PNG it has or takes the answer's if it had none, and a PNG that fails the check never costs the
+icon. No route serves the PNG: it only goes into a Send email (`mailIcon`, for the owner's own source), beside the app icon (`services/news-icon.png`), which the email's header carries. A check
+that finds nothing keeps the stored icon. The web app loads the WebP from
 `/api/sources/:id/icon?v=<digest>`, which only the owning account can read; the response is
-cached privately and sent with a sandboxing CSP. Icons are re-derivable, so they are not
+cached privately and sent with a sandboxing CSP. Icons are re-derivable, so they (the PNG too) are not
 exported or counted against the storage allowance.
 
 **Episode covers.** FreshRSS reads a picture from `media:thumbnail` only, so PURSS's one engine extension
@@ -445,7 +484,7 @@ pass) and never evicts kept content. Deleting an item releases its objects and i
 inserts an `account_deletions` row, `pending` for 7 days, in one transaction that also signs the
 account out everywhere (`signOutEverywhere(…, "everything")`: sessions, connected apps' device
 tokens, connection and OAuth codes, assistant tokens and OAuth grants, unused email links),
-pauses its shared pages and puts its running jobs back in the queue with their attempt
+pauses its published pages and puts its running jobs back in the queue with their attempt
 refunded. An account is *usable* only when it is active and has no such row; sessions, device
 tokens, assistant tokens, OAuth access and refresh tokens, job leasing,
 heartbeats and results,
@@ -491,14 +530,14 @@ kept item) are kept in a second cache of the account's (`purss-pictures:`), serv
 with the offline copies; the pack saves every source's icon, the covers of the items it saves and the stored pictures of the kept ones,
 and lets go of the rest. Publishers' own images in an article are not saved.
 
-**Sharing.** A basket or a collection can be shared as a public page and an Atom feed (`shares`,
-`share_notes`; `apps/api/src/services/shares.ts`). The page is a live projection of what the owner's own list
+**Publishing.** A basket or a collection can be published as a public page and an Atom feed (`publications`,
+`publication_notes`; `apps/api/src/services/publications.ts`). The page is a live projection of what the owner's own list
 of it shows, built on each request: per item only the title, link, a short plain-text summary, the source
 name and date and the owner's public note, never reading state, private notes, highlights or readable copies,
 and never items of private sources or links that carry a key. A filter collection whose rules read reading
-state cannot be shared. The public listener serves `/p/<slug>`, `/p/<slug>/feed.atom` and a report form for
+state cannot be published. The public listener serves `/p/<slug>`, `/p/<slug>/feed.atom` and a report form for
 published pages only, rate-limited per address; the slug is the title followed by 12 random letters. On
-hosted installations sharing is part of Plus, and an administrator can take a reported page down, which
+hosted installations publishing is part of Plus, and an administrator can take a reported page down, which
 pauses it until restored. Every page has one address: a
 `GET` or `HEAD` of a page path with a trailing or doubled slash (`/p/<slug>/`, `/signin/`) is
 redirected (301) to it; `/api` answers only at its exact paths.
@@ -562,7 +601,7 @@ behaviour is in [apps/mobile](../apps/mobile/README.md).
 **Notifications on the phone.** The mobile app, once the person turns them on, registers its push address with the
 project's push relay (`apps/push-relay`, deployed on its own), gives PURSS only the relay's handle
 (`push_devices`, per device token) and gets a narrow fetch credential for its native code. When a
-notification is made or grows, the API (`services/push.ts`), outside quiet hours and unless notifications
+notification is made or grows (never one marked quiet, `notifications.quiet`), the API (`services/push.ts`), outside quiet hours and unless notifications
 are off, asks the relay through `safeFetch` to wake the phone; the push carries no text, and the phone
 fetches the texts with `POST /api/push/pending`. The relay is described in [apps/push-relay](../apps/push-relay/README.md).
 

@@ -21,6 +21,7 @@ import { shownTitle } from "./content.ts";
  *  - a source set to "Notify me" tells you as its items arrive, whatever the frequency: its new items within an hour
  *    share one notification.
  * Sources set to "muted" never notify. Collections hidden from Home are left out unless chosen.
+ * "On this day" makes a notification only when the person chose it; failed readable copies are quiet (the bell only).
  * Titles stay out of the text unless previews are on and the source isn't private.
  */
 
@@ -266,13 +267,19 @@ export function runDigest(app: App, accountId: string, now: Date = new Date()): 
 const PROBLEM_COOLDOWN_MS = 24 * 3_600_000;
 /** Failed text saves older than this are not announced (they were not noticed in time, and nobody is waiting for them). */
 const CAPTURE_NEWS_MS = 48 * 3_600_000;
+/** A notice about several sources that stopped working names this many of them (the title counts all of them). */
+const PROBLEM_NAMES = 5;
+
+/** The title and body of a notice about several sources that stopped working: how many, and the first few by name. */
+const severalNotWorking = (titles: string[]) => ({ title: server.api.notifications.sourcesStoppedWorking(titles.length), body: titles.slice(0, PROBLEM_NAMES).join(", ") });
 
 /**
  * Tell about sources that have stopped working and readable-text copies that could not be saved, when the person asked for
  * it, once for each failure. Which failure was told about is kept on the source (its episode: what is wrong and since when
  * it last worked) and on the capture (the moment that attempt failed), so nothing is told twice however often this runs or
  * however old notifications are pruned. A new attempt that fails is a new failure and is told about; a source that
- * recovered and fails again is too, after a day.
+ * recovered and fails again is too, after a day. Sources found failing in the same check share one notification
+ * ("3 sources stopped working", naming the first few); one source has its own.
  */
 export function runProblemCheck(app: App, accountId: string, now: Date = new Date()): number {
   const prefs = getPreferences(app, accountId);
@@ -284,16 +291,23 @@ export function runProblemCheck(app: App, accountId: string, now: Date = new Dat
       // A source that works again is forgotten, so its next failure is a new one.
       app.db.run("UPDATE sources SET problem_notified_for = NULL WHERE account_id = ? AND problem_notified_for IS NOT NULL AND health NOT IN ('error', 'reconnect')", accountId);
       const rested = new Date(now.getTime() - PROBLEM_COOLDOWN_MS).toISOString();
-      for (const s of app.db.all<{ id: string; title: string; health_text: string | null; episode: string }>(
+      const failing = app.db.all<{ id: string; title: string; health_text: string | null; episode: string }>(
         `SELECT id, title, health_text, health || ':' || COALESCE(last_success_at, created_at) AS episode FROM sources
          WHERE account_id = ? AND followed = 1 AND kind <> 'manual' AND health IN ('error', 'reconnect') AND notify <> 'muted'
            AND (problem_notified_for IS NULL OR problem_notified_for <> health || ':' || COALESCE(last_success_at, created_at))
-           AND (problem_notified_at IS NULL OR problem_notified_at < ?)`, accountId, rested)) {
-        n += app.db.run(
-          "INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, created_at) VALUES (?, ?, 'source', ?, ?, ?, ?, ?)",
-          newId("ntf"), accountId, server.api.notifications.sourceNotWorking(s.title), s.health_text, s.id, `source:${s.id}:${iso}`, iso).changes;
-        app.db.run("UPDATE sources SET problem_notified_for = ?, problem_notified_at = ? WHERE id = ?", s.episode, iso, s.id);
+           AND (problem_notified_at IS NULL OR problem_notified_at < ?)
+         ORDER BY title COLLATE NOCASE, id`, accountId, rested);
+      if (failing.length) {
+        const one = failing.length === 1 ? failing[0]! : null;
+        // Several at once have no source of their own to open: they lead to where Home lists the sources that need attention.
+        // The sources it is about are kept in its data, so unfollowing one can take it out (deleteSourceNotifications).
+        const note = one
+          ? { title: server.api.notifications.sourceNotWorking(one.title), body: one.health_text, sourceId: one.id, key: `source:${one.id}:${iso}`, data: null }
+          : { ...severalNotWorking(failing.map((s) => s.title)), sourceId: null, key: `source:problems:${iso}`, data: JSON.stringify({ sources: failing.map((s) => s.id) }) };
+        n += app.db.run("INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, data, created_at) VALUES (?, ?, 'source', ?, ?, ?, ?, ?, ?)",
+          newId("ntf"), accountId, note.title, note.body, note.sourceId, note.key, note.data, iso).changes;
       }
+      for (const s of failing) app.db.run("UPDATE sources SET problem_notified_for = ?, problem_notified_at = ? WHERE id = ?", s.episode, iso, s.id);
     }
     if (inc.captures) n += notifyCaptureFailures(app, accountId, prefs.timezone, now);
     return n;
@@ -310,7 +324,7 @@ export function runProblemCheck(app: App, accountId: string, now: Date = new Dat
  * asked for (Keep in a basket that keeps text, "Keep readable text too" on a link, Try again), the source has full articles on,
  * or a basket that keeps readable text holds the item. An item that has a copy by now (or one on the way) is not news. A later
  * failure the same day grows that day's notification and makes it unseen again. Each failure is told about once, however
- * often this runs or notifications are pruned.
+ * often this runs or notifications are pruned. They are quiet: they wait in the bell and never wake a phone or show an alert.
  */
 function notifyCaptureFailures(app: App, accountId: string, timezone: string | null, now: Date): number {
   const recent = new Date(now.getTime() - CAPTURE_NEWS_MS).toISOString();
@@ -355,26 +369,46 @@ function notifyCaptureFailures(app: App, accountId: string, timezone: string | n
     const data = JSON.stringify({ items: [...items], filter: "capture-failed", ...(g.basketId ? { basketId: g.basketId, links } : {}) });
     changed += earlier
       ? app.db.run("UPDATE notifications SET title = ?, body = ?, data = ?, seen_at = NULL WHERE id = ?", title, body, data, earlier.id).changes
-      : app.db.run("INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, data, created_at) VALUES (?, ?, 'system', ?, ?, ?, ?, ?, ?)",
+      : app.db.run("INSERT INTO notifications (id, account_id, kind, title, body, source_id, dedup_key, data, quiet, created_at) VALUES (?, ?, 'system', ?, ?, ?, ?, ?, 1, ?)",
         newId("ntf"), accountId, title, body, g.sourceId, dedup, data, now.toISOString()).changes;
   }
   app.db.run(`UPDATE captures SET failure_notified_for = completed_at WHERE account_id = ? AND id IN (${failed.map(() => "?").join(",")})`, accountId, ...failed.map((f) => f.id));
   return changed;
 }
 
-/** Delete notifications older than 90 days and any beyond the newest 500. */
+/** SQL: a notification that something was sent to this person whose card they haven't dealt with. It stays until it is handled or the card expires. */
+const UNHANDLED_SENT = `n.kind = 'sent' AND EXISTS (SELECT 1 FROM received_cards c WHERE c.id = json_extract(n.data, '$.cardId') AND c.account_id = n.account_id AND c.handled_at IS NULL AND c.removed_at IS NULL)`;
+
+/** Delete notifications older than 90 days and any beyond the newest 500, except those about a card still waiting (they go when it is handled, or at 90 days). */
 export function pruneNotifications(app: App, accountId: string, now: Date = new Date()): number {
   const cutoff = new Date(now.getTime() - NOTIFICATION_KEEP_DAYS * 86_400_000).toISOString();
   let n = app.db.run("DELETE FROM notifications WHERE account_id = ? AND created_at < ?", accountId, cutoff).changes;
   n += app.db.run(
     `DELETE FROM notifications WHERE account_id = ? AND id IN (
-       SELECT id FROM notifications WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?)`, accountId, accountId, NOTIFICATION_KEEP_COUNT).changes;
+       SELECT n.id FROM notifications n WHERE n.account_id = ? AND NOT (${UNHANDLED_SENT}) ORDER BY n.created_at DESC, n.id DESC LIMIT -1 OFFSET ?)`, accountId, accountId, NOTIFICATION_KEEP_COUNT).changes;
   return n;
 }
 
-/** An unfollowed source's notifications go with it. */
+/**
+ * An unfollowed source's notifications go with it. A notification about several sources that stopped working stops naming it
+ * and counts only the sources still followed that it was about (their current names); with one left it becomes that source's own
+ * notification, and with none it goes. Whether it was seen stays as it was.
+ */
 export function deleteSourceNotifications(app: App, sourceId: string): number {
-  return app.db.run("DELETE FROM notifications WHERE source_id = ?", sourceId).changes;
+  let n = app.db.run("DELETE FROM notifications WHERE source_id = ?", sourceId).changes;
+  const several = app.db.all<{ id: string; data: string }>(
+    "SELECT n.id, n.data FROM notifications n, json_each(n.data, '$.sources') j WHERE n.kind = 'source' AND n.source_id IS NULL AND j.value = ?", sourceId);
+  for (const g of several) {
+    const members = (JSON.parse(g.data) as { sources: string[] }).sources.filter((id) => id !== sourceId);
+    const left = app.db.all<{ id: string; title: string; health_text: string | null }>(
+      `SELECT id, title, health_text FROM sources WHERE followed = 1 AND id IN (${members.map(() => "?").join(",")}) ORDER BY title COLLATE NOCASE, id`, ...members);
+    n += left.length === 0 ? app.db.run("DELETE FROM notifications WHERE id = ?", g.id).changes
+      : left.length === 1 ? app.db.run("UPDATE notifications SET title = ?, body = ?, source_id = ?, data = NULL WHERE id = ?",
+        server.api.notifications.sourceNotWorking(left[0]!.title), left[0]!.health_text, left[0]!.id, g.id).changes
+        : app.db.run("UPDATE notifications SET title = ?, body = ?, data = ? WHERE id = ?",
+          ...Object.values(severalNotWorking(left.map((s) => s.title))), JSON.stringify({ sources: left.map((s) => s.id) }), g.id).changes;
+  }
+  return n;
 }
 
 // ---------- reading ----------
@@ -385,11 +419,25 @@ function captureFailureLink(data: string | null): { listFilter?: "capture-failed
   return d?.filter === "capture-failed" ? { listFilter: "capture-failed", ...(d.basketId ? { basketId: d.basketId } : {}) } : {};
 }
 
+/** The card a notification that something was sent opens; it stays pinned in the bell while the card is unhandled, seen or not. */
+function sentLink(data: string | null, unhandled: Set<string>): { cardId?: string; pinned?: boolean } {
+  const cardId = data ? (JSON.parse(data) as { cardId?: string }).cardId : undefined;
+  return cardId ? { cardId, pinned: unhandled.has(cardId) } : {};
+}
+
+type NotificationRow = { id: string; kind: NotificationDTO["kind"]; title: string; body: string | null; item_id: string | null; source_id: string | null; data: string | null; created_at: string; seen_at: string | null; quiet: number };
+
+/** The newest `limit` notifications, after every one about a card still waiting (newest first): those are never cut off, and are bounded by what a person can hold (the ceiling and the 90 days). */
 export function listNotifications(app: App, p: Principal, limit = 50): NotificationDTO[] {
-  return app.db.all<{ id: string; kind: NotificationDTO["kind"]; title: string; body: string | null; item_id: string | null; source_id: string | null; data: string | null; created_at: string; seen_at: string | null }>(
-    "SELECT id, kind, title, body, item_id, source_id, data, created_at, seen_at FROM notifications WHERE account_id = ? ORDER BY created_at DESC LIMIT ?", p.accountId, limit,
-  ).map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, itemId: n.item_id, sourceId: n.source_id, createdAt: n.created_at, read: n.seen_at !== null,
-    ...captureFailureLink(n.data) }));
+  const columns = "n.id, n.kind, n.title, n.body, n.item_id, n.source_id, n.data, n.created_at, n.seen_at, n.quiet";
+  const waiting = app.db.all<NotificationRow>(`SELECT ${columns} FROM notifications n WHERE n.account_id = ? AND ${UNHANDLED_SENT} ORDER BY n.created_at DESC`, p.accountId);
+  const others = app.db.all<NotificationRow>(
+    `SELECT ${columns} FROM notifications n WHERE n.account_id = ? AND NOT (${UNHANDLED_SENT}) ORDER BY n.created_at DESC LIMIT ?`, p.accountId, limit);
+  const rows = [...waiting, ...others];
+  const unhandled = new Set(rows.some((n) => n.kind === "sent")
+    ? app.db.all<{ id: string }>("SELECT id FROM received_cards WHERE account_id = ? AND handled_at IS NULL AND removed_at IS NULL", p.accountId).map((c) => c.id) : []);
+  return rows.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, itemId: n.item_id, sourceId: n.source_id, createdAt: n.created_at, read: n.seen_at !== null, quiet: n.quiet === 1,
+    ...captureFailureLink(n.data), ...(n.kind === "sent" ? sentLink(n.data, unhandled) : {}) }));
 }
 
 /** Unseen notifications for the bell. Digest frequency does not hide independent notices. */

@@ -88,3 +88,18 @@ test("Compose keeps FreshRSS away from the service token and the product's servi
   const helper = repoFile("infra/engine/image/purss-admin.php");
   assert.ok(helper.includes("/run/purss-secrets/engine-helper-token") && !helper.includes("/run/purss-secrets/service-token"));
 });
+
+test("Send's links are built from PURSS_PUBLIC_ORIGIN, so only a plain http(s) origin leaves Send on: nothing the URL parser reads as a path, a query, a fragment or a user name", () => {
+  const problem = (origin: string) => loadConfig({ PURSS_DATA_DIR: "/tmp/purss-config-test", PURSS_PUBLIC_ORIGIN: origin }).send;
+  for (const good of ["https://example.test", "http://192.168.1.20:8940", "http://purss.lan", "https://example.test:8443", "https://Example.test", "http://[::1]:8940"]) {
+    assert.deepEqual([problem(good).originProblem, problem(good).enabled], [false, true], good);
+  }
+  for (const bad of [
+    "https://example.test\\subdir", "https://example.test\\", "https://example.test:8443\\app", "http://192.168.1.20\\x",
+    "https://example.test/subdir", "https://example.test/?x=1", "https://example.test?x=1", "https://example.test#top", "https://ann:secret@example.test", "https://ann@example.test",
+    "ftp://example.test", "https://example.test//", "https://example.test\tsubdir",
+  ]) {
+    const send = problem(bad);
+    assert.deepEqual([send.originProblem, send.enabled], [true, false], JSON.stringify(bad));
+  }
+});

@@ -1,4 +1,4 @@
-/* Feature pages: storage, your data, sharing, review, administration. Same tokens and feel as the rest of the app. */
+/* Feature pages: storage, your data, published pages, review, administration. Same tokens and feel as the rest of the app. */
 
 .phead .lead{max-width:62ch;font-weight:600;color:var(--ink-2);font-size:0.9062rem;line-height:1.5}
 .fx-stack{display:grid;gap:16px;padding-bottom:24px;min-width:0}
@@ -103,7 +103,7 @@
 .fx-feed .fx-grow{flex:1 1 150px}
 .fx-feed .tag{flex:none;margin-left:auto}
 
-/* Sharing */
+/* Published pages */
 .fx-pub{background:var(--surface);border:1px solid var(--mod-bd);border-radius:12px;box-shadow:var(--shadow);padding:14px 16px;display:grid;gap:10px;min-width:0}
 .fx-pub>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .fx-pub h2{font-size:1rem;font-weight:800;letter-spacing:-.005em;overflow-wrap:anywhere}

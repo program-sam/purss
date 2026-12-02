@@ -36,6 +36,10 @@ import { runDiscoveryPass } from "./services/discover.ts";
 import { isAccountUsable, runDeletions, usableAccountSql } from "./services/deletion.ts";
 import { startPush, wakeHeld } from "./services/push.ts";
 import { deliverNews } from "./services/news.ts";
+import { prepareSend } from "./services/send-keys.ts";
+import { cancelScheduledDispatch, recoverSends, sendTick } from "./services/send-dispatch.ts";
+import { purgeSends } from "./services/sends.ts";
+import { settleSend } from "./mail/send-lane.ts";
 
 export function createApp(config: Config): App {
   ensureDir(config.dataDir);
@@ -48,6 +52,9 @@ export function createApp(config: Config): App {
   removeMediaFolder(config.dataDir);
   assignMissingPlans(app);
   prepareMail(app);
+  prepareSend(app);
+  const dropped = recoverSends(app);
+  if (dropped) console.warn(`[api] Send is off or has no outgoing email: ${dropped} send${dropped === 1 ? "" : "s"} waiting to go ${dropped === 1 ? "was" : "were"} dropped.`);
   return app;
 }
 
@@ -145,6 +152,8 @@ export function tick(app: App): void {
   recheckMail(app);
   drainMail(app);
   purgeMail(app);
+  sendTick(app); // Send: hand on what is pending, then send its email in its own lane after account mail
+  purgeSends(app);
   app.db.run("DELETE FROM undo_tokens WHERE expires_at < ?", nowIso());
   app.db.run("DELETE FROM confirm_tokens WHERE expires_at < ?", nowIso());
   purgeCodes(app);
@@ -192,7 +201,8 @@ export async function start(config = loadConfig()) {
     internal.close();
     pub.closeAllConnections();
     internal.closeAllConnections();
-    await Promise.all([settleMail(app, 10_000), stopPush()]);
+    cancelScheduledDispatch(app);
+    await Promise.all([settleMail(app, 10_000), settleSend(app, 10_000), stopPush()]);
     app.db.close();
   };
   return { app, stop, publicServer: pub, internalServer: internal };

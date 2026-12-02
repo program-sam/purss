@@ -56,7 +56,7 @@ function SourceRow({ s, place }: { s: SourceDTO; place: Place | null }) {
       <button type="button" data-source={s.id} className={`srow${here ? " sel" : ""}`} aria-current={here ? "page" : undefined} onClick={() => nav.go({ t: "s", id: s.id })}>
         <Avatar hue={s.hue} initials={s.initials} src={s.iconUrl} size={20} />
         <span className="nm" dir="auto">{s.title}</span>
-        {s.curator ? <span className="shared">{t.sharedBy(s.curator)}</span> : null}
+        {s.curator ? <span className="published-by">{t.publishedBy(s.curator)}</span> : null}
         <span className="sp" />
         <FilterMark basic={s.basicFiltered} smart={s.aiFiltered} />
         <HealthMark source={s} />

@@ -11,7 +11,7 @@ import { mailConfigured, mailHealth, sendMail, signupOpen } from "../mail/mailer
 import { invitationMail } from "../mail/templates.ts";
 import { cancelJob, retryJob } from "./jobs.ts";
 import { StorageFull, allowance, checkGrowth, databaseBytes, diskInfo, diskOverride, markPaused, reconcile, refreshPause, usedBytes } from "./storage.ts";
-import { pauseAllShares } from "./shares.ts";
+import { pauseAllPublications } from "./publications.ts";
 import { signOutEverywhere } from "../auth/sign-out.ts";
 import { redactError } from "./text-safety.ts";
 import { confirmEngineRemoved, isAccountUsable, usableAccountSql } from "./deletion.ts";
@@ -301,7 +301,7 @@ export function updateAccount(app: App, admin: Principal, id: string, patch: { a
       changes.push(`status ${acct.status} -> ${patch.status}`);
       if (patch.status === "suspended") {
         signOutEverywhere(app, id, "suspension");
-        pauseAllShares(app, id); // suspension ends public sharing; copies already fetched can't be recalled
+        pauseAllPublications(app, id); // suspension ends public pages; copies already fetched can't be recalled
       }
     }
     if (patch.isAdmin !== undefined) {

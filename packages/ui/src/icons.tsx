@@ -53,6 +53,7 @@ const PATHS = {
   user: "M5 20a7 7 0 0 1 14 0",
   compass: "M15.5 8.5l-2 5-5 2 2-5z",
   reload: "M19 12a7 7 0 1 1-2.05-4.95M19 4.5V9h-4.5",
+  share: "M12 15V4M8 8l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7",
 } as const;
 
 export type IconName = keyof typeof PATHS;

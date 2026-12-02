@@ -7,7 +7,7 @@ import { server } from "@purss/translations/server";
 import { newId } from "@purss/domain";
 import { batch, entry, makeOwner, makeSource, makeTestApp } from "../testing.ts";
 import type { App, Principal } from "../app.ts";
-import { PRIVATE_FEED_URL, PRIVATE_ITEM_URL, seedLibrary, shareRow } from "../features-testing.ts";
+import { PRIVATE_FEED_URL, PRIVATE_ITEM_URL, seedLibrary, publicationRow } from "../features-testing.ts";
 import { applySyncBatch } from "./sync.ts";
 import { NO_TITLE } from "./content.ts";
 import { getItem, getItemDetail, listItems } from "./items.ts";
@@ -17,7 +17,7 @@ import { changeState, keepItem } from "./state.ts";
 import { reconcile, usedBytes } from "./storage.ts";
 import { applyImport, reconnectSource, stageImport, streamExport } from "./portability.ts";
 import { OPTIONAL_SECTION_NAMES, parseArchive, SECTION_NAMES, sha256Hex } from "./archive-format.ts";
-import { setShareNote } from "./shares.ts";
+import { setPublicationNote } from "./publications.ts";
 import { getPreferences } from "./preferences.ts";
 import { HttpError } from "../http.ts";
 import { deleteAnnotation, putAnnotation } from "./annotations.ts";
@@ -138,6 +138,30 @@ test("an archive that still gives sources a share of Home imports, without it", 
   assert.ok(!("homeShare" in parsed));
 });
 
+test("an export that names its publications section `shares` imports its publishing settings and notes", async (t) => {
+  const { a, b, pa, pb, cleanup } = twoAccounts();
+  t.after(cleanup);
+  const lib = seedLibrary(a, pa);
+  const publicationId = publicationRow(a, pa, "basket", lib.baskets.reading, "published", "Sam Q.");
+  const noted = a.db.get<{ item_id: string }>(`SELECT b.item_id FROM basket_items b JOIN items i ON i.id = b.item_id JOIN sources s ON s.id = i.source_id
+    WHERE b.basket_id = ? AND s.is_private = 0 ORDER BY b.item_id LIMIT 1`, lib.baskets.reading)!.item_id;
+  setPublicationNote(a, pa, publicationId, noted, "Worth it for the maps.");
+  const { doc } = await exportDoc(a, pa);
+  assert.equal(doc.publications.length, 1);
+  assert.equal(doc.shares, undefined, "an export is written under the current name");
+  // The same file as it was written before the section had that name: the section and its manifest entry carry `shares`.
+  const { publications, manifest, ...rest } = doc;
+  const { publications: stats, ...others } = manifest.sections;
+  const old = { ...rest, shares: publications, manifest: { ...manifest, sections: { ...others, shares: stats } } };
+  assert.equal(parseArchive(old).publications.length, 1);
+  const preview = stageImport(b, pb, old);
+  assert.equal(preview.counts.publications, 1);
+  assert.equal(applyImport(b, pb, preview.token).created.publications, 1);
+  const row = b.db.get<{ id: string; status: string; curator_name: string }>("SELECT id, status, curator_name FROM publications")!;
+  assert.deepEqual([row.status, row.curator_name], ["draft", "Sam Q."]);
+  assert.equal(b.db.get<{ note: string }>("SELECT note FROM publication_notes WHERE publication_id = ?", row.id)!.note, "Worth it for the maps.");
+});
+
 test("damaged, cut-short, foreign and newer archives are rejected with plain messages", async (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
@@ -168,11 +192,11 @@ test("import round trip into a fresh PURSS keeps everything, including kept vers
   createCollection(a, pa, { name: "Letters", emoji: "✉️", mode: "sources", sourceIds: [lib.publicSource], query: null, view: "cards" });
   patchBasket(a, pa, lib.baskets.reading, { view: "timeline" });
   createCollection(a, pa, { name: "Reading filter", emoji: null, mode: "filter", sourceIds: [], query: { all: [{ field: "basket", value: [lib.baskets.reading] }, { field: "source", value: [lib.publicSource] }] }, view: "list" });
-  const shareId = shareRow(a, pa, "basket", lib.baskets.reading, "published", "Sam Q.");
-  a.db.run("UPDATE shares SET listed = 1, description = 'good ones' WHERE id = ?", shareId);
+  const publicationId = publicationRow(a, pa, "basket", lib.baskets.reading, "published", "Sam Q.");
+  a.db.run("UPDATE publications SET listed = 1, description = 'good ones' WHERE id = ?", publicationId);
   const noted = a.db.get<{ item_id: string }>(`SELECT b.item_id FROM basket_items b JOIN items i ON i.id = b.item_id JOIN sources s ON s.id = i.source_id
     WHERE b.basket_id = ? AND s.is_private = 0 ORDER BY b.item_id LIMIT 1`, lib.baskets.reading)!.item_id;
-  setShareNote(a, pa, shareId, noted, "Worth it for the maps.");
+  setPublicationNote(a, pa, publicationId, noted, "Worth it for the maps.");
   // An item of a source followed from now that nobody has touched arrives Ignored: it goes in the export as any Ignored item does, and stays so after the move.
   const leftOut = a.db.get<{ id: string; title: string }>(
     `SELECT i.id, i.title FROM items i JOIN item_state st ON st.item_id = i.id WHERE st.workflow = 'undecided' AND st.opened_at IS NULL AND st.progress = 0
@@ -242,13 +266,13 @@ test("import round trip into a fresh PURSS keeps everything, including kept vers
   assert.equal(b.db.all("SELECT 1 FROM collection_sources cs JOIN collections c ON c.id = cs.collection_id WHERE c.name = 'Letters'").length, 1);
   assert.deepEqual(b.db.all<{ name: string; view: string }>("SELECT name, view FROM baskets ORDER BY name").map((r) => [r.name, r.view]), [["Later", "list"], ["Reading", "timeline"]], "each basket's view travels");
 
-  // Sharing settings come back switched off, on the matching basket, with a fresh address; nothing is shared.
-  const shareB = b.db.get<{ status: string; slug: string; listed: number; target_id: string; curator_name: string; description: string }>("SELECT * FROM shares")!;
-  assert.equal(shareB.status, "draft");
-  assert.equal(shareB.target_id, readingB);
-  assert.deepEqual([shareB.curator_name, shareB.description, shareB.listed], ["Sam Q.", "good ones", 1], "the settings travel, and are shown again in the review before sharing");
-  assert.notEqual(shareB.slug, a.db.get<{ slug: string }>("SELECT slug FROM shares")!.slug);
-  assert.equal(b.db.get<{ note: string }>("SELECT note FROM share_notes")!.note, "Worth it for the maps.", "public notes travel");
+  // Publication settings come back as a draft, on the matching basket, with a fresh address; nothing is published.
+  const publicationB = b.db.get<{ status: string; slug: string; listed: number; target_id: string; curator_name: string; description: string }>("SELECT * FROM publications")!;
+  assert.equal(publicationB.status, "draft");
+  assert.equal(publicationB.target_id, readingB);
+  assert.deepEqual([publicationB.curator_name, publicationB.description, publicationB.listed], ["Sam Q.", "good ones", 1], "the settings travel, and are shown again in the review before publishing");
+  assert.notEqual(publicationB.slug, a.db.get<{ slug: string }>("SELECT slug FROM publications")!.slug);
+  assert.equal(b.db.get<{ note: string }>("SELECT note FROM publication_notes")!.note, "Worth it for the maps.", "public notes travel");
 
   // The staged file is gone after a successful import.
   assert.equal(count(b, "import_stages"), 0);
@@ -272,7 +296,7 @@ test("import round trip into a fresh PURSS keeps everything, including kept vers
   assert.equal(count(b, "baskets"), 2);
   assert.equal(count(b, "basket_items"), 3);
   assert.equal(count(b, "collections"), 2);
-  assert.equal(count(b, "shares"), 1, "a basket that already has sharing settings keeps them");
+  assert.equal(count(b, "publications"), 1, "a basket that already has publication settings keeps them");
   assert.equal(b.db.all("SELECT 1 FROM jobs WHERE kind = 'engine.subscribe'").length, 1);
 });
 

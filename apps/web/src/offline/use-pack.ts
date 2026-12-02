@@ -24,7 +24,7 @@ type Kind = "full" | "light";
  * are at least fifteen minutes apart, except for the cases of lost copies (at least ten seconds apart) and changes (at least
  * half a minute apart); the very first save on a device, or after the copies were removed, starts at once.
  */
-export function usePack(accountId: string | null, enabled: boolean): void {
+export function usePack(accountId: string | null, enabled: boolean, shared = false): void {
   const qc = useQueryClient();
   useEffect(() => {
     if (!accountId || !enabled) return;
@@ -67,7 +67,7 @@ export function usePack(accountId: string | null, enabled: boolean): void {
     /** The worker must know who is signed in and be in charge of this page before anything is fetched, or nothing is kept. */
     const begin = async (attempt: number) => {
       if (stop.signal.aborted) return;
-      const worker = (await syncServiceWorkerState(accountId, true)) && !stop.signal.aborted && (await whenControlled());
+      const worker = (await syncServiceWorkerState(accountId, true, shared)) && !stop.signal.aborted && (await whenControlled());
       if (stop.signal.aborted) return;
       if (!worker) {
         if (attempt < CONTROL_RETRIES) timers.retry = setTimeout(() => void begin(attempt + 1), CONTROL_RETRY_MS);
@@ -92,5 +92,5 @@ export function usePack(accountId: string | null, enabled: boolean): void {
       offOnline();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [qc, accountId, enabled]);
+  }, [qc, accountId, enabled, shared]);
 }

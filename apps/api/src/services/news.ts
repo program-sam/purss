@@ -122,24 +122,25 @@ export function addNewsSource(app: App, accountId: string): void {
 }
 
 /**
- * The app's own icon (apps/web/public/icon-512.png), encoded the way the worker encodes every source icon
- * (news.test.ts checks it still matches the app icon). The news source never asks the worker: its site is this
+ * The app's own icon (apps/web/public/icon-512.png), encoded the way the worker encodes every source icon: a WebP, and a PNG
+ * for emails (news.test.ts checks both still match the app icon). The news source never asks the worker: its site is this
  * server, which the worker may not reach, and whatever icon the website shows is not the app's.
  */
 const NEWS_ICON = readFileSync(new URL("./news-icon.webp", import.meta.url));
+const NEWS_ICON_PNG = readFileSync(new URL("./news-icon.png", import.meta.url));
 const NEWS_ICON_DIGEST = createHash("sha256").update(NEWS_ICON).digest("hex");
 
-/** Every news source shows the app's icon: new ones, ones followed again, and all of them after the icon changes. */
+/** Every news source shows the app's icon: new ones, ones followed again, and all of them after the icon changes or when one has no PNG yet. */
 function giveNewsIcons(app: App): void {
   const missing = app.db.all<{ id: string; account_id: string; }>(
     `SELECT s.id, s.account_id FROM sources s LEFT JOIN source_icons si ON si.source_id = s.id
-     WHERE s.builtin = 'news' AND (si.digest IS NULL OR si.digest <> ?) LIMIT 500`, NEWS_ICON_DIGEST);
+     WHERE s.builtin = 'news' AND (si.digest IS NULL OR si.digest <> ? OR si.png IS NULL) LIMIT 500`, NEWS_ICON_DIGEST);
   const now = nowIso();
   for (const s of missing) {
     app.db.run(
-      `INSERT INTO source_icons (source_id, account_id, bytes, digest, found_url, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (source_id) DO UPDATE SET bytes = excluded.bytes, digest = excluded.digest, found_url = excluded.found_url, updated_at = excluded.updated_at`,
-      s.id, s.account_id, NEWS_ICON, NEWS_ICON_DIGEST, `${app.config.publicOrigin}${APP_PATH}/icon-512.png`, now);
+      `INSERT INTO source_icons (source_id, account_id, bytes, digest, found_url, png, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (source_id) DO UPDATE SET bytes = excluded.bytes, digest = excluded.digest, found_url = excluded.found_url, png = excluded.png, updated_at = excluded.updated_at`,
+      s.id, s.account_id, NEWS_ICON, NEWS_ICON_DIGEST, `${app.config.publicOrigin}${APP_PATH}/icon-512.png`, NEWS_ICON_PNG, now);
     app.db.run("UPDATE sources SET icon_checked_at = ? WHERE id = ?", now, s.id);
     emit(app, s.account_id, { type: "source", sourceId: s.id });
   }
@@ -272,7 +273,7 @@ export function deleteNewsPost(app: App, admin: Principal, id: string): { remove
   app.db.tx(() => {
     const copies = app.db.all<{ item_id: string; account_id: string; held: number }>(
       `SELECT d.item_id, i.account_id,
-         (EXISTS (SELECT 1 FROM basket_items b WHERE b.item_id = i.id) OR EXISTS (SELECT 1 FROM share_notes sn WHERE sn.item_id = i.id) OR ${HAS_ANNOTATIONS}) AS held
+         (EXISTS (SELECT 1 FROM basket_items b WHERE b.item_id = i.id) OR EXISTS (SELECT 1 FROM publication_notes sn WHERE sn.item_id = i.id) OR ${HAS_ANNOTATIONS}) AS held
        FROM news_deliveries d JOIN items i ON i.id = d.item_id WHERE d.post_id = ?`, id);
     for (const c of copies) {
       if (c.held) { keptCopies++; continue; }
@@ -310,7 +311,7 @@ ${renderNewsBody(p.body)}
 
 function feedLinks(app: App): string {
   const { feed } = newsUrls(app);
-  // The shared page style draws every list item as a card; a post's own lists are plain bullets.
+  // The public page style draws every list item as a card; a post's own lists are plain bullets.
   return `<link rel="alternate" type="application/atom+xml" title="${escapeHtml(NEWS_TITLE)}" href="${escapeHtml(feed)}">
 <style>article ul{margin:.5rem 0;padding-left:1.4rem}article li{background:none;border:0;border-radius:0;box-shadow:none;padding:0;margin:.15rem 0}</style>\n`;
 }

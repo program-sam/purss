@@ -159,7 +159,7 @@ export default {
     deleteAccount: {
       dialogTitle: "Delete your account?",
       deleting: "Deleting…",
-      afterSevenDays: "After 7 days this is deleted for good: your sources, collections, baskets and everything kept in them, highlights and notes, reading history, shared pages and sign-in methods.",
+      afterSevenDays: "After 7 days this is deleted for good: your sources, collections, baskets and everything kept in them, highlights and notes, reading history, published pages and sign-in methods.",
       signedOutEverywhere: "You're signed out everywhere now. Phone apps, the browser extension and assistants are disconnected. To keep the account, sign in within 7 days.",
       copyFirst: "Want a copy first? The export has everything you kept and can be imported into another PURSS.",
       exportAgain: "Export again",
@@ -175,11 +175,11 @@ export default {
     keepAccount: {
       beingDeleted: (date: string) => `This account is set to be deleted on ${date}. Keep it to sign in and carry on where you left off.`,
       leave: "Leave it",
-      sharedPagesOff: "Your shared pages stay switched off until you share them again.",
+      publishedPagesOff: "Your published pages stay switched off until you publish them again.",
     },
     planTab: {
       plusLede: "For people who follow a lot, and keep a lot.",
-      plusHas: ["1,000 sources", "Unlimited collections", "Share baskets and collections as public pages"],
+      plusHas: ["1,000 sources", "Unlimited collections", "Publish baskets and collections as public pages"],
       proLede: "For busy feeds you want curated for you.",
       proHas: ["5,000 sources", "Everything in Plus", "Smart filters: plain-language rules for what you want to see"],
       noLimitsSelf: "No limits are set on this installation.",

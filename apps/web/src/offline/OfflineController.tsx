@@ -28,6 +28,7 @@ export function OfflineController() {
   const enabled = useOfflineReading();
   const known = session.data !== undefined;
   const accountId = session.data?.state === "signed_in" ? session.data.account?.id ?? null : null;
+  const shared = session.data?.state === "signed_in" && !!session.data.account?.sharedComputer;
 
   useEffect(() => {
     void registerServiceWorker();
@@ -39,13 +40,13 @@ export function OfflineController() {
     if (!known || (accountId && enabled)) return;
     clearRecords();
     void refreshPackStatus(null);
-    void syncServiceWorkerState(accountId, enabled);
-  }, [known, accountId, enabled]);
+    void syncServiceWorkerState(accountId, enabled, shared);
+  }, [known, accountId, enabled, shared]);
 
   // What the person reads or keeps just changed (To read, a keep, an undo): the saved queue follows soon after.
   useEffect(() => outbox.onOutcome((o) => { if (o.status === "sent" && o.result.kind !== "clearNew") emitReadingChanged(); }), []);
 
-  usePack(accountId, enabled);
+  usePack(accountId, enabled, shared);
 
   useEffect(() => onBackOnline(() => { void qc.invalidateQueries(); }), [qc]);
 

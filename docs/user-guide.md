@@ -126,8 +126,8 @@ What you can paste:
 | A Substack profile (`substack.com/@name`), or a note under it | The feeds of the publications that person runs or writes for, the main one first and chosen. A profile without a publication says so: Notes have no feed |
 | A Medium writer or publication, a Tumblr or Blogger blog, a WordPress.com site, a Vimeo channel or a Pinterest board | The service's known feed address |
 | A YouTube playlist | The playlist's feed |
-| Someone's shared page (`…/p/…`) | Its Atom feed, like any other feed |
-| A follow link (`…/follow?url=…`) from a Follow button on a site or a shared page | The feed it carries |
+| Someone's published page (`…/p/…`) | Its Atom feed, like any other feed |
+| A follow link (`…/follow?url=…`) from a Follow button on a site or a published page | The feed it carries |
 | A Mastodon or other fediverse account: `@name@server`, or its profile page (`https://server/@name`) | The account's public feed, which its profile page advertises |
 | A Bluesky account: `@name.bsky.social`, a custom-domain handle such as `@example.com`, `name.bsky.social`, or a `bsky.app/profile/…` link | The account's public feed on bsky.app; a post link offers its author to confirm |
 | A private feed link (one containing a token or key) | Followed and marked private (below) |
@@ -180,7 +180,7 @@ PURSS as it was fetched.
 **Private links.** If a feed address looks like it contains a secret, the option to mark it
 private starts ticked; untick it if the link is an ordinary public feed. A source marked private is treated as private: the address is stored apart from your
 data and never shown again; it's left out of exports and OPML (after an OPML export the Your data page says how many were left out); item titles never appear in
-emails; readable copies aren't made; and its items can't be shared publicly. Pasting or
+emails; readable copies aren't made; and its items can't be published. Pasting or
 listing the same private link again is recognised as already followed: PURSS keeps only a keyed
 fingerprint of the link (made with a key in the server's secrets folder), never the link itself.
 What it looks for is what says "key", not what merely looks random: a username and password in the address; a query value named like a
@@ -229,7 +229,7 @@ gives the browser's own menu).
   choice existed keep showing their backlog as older items, as they did.
 - **Unfollow:** fetching stops and the source leaves your collections. Kept items stay; the
   rest no longer show in lists or search. Tick *Also delete the items you haven't kept* to
-  delete those permanently and free their storage (kept and shared items are never deleted).
+  delete those permanently and free their storage (kept items and items with public notes are never deleted).
   You can follow the source again later.
 - **Rename:** give a source your own name from its page or right-click menu; the feed itself
   is unchanged.
@@ -241,7 +241,7 @@ gives the browser's own menu).
 - **Private link:** *Manage → Keep this feed's link private* keeps a source's link private after
   you've followed it, or shows it again if it was marked private by mistake. Showing it again
   looks the feed up once more, so the feed has to be reachable; full articles stay off until you
-  turn them on. Shared pages and exports made while the link was public can't be taken back.
+  turn them on. Published pages and exports made while the link was public can't be taken back.
 - The source's status shows when something needs attention: still fetching the first items,
   quiet (nothing new for 30 days), failing, paused, or needs reconnecting (a private source
   whose link is missing, for example after an import).
@@ -303,7 +303,7 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
   source's episodes show theirs the same way.
 - **Listen or Watch comes first** in the item's panel, above State and Keep, and is the item's main button. A podcast's episode
   has no **Open original**: it offers **Open the show's website** when the feed names one (a feed that names only itself doesn't
-  count), and nothing otherwise. The row's **…** menu follows the same rule. **Copy link to the original** still copies the
+  count), and nothing otherwise. The row's **…** menu follows the same rule. **Share → Copy original link** still copies the
   episode's own page, to send to someone. Many podcast feeds have no page for an episode and send only the audio file as its
   link; that file is never offered as the original, and such an episode has no page to copy. A source marked private is judged the same way, though PURSS never shows its files' addresses
   (they can carry a secret): the server says only whether the link is the file. Other items keep **Open original**, and so does an article that a news feed sends with a narration.
@@ -541,18 +541,98 @@ filters; on a self-hosted server every account can use them once the administrat
 up. If they aren't set up yet, or you've used this week's allowance, the filter dialog says so:
 ask your administrator.
 
-## Copying a link
+## Sharing, sending and copying a link
 
-An item's **More** menu has two links. **Copy link to the original** copies the original page's address: the one to
-send to someone, who can open it without an account here (an episode whose feed gives only its audio file has no
-page, so that link isn't offered). **Copy your private link to this
-item** copies the item's short link, such as `/app/i/48213`: every item has a number of its own in your PURSS,
+**Share** is in an item's **More** menu (in the reader, a row's **…** menu, a board card's menu and the right-click menu), in a
+source's **Manage** menu and right-click menu, and under the name of a basket or collection. It opens a small chooser, each option a
+title and one button, with only the options that apply to that thing:
+
+- **Send to email/PURSS** (an item) emails it to one person, privately. A source has no Send: only its website can be copied. See [Sending something to one person](#sending-something-to-one-person).
+- **Publish** (a basket or collection) makes it a public page and feed that anyone can read. See
+  [Publishing a basket or collection](#publishing-a-basket-or-collection). The button says **Manage** once the page is published. A basket
+  or collection is never sent.
+- **Copy original link** (an item or a source) copies the thing's own address: an item's original page (an episode whose feed gives only its
+  audio file has no page, so there is nothing to copy) or a source's website. **Copy published link** (a published basket or collection)
+  copies its page's address. Anyone can open either without an account here.
+
+An option that applies but can't be used now keeps its title and a button that is unavailable; hover over the button (or ask your screen reader
+for its description) to read why: the source is private, the thing has no public address, the thing is gone, this PURSS can't send email,
+sending is on hold or paused, you are offline (Send needs a connection), or your email address isn't confirmed (confirm it in Settings →
+Security).
+
+An item's **More** menu also has **Copy your private link to this item**. It copies the item's short link, such as `/app/i/48213`: every item has a number of its own in your PURSS,
 and no other item ever gets it, even after the item is deleted. Only you can open the link (anyone
 else gets the sign-in page). On a device that holds the item for offline reading, the link opens it
 without a connection too. Your export keeps each item's number, so importing it into a new, empty
 account keeps your links working; an import into an account that already used those numbers gives the
-imported items new ones. You can also share a whole basket or collection as a
-[public page](#sharing-a-basket-or-collection).
+imported items new ones.
+
+## Sending something to one person
+
+Send emails one item to one email address. A source, a basket or a collection is not sent (the card of an item shows its source's name, which the person who gets it can follow); publish a basket or collection and copy its page's link
+instead. Send is for telling someone about something, not for talking to them: there is no inbox, no reply thread and no receipt. You need a
+confirmed email address on your account, and this PURSS needs to send email; otherwise the **Send** button of **Share** is unavailable and its
+tooltip says why.
+
+Press **Share → Send**. The dialog, **Send**, shows the thing as a small card (its source's icon or coloured initials, title, where it is
+from and a short summary): that card, and nothing you added privately (your notes, reading state, readable copies, highlights, or the
+basket it is in), is what goes. Then:
+
+- **To:** one address. Nothing is listed until you type. As you type, the addresses you have sent to before that fit appear as rows right under
+  the box, each the address and a small **×**. Choose one with the pointer or with the arrow keys and Enter; Right Arrow reaches a row's **×**,
+  and Shift and Delete removes the row you are on. Removing an address says so only once PURSS has answered, or shows why it couldn't.
+  Enter alone never sends.
+- **Note**: a few words for them (the placeholder says *Optional*). A note can't hold web addresses; if it does, the dialog shows the answer
+  and keeps what you typed. In the last 20 characters a bare number counts what is left.
+- **Copy link** copies the thing's own address instead; **Send** sends.
+
+One line above the buttons says **They see your name and email.** Send needs a connection and is never saved to send later: offline, **Send** is
+unavailable. Pressing **Send** twice is one send. Afterwards you see only *Sent*: PURSS never tells you whether the address belongs to an
+account, whether they received it, or what they did with it, and nothing in your PURSS changes. If you send a lot in one day, PURSS asks you to
+wait until tomorrow.
+
+What they get is an email whose blue header has the PURSS icon beside the name, with a fixed subject, your name and address (replies go to that address), your note, the card, and two buttons of
+equal weight: **Open in PURSS** and **Open original** (with the original's website beside it). Its last line is **Sent with PURSS · Stop these
+emails · Report**: the last two are links to opt out of this kind of email (from everyone or from you) and to report it; on the hosted service PURSS links to the website. A private source, and
+anything from one, can't be sent, and nor can a thing with no public address. Anyone who has the email can open it, so it can be forwarded. If
+the address belongs to someone with an account on this PURSS, they also get a card in their bell (below); you can't tell which.
+
+Settings → Notifications and New → **Send** has two switches, **Cards for what people send me** and **Remember addresses I send to**. Below
+them, **Addresses you have sent to** lists every remembered address in a box that scrolls (240 pixels tall), each row the address and a small
+**×**, with **Forget all** under it; **Blocked senders** lists the senders you blocked the same way, each with **Unblock**. A list with nothing
+in it isn't shown. Turning *Remember addresses I send to* off forgets them. The lists stay, with their
+buttons, even where this PURSS has no Send (it is turned off, or sends no email), for as long as there is anything to remove or unblock. Removing an
+address doesn't change how much you can send. A send and its link expire after 90 days. If your account is deleted, its sends stop and the
+links in them stop working; what other people received as cards stays theirs.
+
+An administrator can pause sending for a person, and sees reports and counts for each sender (how many sends, new addresses, reports, refusals
+and opt-outs), never what was sent or to whom unless it was reported.
+
+## Sent to you
+
+When someone sends you something and your email address is confirmed here, the bell shows a card, listed at the top of the bell and **kept
+there until you deal with it**, seen or not. (*Mark all as seen* never removes one.) Its title says who sent what, *Ann Archer sent you an
+article* (or a video, paper, post, podcast episode or link), and its body is the full title. Opening it shows who sent it (their name
+and the address it came from), their note as a quote, and the card. Nothing is kept or followed until you choose:
+
+- **Keep** asks which basket and keeps the link there, the ordinary way, by your own request. The card's source name, where there is one to follow,
+  opens the ordinary lookup for that source, which you confirm like any other source.
+- **Open original** opens the thing's own page.
+- **Remove** empties the card. **Block sender** stops cards from that person (their email still reaches your inbox; to stop that, use
+  the opt-out link in the email). **Report** sends the card, as you see it, with a reason (illegal content, spam, harassment, privacy or other) and an optional
+  explanation, to this PURSS's administrators, who can dismiss it or pause the sender. Blocked senders are listed in Settings → Notifications and New → **Send**, with **Unblock**.
+
+*Settings → Notifications and New → Send → Cards for what people send me* turns the cards off; the email arrives either way. A browser or
+desktop alert for a card, and a tapped notification on a phone, opens the card. With titles in notifications off, an alert or a phone's
+notification says only *Someone sent you something*, with no body (only the card's id travels in a phone's notification); with them on, it reads like the bell's. A card is never saved on the device for offline reading: the saved copy of the bell leaves
+out the notifications about cards, and on a shared computer the bell is not saved at all.
+
+**The link in the email** (`/app/sent`) opens without an account and shows the card at once: the sender's name and address, the note as a quote
+and the card, with **Open original**, and **Keep**, which needs you to sign in; the card's source name, where it can be followed, needs it too. The link's token is taken out of the address before
+anything else runs and kept in memory only (never in the address, storage, a log or a sign-in's *next*), so the link works in the tab it opened in, for the entry that opened it: after reloading the tab, going Back or Forward (also between two links opened in one tab), or coming back to the page after leaving it (even when the browser brings the page back from its cache), open the link from the email again. A tab opened on the bare address, or after a reload, says to open the link in the email again. Signed in, **Keep** opens the
+ordinary Keep this page popup on Home, and the source's name the Add source popup, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep, and for following the source) and says to sign in and then open the
+link in the email again (nothing of the card goes into any address). The link expires with the send. A link that
+has expired or isn't valid says only that.
 
 ## Workflow states
 
@@ -617,7 +697,7 @@ doesn't annotate it. A highlight remembers the passage it marked, so when the te
 edits the article, a readable copy arrives, or you switch to the latest version) it is found again by
 its words. If the passage is no longer in the text shown, the highlight stays in the list with its
 quote, marked *Not found in the text shown*; it is never dropped. Search finds items by your comments,
-notes and highlighted passages. Highlights and notes are private: they never appear on shared pages.
+notes and highlighted passages. Highlights and notes are private: they never appear on published pages.
 
 **Offline:** highlights and notes are held with the offline copies, and you can add,
 change and remove them without a connection. Each change waits on this device, marked **Waiting to
@@ -729,7 +809,7 @@ select it to see collections too.
 ## Statistics
 
 **Statistics** on a source's page, and on a collection's page, lists plain numbers about the
-items you hold. They are private to your account: they never appear on shared pages or in their
+items you hold. They are private to your account: they never appear on published pages or in their
 feeds, and the app doesn't read anything into them.
 
 - **Items per week:** the items in each of the last 26 weeks (consecutive seven-day periods
@@ -809,7 +889,9 @@ On this day notes below.
 
 **On this day.** Home sometimes shows a quiet note about something you kept on this date in an
 earlier year. Hide or snooze each one, or turn them off in *Settings → General → Anniversary
-reminders*. The bell says "On this day" for these.
+reminders*. The bell, and so a phone or a browser alert, says "On this day" for these only if you
+tick **On this day** under *Settings → Notifications and New → What about*, which is off until you do.
+The notes on Home are the same either way.
 
 ## Notifications
 
@@ -824,10 +906,11 @@ The bell lists what you chose to be told about. *Settings → Notifications and 
   each a link to open it. It shows titles even when titles in notifications are off (it goes only
   to you), but never those of private sources.
 - **What about:** new items from every collection shown on Home, or only from the collections you
-  tick; sources that stop working; reminders ("On this day" notes and the days you set with
-  [Remind me](#reminders)); readable copies that couldn't be made. These come whatever the digest setting,
-  also with *Never*.
-  Collections you hide from Home are left out unless you tick them. A source's own setting wins:
+  tick; sources that stop working; the days you set with [Remind me](#reminders); **On this day**
+  notes (off until you tick it); readable copies that couldn't be made. These come whatever the
+  digest setting, also with *Never*.
+  Collections you hide from Home are left out unless you tick them. **Cards for what people send me** (under *Send*) are listed with
+  these: see [Sent to you](#sent-to-you). A source's own setting wins:
   *Mute* never notifies; *Notify me* tells you as items arrive, also with *Never* (at most one
   notification per source per hour, which grows as more arrive).
 - **Where:** the bell, or also **browser alerts while this page is open** (press *Allow browser
@@ -837,10 +920,17 @@ The bell lists what you chose to be told about. *Settings → Notifications and 
 - **Quiet hours:** browser alerts are held back; everything still waits in the bell.
 
 *Never* stops digests, but not sources set to *Notify me*, reminders or problem notices: their unseen items
-still count in the bell. Notifications are deleted after 90 days (and only the newest 500 are kept),
-and a source's notifications go when you unfollow it. Browser alerts show only while PURSS is open in
+still count in the bell. Sources found failing in the same check make one notification, "3 sources
+stopped working", which names the first five and opens Home, where *Needs attention* lists them; one
+source has a notification of its own. **On this day** notes (see [Reminders](#reminders)) are told only when
+you tick them; ones made before that was a choice stay in the bell, without alerts. A notification that
+readable copies couldn't be made only waits in the bell: it never shows a browser or computer alert and never
+wakes your phone. Notifications are deleted after 90 days (and only the newest 500 are kept),
+and a source's notifications go when you unfollow it: a notification about several sources that stopped
+working then names and counts only the ones you still follow, becomes that source's own notification when
+one is left, and goes when none is. Browser alerts show only while PURSS is open in
 a tab. In the mobile app, *Settings → This device → Notifications on this phone* (where the build has
-it) shows these as system notifications even with the app closed: they follow your notification
+it) shows these as system notifications even with the app closed (not those that only wait in the bell): they follow your notification
 settings and quiet hours, and the phone asks your installation for the text before showing it.
 Email carries the digest (unless you turn it off), your [reminders](#reminders) when you ask for that,
 and your account's own messages; source alerts, failing sources and failed text saves stay in the bell.
@@ -899,7 +989,7 @@ Changes to items (marking one, keeping it in a basket or taking it out, clearing
 notice says how many are waiting. See [Changes that wait to be sent](#changes-that-wait-to-be-sent).
 [Highlights and notes](#highlights-and-notes) can be written offline too, in their own queue.
 Following a source, renaming, settings and the other changes still need a connection and fail with
-a plain message. Search, Sharing, Your data, administration and sign-in settings are never
+a plain message. Search, Published pages, Your data, administration and sign-in settings are never
 saved, so they need a connection.
 
 - **It is on by default only in the installed app.** In an ordinary browser tab it is off, so a
@@ -982,7 +1072,7 @@ What a token or a connected assistant may do:
   take them out, create baskets and collections, look up and follow sources, rename, pause or
   change a source (full articles, notifications, collections), and unfollow one.
 
-An assistant can never delete anything permanently, share or publish, export, change your sign-in
+An assistant can never delete anything permanently, publish, export, change your sign-in
 or reach administration, and it only ever sees your own PURSS. Links of items from private
 sources are left out.
 
@@ -1184,18 +1274,18 @@ asking which basket to keep the page in. They only open PURSS; nothing is looked
 until you press **Find** or **Keep** there. If you aren't signed in, you sign in first and come back
 to it.
 
-## Sharing a basket or collection
+## Publishing a basket or collection
 
-Any basket or collection can become a public page and an Atom feed: press **Share** under its name.
+Any basket or collection can become a public page and an Atom feed: press **Publish** under its name.
 Anyone with the link can read it without an account, and follow it to get what you add next. On
-hosted installations sharing is part of Plus; a self-hosted PURSS always has it.
+hosted installations publishing is part of Plus; a self-hosted PURSS always has it.
 
 1. Choose the name to show on the page (a pseudonym is fine; it is never taken from your
    account), an optional description, and whether search engines may list the page (off unless
    you turn it on).
-2. **Review** what visitors will see, the exact page, and what of yours becomes public: sharing a
+2. **Review** what visitors will see, the exact page, and what of yours becomes public: publishing a
    basket shows everything you keep in it from then on, kept links show with the
-   title you gave them, and your public notes show with your name. Then confirm and **Share**.
+   title you gave them, and your public notes show with your name. Then confirm and **Publish**.
 
 The page shows each item's title, link, a short summary, source name and date, newest first (for a
 basket: most recently kept first), up to 200 items, and its feed the newest 100. Items from private
@@ -1206,32 +1296,32 @@ highlights, and readable copies never do. The page is live: what you keep in the
 collection gathers, appears on it without another review; taking something out of the basket takes
 it off the page.
 
-A filter collection can be shared unless its rules use your reading state (To read and the other
+A filter collection can be published unless its rules use your reading state (To read and the other
 states, New, opened, readable copy). If you change its rules that way later, its page stops showing
-until you change them back. A text rule on a shared page matches the items' own text only, never
+until you change them back. A text rule on a published page matches the items' own text only, never
 your notes and highlights. Rules on baskets are allowed; the review says the page then shows what
 you keep.
 
-**Public notes.** Under **Share → Public notes…**, add a note to any item on the page to say why it
+**Public notes.** Under **Publish → Public notes…**, add a note to any item on the page to say why it
 is worth reading. It shows under the item on the page and in the feed, next to the name you chose;
 on a public page, as soon as you save it. The editor says so each time.
 
-**Managing it.** Share shows the page's three addresses: the **Page**, its **Feed**, and a **Follow
+**Managing it.** Publish shows the page's three addresses: the **Page**, its **Feed**, and a **Follow
 link**. The follow link opens a page where people follow it in their PURSS here (after signing
-in), or copy its feed into any other feed reader; share it anywhere. Other installations can also follow
+in), or copy its feed into any other feed reader; post it anywhere. Other installations can also follow
 the page by pasting its link into Add source. **Pause** hides the page and feed until you review and
-share again; **Stop sharing** removes the page, its address and its public notes. Deleting the
-basket or collection stops sharing it. Turning on search-engine listing for a page that is already
+publish again; **Stop publishing** removes the page, its address and its public notes. Deleting the
+basket or collection stops publishing it. Turning on search-engine listing for a page that is already
 public asks you to confirm first; unless you turned it on, search engines are asked not to index
 the page, but that is a request, not access control. Pages people already fetched can't be
-recalled. The **Sharing** page lists everything you share, with its state.
+recalled. The **Published pages** page lists everything you publish, with its state.
 
 **Reports and takedowns.** Every public page has a **Report this page** link. Visitors pick a
 reason and explain; only what they type is kept, never their address, and you don't see it. An
 administrator reviews reports under *Administration → Reports* (only reported pages are shown
 there, as visitors see them). If they take a page down, the server stops showing its page and feed at once (a page fetched in
-the minute before may still show in a browser or feed reader), Share and
-the Sharing page say why and the bell tells you; you can still change it, but sharing it again (or
+the minute before may still show in a browser or feed reader), Publish and
+the Published pages page say why and the bell tells you; you can still change it, but publishing it again (or
 removing it) waits until an administrator restores it.
 
 ## A Follow button for your site
@@ -1247,16 +1337,19 @@ their own feed reader. The button is one link with no script or image, so nobody
 
 - **Export everything:** one JSON file with your sources, collections, baskets and kept items,
   readable copies and the pictures kept with it, states and the log of your workflow changes, your
-  highlights and notes, your [reminders](#reminders), preferences and shared-collection
-  definitions. It leaves
+  highlights and notes, your [reminders](#reminders), preferences and publishing
+  settings, the addresses remembered for [Send](#sending-something-to-one-person) and the cards sent to you (with the sender's name and
+  address and the note, never a link's token). It leaves
   out sign-in methods, sessions and private links.
 - **Kept links as a list:** a web page (or a Markdown file) with every basket and the items kept
   in it: title as a link to the original, where it came from, and the dates published and
   kept. For reading and printing; it isn't something to import again.
 - **Import:** shows what an export file would add before anything changes. Nothing is deleted,
-  items already here aren't added twice, sharing settings arrive switched off, and private
+  items already here aren't added twice, publishing settings arrive switched off, and private
   sources arrive as *needs reconnecting*, each on its own even when two share a name. Reminders come back on their items when the item is
-  kept; days that have gone by, and items that already have a reminder, are left alone. A file from an
+  kept; days that have gone by, and items that already have a reminder, are left alone. Remembered addresses and cards come back
+  as records only: nothing is emailed, no notification is made, and a card from a file can't be blocked or reported. What the file held that didn't
+  come in (not an address or a card, or expired) is counted in the result. A file from an
   earlier version that marked the posts a source already had when you followed it from now, and that you
   hadn't touched, brings them in as Ignored, which is how they are kept now.
 - **OPML:** export the public feeds you follow, or import a list (see above).
@@ -1272,19 +1365,19 @@ How storage is counted, and what PURSS keeps and removes, is in
 
 *Settings → Account → Delete account* deletes your PURSS: sources, collections, baskets
 and everything kept in them, readable copies and browser captures, and where you
-stopped listening, highlights and notes, reading history and statistics, preferences, shared
-collections, your email address, sign-in methods, connected apps and assistants. The dialog offers **Export first**, so you
+stopped listening, highlights and notes, reading history and statistics, preferences, published
+pages, what you sent with Send and the addresses you remembered, your email address, sign-in methods, connected apps and assistants. The dialog offers **Export first**, so you
 can keep an export to import elsewhere. To confirm, type your display name exactly as shown (or
 the word `delete` if your account has none), and confirm it's you with a passkey or a password
 if you haven't signed in recently.
 
 - **Straight away:** you are signed out on every device, the mobile app and browser extension
-  are disconnected, assistants (tokens and those connected with OAuth) stop working, your shared pages are switched off, and nothing new is
+  are disconnected, assistants (tokens and those connected with OAuth) stop working, your published pages are switched off, and nothing new is
   fetched for you. Offline copies and downloads on the device you used are deleted; other
   devices remove theirs when they next notice they were signed out.
 - **For 7 days:** signing in (any way you normally do) doesn't open PURSS; it asks
   whether to **Keep my account** or **Leave it**. Keeping it ends the deletion and signs you in
-  with everything as it was; shared pages stay switched off until you share them again,
+  with everything as it was; published pages stay switched off until you publish them again,
   and apps, extensions and assistants have to be connected again. If you forgot your password,
   a reset by email, or a link from the administrator, still works during these days.
 - **After 7 days:** signing in is refused and the account can't be kept. Everything is removed
@@ -1292,7 +1385,7 @@ if you haven't signed in recently.
   record that an account with that id was deleted.
 
 The last administrator of an installation can't delete their account; make someone else an
-administrator first. Shared pages that visitors already fetched, and backups an
+administrator first. Published pages that visitors already fetched, and backups an
 administrator made earlier, aren't recalled.
 
 ## Settings
@@ -1316,7 +1409,7 @@ and the server's when the app runs other screens than the server offers.
   is saved on this device only. (Your browser's own zoom works as well.)
 - **Sounds:** soft interface sounds for your own actions; arrivals stay silent. Off by default;
   turn them on, set the volume and pick one of four styles. Saved on this device only.
-- **Notifications and New:** how often and about what you are told, whether the digest and [reminders](#reminders) also come by email, quiet hours, how long items stay New, and whether New markers and counts show. See above.
+- **Notifications and New:** how often and about what you are told, whether the digest and [reminders](#reminders) also come by email, quiet hours, how long items stay New, and whether New markers and counts show. See above. Under **Send**: cards for what people send you and whether the addresses you send to are remembered (the two switches are left out where this PURSS has no Send), the addresses you have sent to (each with **×**, and **Forget all**) and the senders you blocked (each with **Unblock**), which stay manageable for as long as there are any, even where this PURSS has no Send.
 - **Security:** password, passkeys, linked sign-in
   and signed-in devices, and your email address where the installation sends email. On a phone,
   Settings also has a button in the header; on a shared computer the header has **Sign out**.

@@ -99,18 +99,18 @@ function reorder(app: App, table: "collections" | "baskets", accountId: string, 
   ids.forEach((x, i) => app.db.run(`UPDATE ${table} SET position = ? WHERE id = ?`, i, x));
 }
 
-/** A page an administrator took down stays, with its reports, until they restore it; so does what it shares. */
+/** A page an administrator took down stays, with its reports, until they restore it; so does what it publishes. */
 const takenDownTarget = (app: App) => app.config.mode === "hosted"
   ? server.api.collections.takenDownHosted
   : server.api.collections.takenDownAdministrator;
 
-/** Deleting a collection removes the grouping only; sources, items and baskets stay. Its shared page goes with it. */
+/** Deleting a collection removes the grouping only; sources, items and baskets stay. Its published page goes with it. */
 export function deleteCollection(app: App, p: Principal, id: string): void {
   const r = app.db.tx(() => {
-    if (app.db.get("SELECT 1 FROM shares WHERE target_kind = 'collection' AND target_id = ? AND account_id = ? AND taken_down_at IS NOT NULL", id, p.accountId)) throw badRequest(takenDownTarget(app), "taken_down");
+    if (app.db.get("SELECT 1 FROM publications WHERE target_kind = 'collection' AND target_id = ? AND account_id = ? AND taken_down_at IS NOT NULL", id, p.accountId)) throw badRequest(takenDownTarget(app), "taken_down");
     forgetCollectionFilters(app, p.accountId, id);
     const out = app.db.run("DELETE FROM collections WHERE id = ? AND account_id = ?", id, p.accountId);
-    if (out.changes) app.db.run("DELETE FROM shares WHERE target_kind = 'collection' AND target_id = ?", id);
+    if (out.changes) app.db.run("DELETE FROM publications WHERE target_kind = 'collection' AND target_id = ?", id);
     return out;
   });
   if (!r.changes) throw notFound(server.api.shared.thatCollection);
@@ -155,18 +155,18 @@ export function basketDeletePreview(app: App, p: Principal, id: string): { items
   return { items, onlyHere, confirmToken };
 }
 
-/** Deleting a basket removes its memberships (pins); the items themselves stay. Its shared page goes with it. */
+/** Deleting a basket removes its memberships (pins); the items themselves stay. Its published page goes with it. */
 export function deleteBasket(app: App, p: Principal, id: string, confirmToken: string): void {
   app.db.tx(() => {
     const t = app.db.get("SELECT 1 FROM confirm_tokens WHERE token = ? AND account_id = ? AND purpose = 'basket-delete' AND data = ? AND expires_at > ?", confirmToken, p.accountId, id, nowIso());
     if (!t) throw badRequest(server.api.collections.reviewConfirm, "confirm");
-    if (app.db.get("SELECT 1 FROM shares WHERE target_kind = 'basket' AND target_id = ? AND taken_down_at IS NOT NULL", id)) throw badRequest(takenDownTarget(app), "taken_down");
+    if (app.db.get("SELECT 1 FROM publications WHERE target_kind = 'basket' AND target_id = ? AND taken_down_at IS NOT NULL", id)) throw badRequest(takenDownTarget(app), "taken_down");
     const members = app.db.all<{ item_id: string }>("SELECT item_id FROM basket_items WHERE basket_id = ?", id);
     for (const m of members) releaseObject(app, "record", `basket:${id}:${m.item_id}`, "basket deleted");
     app.db.run("DELETE FROM basket_items WHERE basket_id = ?", id);
     for (const m of members) markMembershipChanged(app, p.accountId, m.item_id);
     for (const m of members) pruneUnreferencedVersions(app, m.item_id);
-    app.db.run("DELETE FROM shares WHERE target_kind = 'basket' AND target_id = ?", id);
+    app.db.run("DELETE FROM publications WHERE target_kind = 'basket' AND target_id = ?", id);
     app.db.run("DELETE FROM baskets WHERE id = ?", id);
     app.db.run("DELETE FROM confirm_tokens WHERE token = ?", confirmToken);
   });

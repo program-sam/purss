@@ -4,15 +4,21 @@ import type { MenuEntry } from "@purss/ui";
 import { originalLink } from "./items.ts";
 
 /**
- * The two ways to copy a link to an item, as menu entries. "Copy link to the original" is the original page's address (the one to send to
- * someone), only when the item has one: an episode whose link is only its audio file has no page to copy; "Copy your private
- * link to this item" opens the item here, for the person who is signed in.
+ * The address Share's Copy link copies for an item: the original page's address (the one to send to someone), only when the item has one.
+ * An episode whose link is only its audio file has no page to copy, and nor does an item whose link the server says is its file.
  */
-export function copyLinkEntries(item: Pick<ItemDTO, "url" | "media" | "linkIsMedia">, o: { purssLink: string; copy: (text: string, message: string) => void }): MenuEntry[] {
-  const original = originalLink(item)?.href ?? null;
+export function copyableOriginal(item: Pick<ItemDTO, "url" | "media" | "linkIsMedia">): string | null {
+  return originalLink(item)?.href ?? null;
+}
+
+/**
+ * An item's two ways to hand it on, as menu entries: "Share" (the chooser: Send by email, Copy link) and "Copy your private link to this
+ * item", which opens the item here, for the person who is signed in.
+ */
+export function copyLinkEntries(o: { purssLink: string; copy: (text: string, message: string) => void; share: () => void }): MenuEntry[] {
   const t = app.lib.copyLink;
   return [
-    ...(original ? [{ label: t.original, icon: "copy" as const, onSelect: () => o.copy(original, t.originalCopied) }] : []),
+    { label: app.send.share.menu, icon: "share", onSelect: o.share },
     { label: t.private, icon: "copy" as const, onSelect: () => o.copy(o.purssLink, t.privateCopied) },
   ];
 }

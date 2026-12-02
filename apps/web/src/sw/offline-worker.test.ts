@@ -320,3 +320,144 @@ test("pictures: the saved one first, kept only as a picture, only while offline 
   assert.equal(t.caches.stores.get("purss-pictures:acc_1"), undefined, "another account never sees them");
   await assert.rejects(t.get("/api/items/itm_1/images/img_1", "picture"));
 });
+
+// ---------- what was sent to a person is never kept on the device
+
+const notes = [
+  { id: "ntf_1", kind: "arrivals", title: "New in Reading", body: null, itemId: null, sourceId: null, createdAt: "2026-11-04T10:00:00.000Z", read: false },
+  { id: "ntf_2", kind: "sent", title: "Someone sent you something", body: "Ann sent you “Tidal flats”", itemId: null, sourceId: null, createdAt: "2026-11-04T10:01:00.000Z", read: false, cardId: "crd_1", pinned: true },
+];
+
+test("the saved bell holds no notification that something was sent, though the live answer does", async () => {
+  const t = setup();
+  await t.worker.message(on());
+  t.network.routes.set("/api/notifications", () => json(notes));
+  const live = await (await t.get("/api/notifications")).json() as typeof notes;
+  assert.deepEqual(live.map((n) => n.id), ["ntf_1", "ntf_2"], "the page is given everything");
+  const saved = await (await dataCache(t)!.match(`${ORIGIN}/api/notifications`))!.json() as typeof notes;
+  assert.deepEqual(saved.map((n) => n.id), ["ntf_1"], "the copy has no card's notification");
+  assert.equal(JSON.stringify(saved).includes("Someone sent"), false);
+  t.network.offline = true;
+  const offline = await (await t.get("/api/notifications")).json() as typeof notes;
+  assert.deepEqual(offline.map((n) => n.id), ["ntf_1"], "offline, the bell shows what was kept and no card");
+  t.network.offline = false;
+  t.network.routes.set("/api/notifications", () => new Response("not a list", { headers: { "content-type": "application/json" } }));
+  await t.get("/api/notifications");
+  assert.equal(JSON.stringify(await (await dataCache(t)!.match(`${ORIGIN}/api/notifications`))!.json()).includes("sent"), false, "an answer that can't be read is not kept as it came");
+});
+
+test("on a shared computer the bell is network-only: nothing of it is kept or served from a copy", async () => {
+  const t = setup();
+  await t.worker.message({ ...on(), shared: true });
+  t.network.routes.set("/api/notifications", () => json(notes));
+  t.network.routes.set("/api/bootstrap", () => json({ ok: 1 }));
+  await t.get("/api/notifications");
+  await t.get("/api/bootstrap");
+  assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined, "no copy of the bell");
+  assert.ok(await dataCache(t)!.match(`${ORIGIN}/api/bootstrap`), "the rest is kept as before");
+  await (await t.caches.open("purss-api:acc_1")).put(`${ORIGIN}/api/notifications`, json(notes));
+  t.network.offline = true;
+  await assert.rejects(t.get("/api/notifications"), /Failed to fetch/, "even a copy that is there is not served");
+  t.network.offline = false;
+  // Becoming a shared computer's session drops a copy kept before.
+  const other = setup();
+  await other.worker.message(on());
+  await (await other.caches.open("purss-api:acc_1")).put(`${ORIGIN}/api/notifications`, json(notes));
+  await other.worker.message({ ...on(), shared: true });
+  assert.equal(await dataCache(other)!.match(`${ORIGIN}/api/notifications`), undefined, "the copy kept before is dropped");
+});
+
+test("a new build clears the bell copies already on the device, in every account's cache, and keeps the rest", async () => {
+  const t = setup();
+  await t.worker.message(on());
+  const cache = await t.caches.open("purss-api:acc_1");
+  await cache.put(`${ORIGIN}/api/notifications`, json(notes));
+  await cache.put(`${ORIGIN}/api/bootstrap`, json({ ok: 1 }));
+  const restarted = new OfflineServiceWorker(t.env);
+  await restarted.activate();
+  assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined, "the old copy, which may hold a card, is gone");
+  assert.ok(await dataCache(t)!.match(`${ORIGIN}/api/bootstrap`), "everything else stays");
+});
+
+const sharedSession = (id: string) => json({ state: "signed_in", csrf: "c", account: { id, sharedComputer: true }, installation: {} });
+
+test("a session answer that says it is a shared computer's is enough: before any page has said so, the bell is neither kept nor served", async () => {
+  const t = setup();
+  // A worker that woke up with what an earlier page told it: this account, offline reading on, not shared. No page message since.
+  (await t.caches.open("purss-worker-state")).entries.set(`${ORIGIN}/__purss/worker-state`, { status: 200, statusText: "", headers: [["content-type", "application/json"]], body: new TextEncoder().encode(JSON.stringify({ accountId: "acc_1", enabled: true })).buffer as ArrayBuffer });
+  const woken = new OfflineServiceWorker(t.env);
+  const w = waiter();
+  const ask = async (path: string) => { const res = await woken.handle("api", req(path), w.wait); await w.settle(); return res; };
+  await (await t.caches.open("purss-api:acc_1")).put(`${ORIGIN}/api/notifications`, json(notes));
+  t.network.routes.set("/api/session", () => sharedSession("acc_1"));
+  t.network.routes.set("/api/notifications", () => json(notes));
+  t.network.routes.set("/api/bootstrap", () => json({ ok: 1 }));
+  await ask("/api/session");
+  assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined, "the copy kept before the session said so is dropped");
+  await ask("/api/notifications");
+  await ask("/api/bootstrap");
+  assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined, "the bell answer is not kept");
+  assert.ok(await dataCache(t)!.match(`${ORIGIN}/api/bootstrap`), "the rest still is");
+  t.network.offline = true;
+  await assert.rejects(ask("/api/notifications"), /Failed to fetch/, "and nothing of it is served from a copy");
+  await woken.message({ type: "state", accountId: "acc_1", enabled: true });
+  await assert.rejects(ask("/api/notifications"), /Failed to fetch/, "a page that doesn't know the field doesn't take it back");
+});
+
+test("a bell copy is not served once the session turns out to be a shared computer's while the bell is being asked for", async () => {
+  const t = setup();
+  await t.worker.message(on());
+  await (await t.caches.open("purss-api:acc_1")).put(`${ORIGIN}/api/notifications`, json(notes));
+  // The network is slow, so the saved copy would answer; the session answer arrives meanwhile and says the browser is a shared computer's.
+  t.network.routes.set("/api/notifications", () => new Promise((resolve) => setTimeout(() => resolve(json(notes)), 300)));
+  t.network.routes.set("/api/session", () => sharedSession("acc_1"));
+  const bell = t.get("/api/notifications");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await t.get("/api/session");
+  assert.deepEqual(((await (await bell).json()) as typeof notes).map((n) => n.id), ["ntf_1", "ntf_2"], "the live answer, not the copy that had no card but was kept for a shared computer");
+  assert.equal(await dataCache(t)!.match(`${ORIGIN}/api/notifications`), undefined);
+});
+
+test("a saved copy is not served when the account changed, the setting was turned off, or the computer turned out shared while the cache was being read", async () => {
+  const cases: { what: string; flip: (t: ReturnType<typeof setup>) => Promise<unknown>; path: string }[] = [
+    { what: "another account signed in", flip: (t) => t.worker.message(on("acc_2")), path: "/api/bootstrap" },
+    { what: "this account signed out", flip: (t) => t.worker.message(on(null)), path: "/api/bootstrap" },
+    { what: "offline reading was turned off", flip: (t) => t.worker.message(on("acc_1", false)), path: "/api/bootstrap" },
+    { what: "the browser turned out to be a shared computer's", flip: (t) => t.worker.message({ type: "state", accountId: "acc_1", enabled: true, shared: true }), path: "/api/notifications" },
+  ];
+  for (const c of cases) {
+    const t = setup();
+    await t.worker.message(on());
+    const cache = dataCache(t) ?? (await t.caches.open("purss-api:acc_1"));
+    await cache.put(`${ORIGIN}${c.path}`, json(c.path === "/api/notifications" ? [] : { mine: true }));
+    t.network.offline = true;
+    // The cache is read slowly: the answer is in hand, and the account changes before it is returned.
+    const read = cache.match.bind(cache);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    cache.match = async (input) => { const hit = await read(input); await gate; return hit; };
+    const asked = t.worker.handle("api", req(c.path), t.w.wait);
+    const outcome = asked.then((r) => `served ${r.status}`, (e: Error) => e.message);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await c.flip(t);
+    release();
+    assert.equal(await outcome, "Failed to fetch", `${c.what}: nothing of the old account is served`);
+  }
+});
+
+test("a saved picture is not served when the account changed while the cache was being read", async () => {
+  const t = setup();
+  await t.worker.message(on());
+  const cache = await t.caches.open("purss-pictures:acc_1");
+  await cache.put(`${ORIGIN}/api/items/itm_1/images/img_1`, new Response(new Uint8Array([7]), { headers: { "content-type": "image/png" } }));
+  t.network.offline = true;
+  const read = cache.match.bind(cache);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  cache.match = async (input) => { const hit = await read(input); await gate; return hit; };
+  const asked = t.worker.handle("picture", req("/api/items/itm_1/images/img_1"), t.w.wait).then((r) => `served ${r.status}`, (e: Error) => e.message);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await t.worker.message(on("acc_2"));
+  release();
+  assert.equal(await asked, "Failed to fetch", "the first account's picture is not served to the second");
+});

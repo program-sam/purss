@@ -11,8 +11,8 @@ import { keepItem, unkeepItem } from "./state.ts";
 import { putAnnotation } from "./annotations.ts";
 import { savePlayback } from "./media.ts";
 import { setItemReminder } from "./item-reminders.ts";
-import { setShareNote } from "./shares.ts";
-import { shareRow } from "../features-testing.ts";
+import { setPublicationNote } from "./publications.ts";
+import { publicationRow } from "../features-testing.ts";
 import { createNewsPost, deleteNewsPost, updateNewsPost } from "./news.ts";
 import { NO_TITLE, excerpt, readMinutes, toText } from "./content.ts";
 import { nowIso } from "../http.ts";
@@ -200,7 +200,7 @@ test("deleting an item removes its rows, search entry and ledger objects, and le
   assert.equal(deleteItemNow(app, { accountId: makeOwner(app, { admin: false }).accountId }, itemOf(app, other.url!)), null, "another PURSS's item is not deleted");
 });
 
-test("deleting an item takes everything that belongs to it: pins, notes, playback, reminders, shared notes and Smart filter verdicts", (t) => {
+test("deleting an item takes everything that belongs to it: pins, notes, playback, reminders, public notes and Smart filter verdicts", (t) => {
   const { app, p, source, cleanup } = setup();
   t.after(cleanup);
   const e = entry("feed/1", { title: "Loved", contentHtml: longText(80) });
@@ -211,7 +211,7 @@ test("deleting an item takes everything that belongs to it: pins, notes, playbac
   putAnnotation(app, p, id, newId("ann"), { kind: "note", body: "Compare with the delta paper.", updatedAt: new Date().toISOString() });
   savePlayback(app, p, id, { positionSeconds: 30, durationSeconds: 600 });
   setItemReminder(app, p, id, { remindOn: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), note: "Look again" });
-  setShareNote(app, p, shareRow(app, p, "basket", basket), id, "Worth it.");
+  setPublicationNote(app, p, publicationRow(app, p, "basket", basket), id, "Worth it.");
   const filter = newId("flt");
   app.db.run("INSERT INTO filters (id, kind, account_id, source_id, keep_text, created_at, updated_at) VALUES (?, 'smart', ?, ?, 'maps', ?, ?)", filter, p.accountId, source, nowIso(), nowIso());
   app.db.run("INSERT INTO filter_verdicts (filter_id, item_id, account_id, version, keep_probability, dropped, judged_at) VALUES (?, ?, ?, 1, 0.9, 0, ?)", filter, id, p.accountId, nowIso());

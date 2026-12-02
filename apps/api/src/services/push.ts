@@ -79,7 +79,8 @@ export function unregisterPushDevice(app: App, p: Principal): { ok: true } {
   return { ok: true };
 }
 
-const pendingSql = `FROM notifications WHERE account_id = ? AND seen_at IS NULL AND COALESCE(changed_at, created_at) > ?`;
+// A quiet notification (one that only waits in the bell) is never handed to a phone and never wakes one.
+const pendingSql = `FROM notifications WHERE account_id = ? AND seen_at IS NULL AND quiet = 0 AND COALESCE(changed_at, created_at) > ?`;
 /** A phone is woken for what it wasn't handed and arrived since its last wake (a wake it didn't answer isn't repeated). */
 const wakeSince = (d: { shown_until: string; pushed_at: string | null }) => (d.pushed_at && d.pushed_at > d.shown_until ? d.pushed_at : d.shown_until);
 
@@ -101,10 +102,12 @@ export function takePending(app: App, fetchToken: string): PushPending | null {
     const newItems = newItemCount(app, row.account_id);
     const latest = app.db.get<{ at: string | null }>(`SELECT MAX(COALESCE(changed_at, created_at)) AS at ${pendingSql}`, row.account_id, row.shown_until)?.at;
     if (!latest) return { notifications: [], newItems };
-    const list = app.db.all<{ id: string; title: string; body: string | null; item_id: string | null; source_id: string | null }>(
-      `SELECT id, title, body, item_id, source_id ${pendingSql} ORDER BY COALESCE(changed_at, created_at) DESC, id DESC LIMIT ?`, row.account_id, row.shown_until, MAX_PER_FETCH);
+    const list = app.db.all<{ id: string; kind: string; title: string; body: string | null; item_id: string | null; source_id: string | null; data: string | null }>(
+      `SELECT id, kind, title, body, item_id, source_id, data ${pendingSql} ORDER BY COALESCE(changed_at, created_at) DESC, id DESC LIMIT ?`, row.account_id, row.shown_until, MAX_PER_FETCH);
     app.db.run("UPDATE push_devices SET shown_until = ? WHERE device_id = ?", latest, row.device_id);
-    const notifications: PushNotice[] = list.reverse().map((n) => ({ id: n.id, title: n.title, body: prefs.notifications.previews ? n.body : null, itemId: n.item_id, sourceId: n.source_id }));
+    // What was sent to a person is named only by its card; the sender's name, the type and the title show only with previews, and without them the title is the same for everything.
+    const notifications: PushNotice[] = list.reverse().map((n) => ({ id: n.id, title: n.kind === "sent" && !prefs.notifications.previews ? server.send.notification.anonymous : n.title, body: prefs.notifications.previews ? n.body : null, itemId: n.item_id, sourceId: n.source_id,
+      ...(n.kind === "sent" && n.data ? { cardId: (JSON.parse(n.data) as { cardId: string }).cardId } : {}) }));
     return { notifications, newItems };
   });
 }
@@ -160,7 +163,7 @@ export function wakeHeld(app: App, now = Date.now()): void {
   const accounts = app.db.all<{ account_id: string }>(
     `SELECT DISTINCT pd.account_id FROM push_devices pd JOIN device_tokens d ON d.id = pd.device_id
      WHERE pd.relay = ? AND d.last_used_at > ? AND EXISTS (
-       SELECT 1 FROM notifications n WHERE n.account_id = pd.account_id AND n.seen_at IS NULL
+       SELECT 1 FROM notifications n WHERE n.account_id = pd.account_id AND n.seen_at IS NULL AND n.quiet = 0
          AND COALESCE(n.changed_at, n.created_at) > pd.shown_until AND COALESCE(n.changed_at, n.created_at) > COALESCE(pd.pushed_at, ''))`,
     app.config.pushRelay, idleCutoff());
   // wakePhones itself leaves out accounts still in quiet hours.

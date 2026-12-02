@@ -18,7 +18,7 @@ import { server } from "@purss/translations/server";
 /*
  * The tools an assistant can call. Every tool runs as the token's account through the same
  * services the web app uses, so PURSS scoping, storage limits and validation are the same.
- * Not offered: permanent deletion, sharing or publishing, export, account security, administration.
+ * Not offered: permanent deletion, publishing, export, account security, administration.
  * Item text comes from third-party publishers and is returned as data, labelled as such.
  */
 

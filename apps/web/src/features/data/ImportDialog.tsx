@@ -22,7 +22,7 @@ export function ImportDialog({ preview, fileName, onClose }: { preview: ImportPr
     try {
       setResult(await post<ImportResult>("/api/import", { token: preview.token }));
       refreshPurss(qc);
-      void qc.invalidateQueries({ queryKey: fkeys.shares });
+      void qc.invalidateQueries({ queryKey: fkeys.publications });
     } catch (err) { setError(messageOf(err)); } finally { setBusy(false); }
   }
 

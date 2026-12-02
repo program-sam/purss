@@ -2,8 +2,8 @@ import { APP_PATH } from "@purss/domain/paths";
 import { copiesToEvict } from "./policy.ts";
 import type { Copy, RouteClass } from "./policy.ts";
 import {
-  EMPTY_STATE, MAX_COPIES, MAX_PICTURES, NETWORK_TIMEOUT_MS, OFFLINE_HEADER, SAVED_HEADER, STATE_CACHE, STATE_URL,
-  dataCacheName, foreignDataCaches, isDataCache, parseServiceWorkerState, pictureCacheName, shellCacheName, staleShellCaches,
+  BELL_PATH, EMPTY_STATE, MAX_COPIES, MAX_PICTURES, NETWORK_TIMEOUT_MS, OFFLINE_HEADER, SAVED_HEADER, STATE_CACHE, STATE_URL,
+  DATA_CACHE_PREFIX, dataCacheName, foreignDataCaches, isDataCache, parseServiceWorkerState, pictureCacheName, shellCacheName, staleShellCaches,
 } from "./protocol.ts";
 import type { PageMessage, ServiceWorkerState } from "./protocol.ts";
 import type { CacheStorageLike } from "./cache-types.ts";
@@ -70,6 +70,8 @@ export class OfflineServiceWorker {
     const names = await this.env.caches.keys();
     await Promise.all(staleShellCaches(names, this.env.build).map((n) => this.env.caches.delete(n)));
     await this.init();
+    // Builds before this one kept the bell whole, cards someone sent included: those copies go.
+    await this.dropBellCopies();
   }
 
   private init(): Promise<void> {
@@ -85,6 +87,15 @@ export class OfflineServiceWorker {
       this.state = { ...EMPTY_STATE };
     }
     await this.dropForeignCopies();
+  }
+
+  /** Remove the saved bell from every account's reading copies: from before it left out what was sent to a person, or when the session turns out to be a shared computer's. */
+  private async dropBellCopies(): Promise<void> {
+    const names = await this.env.caches.keys();
+    await Promise.all(names.filter((n) => n.startsWith(DATA_CACHE_PREFIX)).map(async (n) => {
+      const cache = await this.env.caches.open(n);
+      for (const key of await cache.keys()) if (new URL(key.url).pathname === BELL_PATH) await cache.delete(key.url);
+    }));
   }
 
   private async persist(): Promise<void> {
@@ -107,9 +118,11 @@ export class OfflineServiceWorker {
     if (msg.type === "wipe") { await this.wipe(); return; }
     if (msg.type !== "state") return;
     const before = this.state;
-    this.state = { accountId: msg.accountId, enabled: msg.enabled };
-    if (before.accountId !== this.state.accountId || before.enabled !== this.state.enabled) this.generation++;
+    // A page from before the field says nothing about it: what the session answer said stays.
+    this.state = { accountId: msg.accountId, enabled: msg.enabled, shared: msg.shared ?? before.shared };
+    if (before.accountId !== this.state.accountId || before.enabled !== this.state.enabled || before.shared !== this.state.shared) this.generation++;
     await this.dropForeignCopies();
+    if (this.state.shared && !before.shared) await this.dropBellCopies();
     await this.persist();
   }
 
@@ -137,11 +150,12 @@ export class OfflineServiceWorker {
     const accountId = this.state.enabled ? this.state.accountId : null;
     if (!accountId) return this.env.fetch(request);
     const name = pictureCacheName(accountId);
+    const generation = this.generation;
     if (await this.env.caches.has(name)) {
       const hit = await (await this.env.caches.open(name)).match(request.url);
-      if (hit) return hit;
+      // Not served if the account, the setting or a wipe changed while the cache was read: the network answers for whoever is signed in now.
+      if (hit && this.generation === generation && this.state.enabled && this.state.accountId === accountId) return hit;
     }
-    const generation = this.generation;
     const response = await this.env.fetch(request);
     // Only a picture is kept: never an error, a sign-in page, or whatever else a proxy might answer with.
     if (response.status === 200 && /^image\//i.test(response.headers.get("content-type") ?? "")) {
@@ -186,8 +200,10 @@ export class OfflineServiceWorker {
 
   private async api(request: Request, waitUntil: Waiter): Promise<Response> {
     await this.init();
-    const isSession = new URL(request.url).pathname === "/api/session";
-    if (!this.state.enabled) return this.env.fetch(request);
+    const path = new URL(request.url).pathname;
+    const isSession = path === "/api/session";
+    // On a shared computer the bell comes from the network or not at all.
+    if (!this.state.enabled || (path === BELL_PATH && this.state.shared)) return this.env.fetch(request);
     const accountAtStart = this.state.accountId;
     if (!accountAtStart && !isSession) return this.env.fetch(request);
 
@@ -226,9 +242,12 @@ export class OfflineServiceWorker {
   }
 
   private async observeSession(response: Response): Promise<void> {
-    let body: { state?: unknown; account?: { id?: unknown } | null } | null = null;
+    let body: { state?: unknown; account?: { id?: unknown; sharedComputer?: unknown } | null } | null = null;
     try { body = await response.clone().json(); } catch { return; }
-    if (body?.state === "signed_in" && typeof body.account?.id === "string") await this.adoptAccount(body.account.id);
+    if (body?.state === "signed_in" && typeof body.account?.id === "string") {
+      await this.adoptAccount(body.account.id);
+      await this.adoptSharing(body.account.sharedComputer === true);
+    }
     else if (body?.state === "signed_out" || body?.state === "unclaimed") await this.forgetAccount();
   }
 
@@ -240,9 +259,18 @@ export class OfflineServiceWorker {
     await this.persist();
   }
 
+  /** The session answer says whether this browser signed in as a shared computer: that counts as much as what the page told the worker, and the bell kept before goes. */
+  private async adoptSharing(shared: boolean): Promise<void> {
+    if (this.state.shared === shared) return;
+    this.generation++;
+    this.state = { ...this.state, shared };
+    if (shared) await this.dropBellCopies();
+    await this.persist();
+  }
+
   private async forgetAccount(): Promise<void> {
     this.generation++;
-    this.state = { ...this.state, accountId: null };
+    this.state = { ...this.state, accountId: null, shared: false };
     const names = await this.env.caches.keys();
     await Promise.all(names.filter(isDataCache).map((n) => this.env.caches.delete(n)));
     await this.persist();
@@ -253,7 +281,13 @@ export class OfflineServiceWorker {
     const headers = new Headers(response.headers);
     headers.set(SAVED_HEADER, new Date(this.env.now()).toISOString());
     let body: ArrayBuffer | string = await response.arrayBuffer();
-    if (new URL(url).pathname === "/api/session") {
+    if (new URL(url).pathname === BELL_PATH) {
+      // What was sent to the person stays off the device: the copy is the bell without those notifications, or nothing.
+      const text = withoutSentNotifications(body);
+      if (text === null || this.state.shared) return;
+      body = text;
+      headers.delete("content-length");
+    } else if (new URL(url).pathname === "/api/session") {
       // The copy of the session keeps who is signed in but not the page's change token: nothing can be changed offline anyway.
       const text = withoutChangeToken(body);
       if (text === null) return;
@@ -286,10 +320,15 @@ export class OfflineServiceWorker {
   private async copyFor(url: string): Promise<Response | null> {
     const accountId = this.state.accountId;
     if (!accountId || !this.state.enabled) return null;
+    const generation = this.generation;
+    const bell = new URL(url).pathname === BELL_PATH;
+    // Checked here, when a copy would be served, not only when the request began: the session may have said meanwhile that this is a shared computer.
+    if (this.state.shared && bell) return null;
     const name = dataCacheName(accountId);
     if (!(await this.env.caches.has(name))) return null;
     const hit = await (await this.env.caches.open(name)).match(url);
-    if (!hit) return null;
+    // And again after the last wait, right before it is returned: the account, the setting or a wipe may have changed while the cache was read.
+    if (!hit || this.generation !== generation || this.state.accountId !== accountId || !this.state.enabled || (this.state.shared && bell)) return null;
     const headers = new Headers(hit.headers);
     headers.set(OFFLINE_HEADER, hit.headers.get(SAVED_HEADER) ?? new Date(this.env.now()).toISOString());
     return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers });
@@ -313,6 +352,13 @@ export class OfflineServiceWorker {
       );
     });
   }
+}
+
+function withoutSentNotifications(body: ArrayBuffer): string | null {
+  try {
+    const list = JSON.parse(new TextDecoder().decode(body)) as unknown;
+    return Array.isArray(list) ? JSON.stringify(list.filter((n) => !(n && typeof n === "object" && (n as { kind?: unknown }).kind === "sent"))) : null;
+  } catch { return null; }
 }
 
 function withoutChangeToken(body: ArrayBuffer): string | null {

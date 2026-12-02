@@ -7,7 +7,7 @@ import { emailSchema } from "../services/account-email.ts";
 import { removeServerKey, serverKeyInfo, setServerKey } from "../services/ai-access.ts";
 import { adminHealth, adminInvite, cancelAdminJob, confirmDeletionEngine, listAccounts, listAdminJobs, listAudit, reconcileUsage, retryAdminJob, updateAccount, listInvites, revokeInvite } from "../services/admin.ts";
 import { createNewsPost, deleteNewsPost, newsAdmin, updateNewsPost } from "../services/news.ts";
-import { dismissReport, listReports, reportedPage, restoreShare, takeDownShare } from "../services/shares.ts";
+import { dismissReport, listReports, reportedPage, restorePublication, takeDownPublication } from "../services/publications.ts";
 
 /**
  * Administrator area. Every route checks the role on the server; routes that change
@@ -58,19 +58,19 @@ export function adminRouter(): Router<Ctx> {
   r.get("/api/admin/ai", (_req, ctx) => { requireAdmin(ctx); return serverKeyInfo(ctx.app); });
   r.put("/api/admin/ai/key", (req, ctx) => setServerKey(ctx.app, requireAdmin(ctx, { stepUp: true }), parse(aiKeySchema, req.body).key));
   r.delete("/api/admin/ai/key", (_req, ctx) => removeServerKey(ctx.app, requireAdmin(ctx, { stepUp: true })));
-  // Reports about shared pages (every installation). Taking a page down or restoring it needs step-up; so does nothing else here.
+  // Reports about published pages (every installation). Taking a page down or restoring it needs step-up; so does nothing else here.
   r.get("/api/admin/reports", (req, ctx) => {
     requireAdmin(ctx);
     const { status } = parse(z.object({ status: z.enum(["open", "all", "taken_down"]).default("open") }), Object.fromEntries(req.query));
     return listReports(ctx.app, status);
   });
-  r.get("/api/admin/shares/:id/page", (req, ctx) => { requireAdmin(ctx); return reportedPage(ctx.app, req.params.id!); });
-  r.post("/api/admin/shares/:id/takedown", (req, ctx) => {
+  r.get("/api/admin/publications/:id/page", (req, ctx) => { requireAdmin(ctx); return reportedPage(ctx.app, req.params.id!); });
+  r.post("/api/admin/publications/:id/takedown", (req, ctx) => {
     const admin = requireAdmin(ctx, { stepUp: true });
     const { reason } = parse(z.object({ reason: z.string().trim().min(5).max(500) }), req.body);
-    return takeDownShare(ctx.app, admin, req.params.id!, reason);
+    return takeDownPublication(ctx.app, admin, req.params.id!, reason);
   });
-  r.post("/api/admin/shares/:id/restore", (req, ctx) => restoreShare(ctx.app, requireAdmin(ctx, { stepUp: true }), req.params.id!));
+  r.post("/api/admin/publications/:id/restore", (req, ctx) => restorePublication(ctx.app, requireAdmin(ctx, { stepUp: true }), req.params.id!));
   r.post("/api/admin/reports/:id/dismiss", (req, ctx) => dismissReport(ctx.app, requireAdmin(ctx), req.params.id!));
   // The installation's news. Drafts are the administrator's own; whatever reaches every PURSS (publishing, editing or
   // deleting a published post) needs step-up.

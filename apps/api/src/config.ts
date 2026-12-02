@@ -51,6 +51,28 @@ export type MailConfig = {
   from: string;
 };
 
+/**
+ * Send (one person sends one thing to one address by email). It needs outgoing email. The limits are per rolling 24 hours; a hosted
+ * installation's per-plan limits are fixed in services/send-limits.ts and are not set here.
+ */
+export type SendConfig = {
+  /** Send is on: not PURSS_SEND=off, and the public origin is one its links can be built from (`originProblem`). */
+  enabled: boolean;
+  /** PURSS_PUBLIC_ORIGIN is not a plain http or https origin (no credentials, path, query or fragment), so the links of an email (the card, follow, opt-out, report) can't be built from it: Send stays off. */
+  originProblem: boolean;
+  /** PURSS_SEND_FROM: the sender of Send's email, so it can be told apart from account mail; null: PURSS_MAIL_FROM. */
+  from: string | null;
+  /** PURSS_SEND_ONE_CLICK=1: the administrator confirmed that DKIM signs List-Unsubscribe and List-Unsubscribe-Post. Only then, and only on an https origin, they are sent. */
+  oneClick: boolean;
+  /** Self-hosted: most sends a person makes in 24 hours, and most addresses they have not sent to before. */
+  dailyLimit: number;
+  newAddressLimit: number;
+  /** Most sends to one address in 24 hours, from everyone together. */
+  perAddressLimit: number;
+  /** Most sends this installation hands on in 24 hours, from everyone together. */
+  ceiling: number;
+};
+
 export type Config = {
   dataDir: string;
   secretsDir: string;
@@ -96,6 +118,7 @@ export type Config = {
   signupDailyLimit: number;
   /** Null when PURSS_SMTP_HOST is unset: no email is sent and nothing depends on it. */
   mail: MailConfig | null;
+  send: SendConfig;
   /**
    * Assistants may connect to /mcp with OAuth besides personal access tokens. On by
    * default in hosted mode; self-hosters opt in with PURSS_ASSISTANT_OAUTH=on. Needs an https origin
@@ -134,6 +157,37 @@ function mailConfig(env: NodeJS.ProcessEnv): MailConfig | null {
   const port = int(env.PURSS_SMTP_PORT?.trim() || undefined, security === "tls" ? 465 : 587);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PURSS_SMTP_PORT must be a port number.");
   return { host, port, security, user: env.PURSS_SMTP_USER?.trim() || null, password: env.PURSS_SMTP_PASSWORD || null, from };
+}
+
+/** A web origin and nothing else: http or https, a host (and port), and no user name, path, query or fragment, however the parser would read the characters that end one. */
+function plainOrigin(origin: string): boolean {
+  if (!/^https?:\/\/[^/\\?#@\s]+$/i.test(origin)) return false;
+  try { const u = new URL(origin); return u.pathname === "/" && !u.search && !u.hash && !u.username && !u.password; } catch { return false; }
+}
+
+function sendConfig(env: NodeJS.ProcessEnv, publicOrigin: string): SendConfig {
+  const v = env.PURSS_SEND?.trim().toLowerCase();
+  if (v && v !== "on" && v !== "off") throw new Error(`PURSS_SEND must be on or off, not "${v}".`);
+  const one = env.PURSS_SEND_ONE_CLICK?.trim();
+  if (one && one !== "0" && one !== "1") throw new Error(`PURSS_SEND_ONE_CLICK must be 1 or 0, not "${one}".`);
+  const count = (name: string, d: number): number => {
+    const n = int(env[name]?.trim() || undefined, d);
+    if (!Number.isInteger(n) || n < 0 || n > 1_000_000) throw new Error(`${name} must be a whole number from 0 to 1,000,000.`);
+    return n;
+  };
+  // The links PURSS builds from the origin are `<origin>/app/sent#…`, `/send/optout/…`, `/send/report/…` and `/follow?…`: a path, a query, a fragment or a user name in it would break or redirect them. Plain http is fine (a LAN).
+  // The raw text is checked first (a URL parser reads `\` as `/`, so `https://example.test\subdir` has a path), then what the parser makes of it.
+  const originProblem = !plainOrigin(publicOrigin);
+  return {
+    enabled: v !== "off" && !originProblem,
+    originProblem,
+    from: env.PURSS_SEND_FROM?.trim() || null,
+    oneClick: one === "1",
+    dailyLimit: count("PURSS_SEND_DAILY_LIMIT", 100),
+    newAddressLimit: count("PURSS_SEND_NEW_ADDRESSES", 25),
+    perAddressLimit: count("PURSS_SEND_PER_ADDRESS", 3),
+    ceiling: count("PURSS_SEND_CEILING", 1000),
+  };
 }
 
 /** OAuth endpoints must be served over https (OAuth 2.1 §1.5); a loopback origin is fine for testing. */
@@ -234,6 +288,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     signup: mode === "hosted" && env.PURSS_SIGNUP === "open" ? "open" : "invite",
     signupDailyLimit: int(env.PURSS_SIGNUP_DAILY_LIMIT, 50),
     mail: mailConfig(env),
+    send: sendConfig(env, publicOrigin),
     assistantOAuth: assistantOAuth(env, mode, publicOrigin),
     jev: jevConfigFromEnv(env),
     pushRelay: pushRelay(env),

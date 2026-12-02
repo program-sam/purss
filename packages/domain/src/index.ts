@@ -6,6 +6,7 @@ export * from "./plans.ts";
 export * from "./jobs.ts";
 export * from "./api.ts";
 export * from "./features.ts";
+export * from "./send.ts";
 export * from "./media.ts";
 export * from "./annotations.ts";
 export * from "./purss-address.ts";

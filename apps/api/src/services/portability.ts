@@ -24,7 +24,8 @@ import { prepareVersion, restoreItem, restoreVersion, versionBytes } from "./ite
 import type { RestoredCapture, RestoredVersion } from "./item-store.ts";
 import { markMembershipChanged } from "./state.ts";
 import { preferencesPatchSchema, setPreferences } from "./preferences.ts";
-import { makeSlug } from "./shares.ts";
+import { makeSlug } from "./publications.ts";
+import { exportSendCards, exportSendPeople, importSendData } from "./send-lifecycle.ts";
 import { todayFor } from "./item-reminders.ts";
 import {
   ARCHIVE_FORMAT, ARCHIVE_OMITTED, ARCHIVE_SCHEMA_VERSION, ArchiveError, countJsonValues, parseArchive, sha256Hex,
@@ -232,15 +233,26 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
       })());
     }
 
-    // Sharing settings of baskets and collections, with their public notes.
-    if (all("SELECT 1 FROM shares WHERE account_id = ? LIMIT 1", ws).length) {
-      await array("shares", all<{ id: string; target_kind: string; target_id: string; curator_name: string; description: string | null; listed: number }>(
-        "SELECT id, target_kind, target_id, curator_name, description, listed FROM shares WHERE account_id = ? ORDER BY created_at, id", ws)
+    // Publication settings of baskets and collections, with their public notes.
+    if (all("SELECT 1 FROM publications WHERE account_id = ? LIMIT 1", ws).length) {
+      await array("publications", all<{ id: string; target_kind: string; target_id: string; curator_name: string; description: string | null; listed: number }>(
+        "SELECT id, target_kind, target_id, curator_name, description, listed FROM publications WHERE account_id = ? ORDER BY created_at, id", ws)
         .map((sh) => ({
           targetKind: sh.target_kind, targetId: sh.target_id, curatorName: sh.curator_name, description: sh.description, listed: sh.listed === 1,
-          notes: all<{ item_id: string; note: string }>("SELECT item_id, note FROM share_notes WHERE share_id = ? ORDER BY item_id", sh.id).map((n) => ({ itemId: n.item_id, note: n.note })),
+          notes: all<{ item_id: string; note: string }>("SELECT item_id, note FROM publication_notes WHERE publication_id = ? ORDER BY item_id", sh.id).map((n) => ({ itemId: n.item_id, note: n.note })),
         })));
     }
+
+    // What Send keeps for the person: the addresses they sent to, and the cards sent to them.
+    const sendPeople = exportSendPeople(all, ws);
+    if (sendPeople.length) await array("sendPeople", sendPeople);
+    const sendCards = exportSendCards(all, ws);
+    if (sendCards.length) await array("sendCards", sendCards);
+    // A person can't hold more than the bound (dispatch and import keep to it), so nothing should be left out; if anything ever is, the manifest says how many.
+    const leftOut = {
+      sendPeople: Math.max(0, all<{ n: number }>("SELECT COUNT(*) AS n FROM send_people WHERE account_id = ?", ws)[0]!.n - sendPeople.length),
+      sendCards: Math.max(0, all<{ n: number }>("SELECT COUNT(*) AS n FROM received_cards WHERE account_id = ? AND removed_at IS NULL AND snapshot IS NOT NULL", ws)[0]!.n - sendCards.length),
+    };
 
     // The days set with "Remind me" on kept items, with their notes.
     if (all("SELECT 1 FROM item_reminders WHERE account_id = ? LIMIT 1", ws).length) {
@@ -260,7 +272,7 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
       })));
     }
 
-    await emitText(`,"manifest":${JSON.stringify({ algorithm: "sha256", sections: manifest })}}`, true);
+    await emitText(`,"manifest":${JSON.stringify({ algorithm: "sha256", sections: manifest, ...(leftOut.sendPeople || leftOut.sendCards ? { leftOut } : {}) })}}`, true);
     return { counts: Object.fromEntries(Object.entries(manifest).map(([k, v]) => [k, v.count])) as Record<SectionName, number>, bytes };
   } finally {
     try { snap.exec("COMMIT"); } catch { /* the snapshot is read-only; nothing to commit */ }
@@ -720,13 +732,13 @@ function planImport(app: App, p: Principal, doc: Archive): ImportPlan {
     reminders.push({ itemId: base.id, remindOn: r.remindOn, note: r.note?.trim() ? r.note.trim() : null });
   }
 
-  // ---- sharing, preferences
-  if (doc.shares.length) conflicts.push(server.api.portability.sharingSwitchedOff);
+  // ---- publications, preferences
+  if (doc.publications.length) conflicts.push(server.api.portability.publishingSwitchedOff);
   const hasPrefs = !!app.db.get("SELECT 1 FROM preferences WHERE account_id = ?", ws);
   if (hasPrefs) conflicts.push(server.api.portability.settingsKept);
 
   bump("sources", doc.sources.length); bump("collections", doc.collections.length); bump("baskets", doc.baskets.length);
-  bump("items", doc.items.length); bump("keptItems", doc.memberships.length); bump("shares", doc.shares.length);
+  bump("items", doc.items.length); bump("keptItems", doc.memberships.length); bump("publications", doc.publications.length);
   bump("captures", doc.items.reduce((n, i) => n + i.captures.filter((c) => c.status === "done").length, 0));
   bump("annotations", doc.annotations.length); bump("itemReminders", doc.itemReminders.length);
   bump("filters", doc.filters.length); bump("smartFilters", doc.filters.filter((f) => f.kind === "smart").length);
@@ -1006,8 +1018,8 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
   if (plan.needsEngine && !engineUser) throw badRequest(server.api.shared.notConnectedYet, "engine_pending");
 
   const result: ImportResult = {
-    created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, shares: 0, annotations: 0, reminders: 0, filters: 0 },
-    alreadyPresent: { items: plan.counts.existingItems ?? 0, sources: plan.counts.existingSources ?? 0 }, following: 0, reconnectRequired: 0,
+    created: { sources: 0, collections: 0, baskets: 0, items: 0, keptPins: 0, captures: 0, publications: 0, annotations: 0, reminders: 0, filters: 0, sendPeople: 0, sendCards: 0 },
+    alreadyPresent: { items: plan.counts.existingItems ?? 0, sources: plan.counts.existingSources ?? 0 }, following: 0, reconnectRequired: 0, leftOut: { sendPeople: 0, sendCards: 0 },
   };
 
   // ---- sources
@@ -1174,21 +1186,27 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
     if (parsed.success) setPreferences(app, ws, parsed.data);
   }
 
-  // ---- sharing: settings and public notes, never shared on import
-  for (const sh of doc.shares) {
+  // ---- publications: settings and public notes, never published on import
+  for (const sh of doc.publications) {
     const targetId = (sh.targetKind === "basket" ? maps.baskets : maps.collections).get(sh.targetId);
-    if (!targetId || app.db.get("SELECT 1 FROM shares WHERE target_kind = ? AND target_id = ?", sh.targetKind, targetId)) continue;
-    const name = app.db.get<{ name: string }>(`SELECT name FROM ${sh.targetKind === "basket" ? "baskets" : "collections"} WHERE id = ?`, targetId)?.name ?? "shared";
+    if (!targetId || app.db.get("SELECT 1 FROM publications WHERE target_kind = ? AND target_id = ?", sh.targetKind, targetId)) continue;
+    const name = app.db.get<{ name: string }>(`SELECT name FROM ${sh.targetKind === "basket" ? "baskets" : "collections"} WHERE id = ?`, targetId)?.name ?? "published";
     const sid = newId("shr");
-    app.db.run("INSERT INTO shares (id, account_id, target_kind, target_id, slug, curator_name, description, listed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    app.db.run("INSERT INTO publications (id, account_id, target_kind, target_id, slug, curator_name, description, listed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       sid, ws, sh.targetKind, targetId, makeSlug(name), sh.curatorName, sh.description, sh.listed ? 1 : 0, now, now);
     for (const n of sh.notes) {
       const item = plan.items.get(n.itemId);
       const text = plainText(n.note, 500);
-      if (item && text) app.db.run("INSERT OR IGNORE INTO share_notes (share_id, item_id, note, updated_at) VALUES (?, ?, ?, ?)", sid, item.id, text, now);
+      if (item && text) app.db.run("INSERT OR IGNORE INTO publication_notes (publication_id, item_id, note, updated_at) VALUES (?, ?, ?, ?)", sid, item.id, text, now);
     }
-    result.created.shares++;
+    result.created.publications++;
   }
+
+  // ---- Send: remembered addresses and cards, never an email, a notification or a link to a send
+  const sent = importSendData(app, ws, doc);
+  result.created.sendPeople = sent.people;
+  result.created.sendCards = sent.cards;
+  result.leftOut = sent.leftOut;
 
   const summaryLine = server.api.portability.importSummary(result.created.items, result.created.keptPins) + (result.reconnectRequired ? server.api.portability.reconnectSuffix(result.reconnectRequired) : "");
   app.db.run("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, dedup_key, created_at) VALUES (?, ?, 'system', ?, ?, ?, ?)",

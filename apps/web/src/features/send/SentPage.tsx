@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from "react";
+import type { SendPreviewDTO } from "@purss/domain";
+import { app } from "@purss/translations/app";
+import { Button, Icon } from "@purss/ui";
+import { useSession } from "../../api/hooks.ts";
+import { ApiError } from "../../api/client.ts";
+import { inApp } from "../../app-base.ts";
+import { useNav } from "../../nav.ts";
+import { useOverlays } from "../../state/overlays.tsx";
+import { SendCard } from "./SendCard.tsx";
+import { previewSend } from "./send-api.ts";
+import { cardOpens, copyableLink, pageActions } from "./send-model.ts";
+import { useHeldSentToken } from "./use-held-token.ts";
+import "./send.css";
+
+const t = app.send.page;
+
+type Phase = { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | { name: "expired" } | { name: "unreachable" };
+
+/**
+ * /app/sent: what the link in an email opens. It is outside the signed-in part of PURSS and shows the card at once. The token was taken out
+ * of the address and is kept in memory only (sent-capture.ts), so the link works in the tab it was opened in and a reload finds none; it goes
+ * in the body of one request, with no referrer, and is stored nowhere. Keeping or following needs an account. Signed in, the button opens the
+ * ordinary Keep or Add source dialog on Home from the card in memory; signed out, it says to sign in and then open the link in the email again.
+ * Nothing of the card is ever put in an address, so none can be lost to its length or to signing in. With no token, it says to open the link in
+ * the email again.
+ */
+export function SentPage() {
+  // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown. The token is forgotten
+  // when the tab goes Back or Forward, when the page is hidden or restored from the browser's cache (sent-capture.ts) and when the app navigates
+  // away (the route's onLeave): the page, and the card it loaded, go with it.
+  const token = useHeldSentToken();
+  return <SentFor key={token ?? "none"} token={token} />;
+}
+
+function SentFor({ token }: { token: string | null }) {
+  const session = useSession().data;
+  const signedIn = session?.state === "signed_in";
+  const overlays = useOverlays();
+  const nav = useNav();
+  const [phase, setPhase] = useState<Phase>({ name: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const settled = phase.name === "shown" || phase.name === "expired";
+  useEffect(() => { if (settled) heading.current?.focus(); }, [settled]);
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    previewSend(token).then(
+      (preview) => { if (live) setPhase({ name: "shown", preview }); },
+      (err) => { if (live) setPhase(err instanceof ApiError && (err.status === 0 || err.status >= 500) ? { name: "unreachable" } : { name: "expired" }); },
+    );
+    return () => { live = false; };
+  }, [token, attempt]);
+
+  const shown = phase.name === "shown" ? phase.preview : null;
+  const url = shown ? copyableLink(shown.card.url) : null;
+  const offered = shown ? pageActions(shown.card, signedIn) : null;
+  /** Open the ordinary dialog for the card, on Home. */
+  const open = (which: "main" | "source") => {
+    const popup = shown ? cardOpens(shown.card, which) : null;
+    if (!popup) return;
+    overlays.open(popup);
+    nav.go({ t: "home" });
+  };
+
+  return (
+    <main className="sp">
+      <div className="sp-in">
+        <div className="sp-brand"><Icon name="mark" />{t.brand}</div>
+        <section className="sp-panel" aria-labelledby="sp-h">
+          <h1 id="sp-h" ref={heading} tabIndex={-1}>{t.title}</h1>
+          <div aria-live="polite" style={{ display: "grid", gap: 16 }}>
+            {!token ? <p className="lead">{t.noLink}</p> : null}
+            {token && phase.name === "loading" ? <p className="state" role="status"><span className="spin" aria-hidden="true" /><span className="sr">{app.words.loading}</span></p> : null}
+            {phase.name === "expired" ? <p className="lead">{t.expired}</p> : null}
+            {phase.name === "unreachable" ? (
+              <>
+                <p className="lead">{t.cantReach}</p>
+                <div><Button onClick={() => { setPhase({ name: "loading" }); setAttempt((n) => n + 1); }}>{t.tryAgain}</Button></div>
+              </>
+            ) : null}
+            {shown ? (
+              <>
+                <p className="rc-from"><b dir="auto"><bdi>{shown.sender.name}</bdi></b> <bdi dir="ltr" className="addr">{shown.sender.address}</bdi></p>
+                {shown.note ? <blockquote className="rc-note"><span className="rc-note-t" dir="auto">{shown.note}</span></blockquote> : null}
+                <SendCard card={shown.card} headingLevel={2} onSource={offered?.source === "dialog" ? () => open("source") : undefined} />
+                <div className="sp-acts">
+                  {url ? <a className="btn" href={url} target="_blank" rel="noopener noreferrer">{t.openOriginal}<Icon name="ext" size="sm" /></a> : null}
+                  {offered?.keep === "dialog" ? <Button variant="primary" aria-haspopup="dialog" onClick={() => open("main")}>{t.keep}</Button> : null}
+                  {offered?.keep === "sign-in" ? <a className="btn primary" href={inApp("/signin")}>{t.signInToKeep}</a> : null}
+                  {offered?.source === "sign-in" ? <a className="btn sp-more" href={inApp("/signin")}>{t.signInToFollowSource}</a> : null}
+                </div>
+                {!signedIn && (offered?.keep || offered?.source) ? <p className="fine">{t.signedOutHint}</p> : null}
+              </>
+            ) : null}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

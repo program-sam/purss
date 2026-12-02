@@ -11,9 +11,12 @@ export function registerServiceWorker(): Promise<boolean> {
   return platform.offline.start();
 }
 
-/** Tell it which account is signed in here and whether to keep copies. Resolves true once it has acted on it. */
-export function syncServiceWorkerState(accountId: string | null, enabled: boolean): Promise<boolean> {
-  return platform.offline.tell({ type: "state", accountId, enabled });
+/**
+ * Tell it which account is signed in here and whether to keep copies. `shared`: this browser signed in as a shared computer, where
+ * the bell is never kept. Resolves true once it has acted on it.
+ */
+export function syncServiceWorkerState(accountId: string | null, enabled: boolean, shared = false): Promise<boolean> {
+  return platform.offline.tell({ type: "state", accountId, enabled, shared });
 }
 
 /** Forget every saved copy on this device: the keeper's, and directly, in case it isn't running. */

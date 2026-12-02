@@ -17,6 +17,7 @@ import type { ListSearch } from "./nav.ts";
 import { HomePage } from "./pages/Home.tsx";
 import { ListingPage } from "./pages/Listing.tsx";
 import { purssPages } from "./plugins.ts";
+import { forgetSentToken } from "./features/send/sent-capture.ts";
 import { Shell } from "./shell/Shell.tsx";
 
 // Pages few visits need load when first opened, so PURSS starts with less code.
@@ -27,6 +28,7 @@ const InvitePage = lazyRouteComponent(() => import("./auth/Invite.tsx"), "Invite
 const SignupPage = lazyRouteComponent(() => import("./auth/Signup.tsx"), "SignupPage");
 const VerifyEmailPage = lazyRouteComponent(() => import("./auth/EmailLinks.tsx"), "VerifyEmailPage");
 const ResetPasswordPage = lazyRouteComponent(() => import("./auth/EmailLinks.tsx"), "ResetPasswordPage");
+const SentPage = lazyRouteComponent(() => import("./features/send/SentPage.tsx"), "SentPage");
 const StatsPage = lazyRouteComponent(() => import("./pages/Stats.tsx"), "StatsPage");
 
 export type RouterContext = { queryClient: QueryClient };
@@ -140,6 +142,9 @@ const signupRoute = createRoute({
   },
 });
 
+/** What the link in a Send email opens: outside the signed-in part, for anyone who has the link. Its token was taken out of the address at start-up (sent-capture.ts). */
+const sentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sent", component: SentPage, onLeave: forgetSentToken });
+
 // Opened from links in account emails; they work signed in or out.
 const tokenSearch = (s: Record<string, unknown>) => compact({ token: str(s.token) });
 const verifyEmailRoute = createRoute({ getParentRoute: () => rootRoute, path: "/verify-email", component: VerifyEmailPage, validateSearch: tokenSearch });
@@ -203,7 +208,7 @@ function statsPage(t: "c" | "s") {
 }
 
 /**
- * Pages registered in plugins.ts (storage, data, sharing, admin) are mounted here under the shell.
+ * Pages registered in plugins.ts (storage, data, published pages, admin) are mounted here under the shell.
  * Reading the registry when the tree is built means a page registered before startup gets its route.
  */
 function pluginRoutes() {
@@ -212,7 +217,7 @@ function pluginRoutes() {
 
 export function buildRouteTree() {
   return rootRoute.addChildren([
-    setupRoute, signinRoute, inviteRoute, signupRoute, connectRoute, authorizeRoute, verifyEmailRoute, resetPasswordRoute,
+    setupRoute, signinRoute, inviteRoute, signupRoute, connectRoute, authorizeRoute, sentRoute, verifyEmailRoute, resetPasswordRoute,
     purssRoute.addChildren([homeRoute, shortItemRoute, listing("c"), listing("s"), listing("b"), listing("r"), statsPage("c"), statsPage("s"), ...pluginRoutes()]),
   ]);
 }

@@ -79,7 +79,7 @@ The tools also carry MCP annotations: the reading tools and `find_sources` are `
 
 ### What is not offered
 
-Permanent deletion of anything, sharing or publishing, export, sign-in and account security,
+Permanent deletion of anything, publishing, export, sign-in and account security,
 administration, creating tokens, changing highlights or notes, and fetching arbitrary addresses
 beyond source lookup. An assistant sees only its own account's PURSS.
 

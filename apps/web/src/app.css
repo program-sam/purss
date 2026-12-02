@@ -630,7 +630,7 @@ table.tbl{border-collapse:separate;border-spacing:0;width:100%;min-width:780px;f
 .row.sel-row .racts,.row:not(:hover):not(:focus-within) .racts{background:none}
 .in-source .row-s .when::before{content:none}
 @media (min-width:1680px){.panel{width:var(--panel-w,clamp(560px,36vw,820px))}}
-/* Document pages (Storage, Your data, Sharing, Administration) read best at one calm width. */
+/* Document pages (Storage, Your data, Published pages, Administration) read best at one calm width. */
 .app .col.page,.app[data-bp="xl"] .col.page{max-width:960px}
 /* Cards keep their bookmark visible; on touch screens both footer actions carry a word. */
 .card .racts .keep{opacity:1}

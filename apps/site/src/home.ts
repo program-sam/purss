@@ -12,7 +12,7 @@ const FEATURES = [
   { ...copy.home.features.follow, icon: "plus" },
   { ...copy.home.features.keep, icon: "basket" },
   { ...copy.home.features.read, icon: "book" },
-  { ...copy.home.features.share, icon: "share" },
+  { ...copy.home.features.publish, icon: "publish" },
 ] as const;
 
 const HOST_POINTS = copy.home.pricing.hostPoints;
@@ -21,7 +21,7 @@ const HOSTED = ["free", "plus", "pro"] as const;
 const planLine = (k: (typeof HOSTED)[number]) => {
   const has = PLANS[k].has;
   const line = copy.home.pricing.planLine;
-  return [line.sources(has.sources!), line.collections(has.collections!), ...(has.sharing ? [line.publicPages] : []), ...(has.smart ? [line.smartFilters] : [])].join(" · ");
+  return [line.sources(has.sources!), line.collections(has.collections!), ...(has.publishing ? [line.publicPages] : []), ...(has.smart ? [line.smartFilters] : [])].join(" · ");
 };
 const planRow = (site: Site, k: (typeof HOSTED)[number]) => {
   const p = PLANS[k];

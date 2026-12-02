@@ -20,7 +20,7 @@ state and saves a screenshot to the system temp directory; the containers and da
 are always removed.
 
 What these journeys leave to other checks: engine outage recovery, the storage pause when the storage allowance or the disk is full,
-multi-basket and deletion paths (API integration tests and `npm run test:engine`), sharing, export and import and
+multi-basket and deletion paths (API integration tests and `npm run test:engine`), publishing, export and import and
 administration (API route tests), and the interface inside the mobile and desktop apps. Screen readers, themes and
 layouts at other sizes than the journeys' phone and desktop windows, and the apps on a device, are checked by hand;
 [testing and acceptance](../../docs/development.md#testing-and-acceptance) lists which check covers which area and
@@ -143,6 +143,28 @@ used, and the old one is told), opens the spent sign-up link and signs up again 
 (the same page, and an email saying so), follows *Reset your password by email* from the sign-in page and asks for a
 reset with an unknown address (same answer, no message) and with the address, sets a new password from the emailed
 link, checks the notice, that the first browser was signed out, and that only the new password works.
+
+## Send
+
+`tests/acceptance/send.ts` runs after the account email journey (alone: `node tests/acceptance/send.ts` after `npm run build`; free ports; with
+`PURSS_SHOTS=<directory>` it also saves a screenshot of every screen in light, dark and phone width, the text each screen shows (`text-*.txt`) and the emails' HTML there). It starts a local SMTP
+server and an installation with email, two people with confirmed addresses, one with a library, a published basket, a private source and an item in Arabic,
+and an administrator. Each screen's text is compared with the exact words it may show, so a hint or a sentence that slips in fails the run. The sender opens **Share** from an item's row
+menu (Send to email/PURSS and Copy original link, a title and a button each, no Publish), sends the item (the Send dialog is To, Note, one line and two buttons; the counter is a bare number in the last 20 characters; a note with a web address
+gets the server's answer), sends an Arabic item, a second item with a double tap (one request) and an item to an address with no account; a source's Share is only Copy original link (its website) and a source is not a kind that can be sent; a published basket's Share is only Manage and Copy published link. The address box shows
+nothing on focus, then matching addresses as rows with a Remove button (a combobox with a grid popup) that work from the keyboard (arrows, Right reaches Remove, Enter chooses and never sends, Esc closes the rows and not the dialog, Shift+Delete removes); offline
+or paused, the Send button is unavailable with the reason as its tooltip and no sentence in the chooser. The emails have a fixed subject, the sender's name and address, Reply-To and the note, end with
+"Sent with PURSS · Stop these emails · Report" and explain nothing. The receiver finds the three cards pinned in the bell, each titled "Ann Archer sent you an article" with the full title as its body
+(*Mark all as seen* leaves them), keeps one in a basket, follows an item's source through the ordinary lookup from the source's name on its card and reports it (five reasons, none about copyright), and blocks the sender from the third; Settings
+lists the blocked sender with Unblock beside two switches and no sentence, and turns cards off and on. The link in an email, opened signed out, shows its card at once and loses its fragment, sends one POST
+with no referrer, stores nothing in any storage, keeps the token in memory only (never in the history entry's state or the address), so a reload, or Back between two links opened in one tab, says to open the link in the email again; signed out, its Keep and Follow lead to plain sign-in with nothing of the card in the address, and say to open the link again afterwards; a bare address
+and a made-up link each say one sentence. Signed in, Keep opens the ordinary Keep dialog. The administrator finds the report among the reports (marked Send), reads the card as reported, pauses the sender with a reason, sees the
+counts, and the sender's Send button says why; resuming brings Send back. A hold (Send's key was lost) shows its warning, needs a tick to clear, and clearing brings Send back.
+Then each fix that came out of review has a scenario of its own, recorded when it fails so one run says which hold: on the page a link opens, signed out the button leads to plain sign-in
+(`/app/signin`, nothing of the card) and says to open the link again, and signed in it opens the Keep dialog from memory, also for the longest address a card carries; a cold load and a second link in the same
+tab register no listener and run none that could read the fragment but the scrubbing (spies on `addEventListener`); Back between two links opened in one tab (both are `/app/sent`) shows only the no-link text and asks for no preview, and so does a page restored from the browser's back-forward cache (the full headless browser with the cache on, to another site and Back); each matching address has a Remove button, a refused request shows its message and is not announced as removed, and a slow one is
+announced only once answered, never waiting for the list to be fetched again, which is the only Send query asked for again; a browser alert (a stand-in `Notification`) for a card says only that something was sent while titles are off, who sent what with them on, and opens its card; and with Send turned off, and again with no email set up, Settings still lists the addresses (in a box that scrolls at 240 pixels, each with ×, and Forget all) and the blocked
+senders to unblock. `PURSS_WEB_DIST=<directory>` runs it against another build of the web app.
 
 ## Browser extension and bookmarklets
 

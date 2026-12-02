@@ -1,5 +1,6 @@
 /** Copy the server sends to people: API errors, emails, public pages, source messages and the push relay's notification. */
 import api from "./api.ts";
+import { send } from "./send.ts";
 import { pushRelay, sources } from "./sources.ts";
 
 export const server = {
@@ -10,6 +11,7 @@ export const server = {
     untitled: "Untitled",
   },
   api,
+  send,
   sources,
   pushRelay,
 };
