@@ -616,11 +616,12 @@ and **kept there until you deal with it**, seen or not. (*Mark all as seen* neve
 desktop alert for a card, and a tapped notification on a phone, opens the card (only its id travels in a phone's notification, and the sender and text
 appear only if you show titles in notifications). A card is never saved on the device for offline reading: the saved copy of the bell leaves
 out the notifications about cards, and on a shared computer the bell is not saved at all. If you sign out, or in as someone else, in
-another tab of the same browser, this tab closes any Send popup and drops what Send showed.
+another tab of the same browser, this tab closes every popup and dialog, drops everything it had fetched for the first account (a card's notification in the
+bell included) and starts the signed-in page again.
 
 **The link in the email** (`/app/sent`) opens without an account, and does nothing until you press **Show**; then it shows the sender, the note
 and the card with **Open original**, and **Keep** or **Follow**, which need you to sign in. Signed in, **Keep** or **Follow** opens the
-ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page says to sign in and then open the
+ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep or Follow, and for following an item's source) and says to sign in and then open the
 link in the email again (nothing of the card goes into any address). Anyone who has the link can open it, and it expires with the send. A link that
 has expired or isn't valid says only that.
 

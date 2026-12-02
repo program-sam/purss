@@ -161,8 +161,8 @@ counts, and the sender is told at Share; resuming brings Send back. A hold (Send
 Then each fix that came out of review has a scenario of its own, recorded when it fails so one run says which hold: on the page a link opens, signed out the button leads to plain sign-in
 (`/app/signin`, nothing of the card) and says to open the link again, and signed in it opens the Keep dialog from memory, also for the longest address a card carries; a cold load and a second link in the same
 tab register no listener and run none that could read the fragment but the scrubbing (spies on `addEventListener`); in a second tab of the same browser, signing out and in as someone else closes the first tab's open
-Send dialog and leaves none of the first account's addresses or note on its page; each remembered address has a Forget button, a refused request shows its message and is not announced as forgotten, and a slow one is
-announced only once answered; a browser alert (a stand-in `Notification`) for a card opens its card; and with Send turned off, and again with no email set up, Settings still lists the addresses to forget and the blocked
+Send dialog and leaves none of the first account's addresses or note on its page, the bell of the account that was there is never on the page (even when the bell can't be fetched for the new one), and an administrator's report dialog in the first tab closes when a second administrator signs in over the session in another; each remembered address has a Forget button, a refused request shows its message and is not announced as forgotten, and a slow one is
+announced only once answered, never waiting for the list to be fetched again, which is the only Send query asked for again; a browser alert (a stand-in `Notification`) for a card opens its card; and with Send turned off, and again with no email set up, Settings still lists the addresses to forget and the blocked
 senders to unblock. `PURSS_WEB_DIST=<directory>` runs it against another build of the web app.
 
 ## Browser extension and bookmarklets
