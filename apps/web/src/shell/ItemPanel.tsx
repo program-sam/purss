@@ -17,7 +17,7 @@ import { ACTIVE_STATES, KIND_LABELS, workflowLabel } from "../lib/constants.ts";
 import { statusButton } from "../lib/status-label.ts";
 import { prepareArticleHtml, showStoredPictures } from "../lib/article-html.ts";
 import { dateTime, dayTime, shortDate } from "../lib/format.ts";
-import { bannerCover, displayAuthors, isTimeBased, itemDate, itemExcerpt, lengthText, offeredLink, originalLink, publishedApart, safeHref, shownPicture } from "../lib/items.ts";
+import { bannerCovers, displayAuthors, isTimeBased, itemDate, itemExcerpt, lengthText, offeredLink, originalLink, publishedApart, safeHref, shownPicture } from "../lib/items.ts";
 import { splitLinks } from "../lib/links.ts";
 import { useNav } from "../nav.ts";
 import { usePending, usePendingMark } from "../outbox/hooks.ts";
@@ -103,12 +103,12 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   const media = isTimeBased(item.kind);
   // A video page plays here in its platform's own player; a publisher's file plays in PURSS's player instead (MediaSection).
   const embed = item.media ? null : embedFor(item.url);
-  // An episode's own cover stands above it, on a blurred copy of itself.
-  const cover = bannerCover(item);
+  // An episode's cover stands above it, on a blurred copy of itself: its own, or the show's art when it has none or it fails to load.
+  const [coversBroken, setCoversBroken] = useState<readonly string[]>([]);
+  const cover = bannerCovers(item, source?.iconUrl).find((c) => !coversBroken.includes(c.src));
   const coverSrc = usePicture(cover?.src);
   const coverSmall = usePicture(cover?.small);
-  const [coverBroken, setCoverBroken] = useState<string | null>(null);
-  const bannered = !!coverSrc && coverBroken !== coverSrc;
+  const bannered = !!cover && !!coverSrc;
   const postPicture = shownPicture(item.imageUrl);
   const gallery = detail?.gallery ?? [];
   // The item's page; for a podcast's episode, or when the link is only the audio or video file, the show's website or nothing.
@@ -146,7 +146,7 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   const deviceArticle = useDeviceArticle(itemId);
   const fromDevice = !!deviceArticle && !latest && !partialShown && !!(detail?.summaryOnly || detail?.contentOmitted);
   const shown = fromDevice ? deviceArticle.html : partialShown ? partial!.html : latest ? detail?.latestHtml : detail?.contentHtml;
-  const html = useMemo(() => (shown ? prepareArticleHtml(shown, { dropCitation: !!item.doi, video: video ? { pictureUrl: item.imageUrl } : undefined, cover: bannered ? item.imageUrl : null }) : null), [shown, item.doi, video, bannered, item.imageUrl]);
+  const html = useMemo(() => (shown ? prepareArticleHtml(shown, { dropCitation: !!item.doi, video: video ? { pictureUrl: item.imageUrl } : undefined, cover: bannered && cover.own ? item.imageUrl : null }) : null), [shown, item.doi, video, bannered, cover?.own, item.imageUrl]);
   const ann = useAnnotations(itemId, item.annotatedAt);
   // Highlights belong to PURSS's text, never to an article kept on this device only.
   const highlighted = useHighlightedHtml(html, fromDevice ? NO_ANNOTATIONS : ann.annotations);
@@ -273,7 +273,7 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
         {/* One element with and without a cover, so a cover that arrives while the item is open moves neither focus nor scroll. */}
         <div className={bannered ? "p-head has-cover" : "p-head"}>
           {bannered ? <span className="cover-bg" aria-hidden="true">{coverSmall ? <img src={coverSmall} alt="" /> : null}</span> : null}
-          {bannered ? <img className="cover" src={coverSrc} alt="" decoding="async" onError={() => setCoverBroken(coverSrc)} /> : null}
+          {bannered ? <img className="cover" src={coverSrc} alt="" decoding="async" onError={() => { const broken = cover!.src; setCoversBroken((b) => [...b, broken]); }} /> : null}
           <div className="p-heading">
             {renaming ? <RenameTitle itemId={item.id} title={item.title} onDone={() => setRenaming(false)} /> : <h2 className="p-title" ref={titleRef} tabIndex={-1} dir="auto">{item.title}</h2>}
             {item.author ? <p className="p-by" dir="auto">{displayAuthors(item.author)}</p> : null}
