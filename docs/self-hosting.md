@@ -539,7 +539,7 @@ server you name:
 
 ### Send
 
-With outgoing email set up, a person can email one thing (an item or a source of theirs) to one address, with an optional
+With outgoing email set up, a person can email one thing (an item of theirs) to one address, with an optional
 note. A member's PURSS also gets it as a card (*Sent to you*) and a notification. The email is sent as the sender's PURSS, comes from
 `PURSS_SEND_FROM` (or `PURSS_MAIL_FROM`), carries the sender's name and confirmed address in its body and as `Reply-To`, and ends with "Sent with PURSS · Stop these emails · Report", the last two being links to opt out
 and to report. Nothing else is sent to anyone: no replies, receipts or reminders.

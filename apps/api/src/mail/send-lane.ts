@@ -86,8 +86,8 @@ function claimNext(app: App, now: number): Claimed | "skipped" | null {
       return "skipped";
     };
     if (!message) return drop("unreadable");
-    const s = app.db.get<{ sender_account_id: string; sender_address: string; kind: "item" | "source"; target_id: string; recipient_key: string; expires_at: string }>(
-      "SELECT sender_account_id, sender_address, kind, target_id, recipient_key, expires_at FROM sends WHERE id = ?", row.send_id);
+    const s = app.db.get<{ sender_account_id: string; sender_address: string; target_id: string; recipient_key: string; expires_at: string }>(
+      "SELECT sender_account_id, sender_address, target_id, recipient_key, expires_at FROM sends WHERE id = ?", row.send_id);
     if (!s) return drop("sender_gone");
     if (!app.config.send.enabled || !app.config.mail || sendHold(app)) return drop("send_off");
     if (Date.parse(s.expires_at) <= now || now - Date.parse(row.created_at) > MAX_AGE_MS) return drop("expired");
@@ -97,7 +97,7 @@ function claimNext(app: App, now: number): Claimed | "skipped" | null {
       `SELECT email, email_verified_at FROM accounts WHERE id = ? AND ${usableAccountSql("accounts.id")}`, s.sender_account_id);
     if (!sender?.email_verified_at || sender.email?.toLowerCase() !== s.sender_address.toLowerCase()
       || app.db.get("SELECT 1 FROM send_pauses WHERE sender_account_id = ?", s.sender_account_id)) return drop("sender_unusable");
-    if (!sendability(app, s.sender_account_id, s.kind, s.target_id).ok) return drop("not_sendable");
+    if (!sendability(app, s.sender_account_id, s.target_id).ok) return drop("not_sendable");
     if (app.db.run("UPDATE send_queue SET state = 'claimed', attempts = attempts + 1, claimed_at = ? WHERE id = ? AND state = 'queued'", new Date(now).toISOString(), row.id).changes !== 1) return "skipped";
     return { id: row.id, sendId: row.send_id, message, attempts: row.attempts + 1, createdAt: row.created_at };
   });

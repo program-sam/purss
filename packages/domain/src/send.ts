@@ -2,12 +2,12 @@ import { z } from "zod";
 import type { ReportReason } from "./features.ts";
 
 /*
- * Send: one person sends one thing (an item or a source) to one email address. These are the shapes
+ * Send: one person sends one thing (an item) to one email address. These are the shapes
  * the send routes (apps/api/src/routes/sends.ts) answer and take, so the interface and the server agree. Nothing in them
  * says whether an address belongs to an account.
  */
 
-export const SEND_KINDS = ["item", "source"] as const;
+export const SEND_KINDS = ["item"] as const;
 export type SendKind = (typeof SEND_KINDS)[number];
 
 /** The longest note a sender may add. It can't hold a web address. */
@@ -47,13 +47,13 @@ export type SendCardContent = {
   kind: SendKind;
   title: string;
   summary: string | null;
-  /** The kind of item: article, video, paper, post, podcast or link; null for a source. */
+  /** The kind of item: article, video, paper, post, podcast or link. */
   itemKind: string | null;
   /** Open original: the thing's own address; null when it has no public one. */
   url: string | null;
   /** The host of `url`, shown beside Open original. */
   host: string | null;
-  /** The source the thing is from, for an item; the source itself for a source. */
+  /** The source the item is from, by name; the recipient finds the source from it. */
   source: { title: string; hue: number; initials: string } | null;
   /** What Follow looks up (a feed address, or a page that has one); null where following isn't offered. The recipient's own link lookup decides what it finds. */
   followAddress: string | null;

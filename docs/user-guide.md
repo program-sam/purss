@@ -547,7 +547,7 @@ ask your administrator.
 source's **Manage** menu and right-click menu, and under the name of a basket or collection. It opens a small chooser, each option a
 title and one button, with only the options that apply to that thing:
 
-- **Send to email/PURSS** (an item or a source) emails it to one person, privately. See [Sending something to one person](#sending-something-to-one-person).
+- **Send to email/PURSS** (an item) emails it to one person, privately. A source has no Send: only its website can be copied. See [Sending something to one person](#sending-something-to-one-person).
 - **Publish** (a basket or collection) makes it a public page and feed that anyone can read. See
   [Publishing a basket or collection](#publishing-a-basket-or-collection). The button says **Manage** once the page is published. A basket
   or collection is never sent.
@@ -569,7 +569,7 @@ imported items new ones.
 
 ## Sending something to one person
 
-Send emails one thing to one email address: an item or a source. A basket or collection is not sent; publish it and copy its page's link
+Send emails one item to one email address. A source, a basket or a collection is not sent (the card of an item shows its source's name, which the person who gets it can follow); publish a basket or collection and copy its page's link
 instead. Send is for telling someone about something, not for talking to them: there is no inbox, no reply thread and no receipt. You need a
 confirmed email address on your account, and this PURSS needs to send email; otherwise the **Send** button of **Share** is unavailable and its
 tooltip says why.
@@ -591,9 +591,9 @@ unavailable. Pressing **Send** twice is one send. Afterwards you see only *Sent*
 account, whether they received it, or what they did with it, and nothing in your PURSS changes. If you send a lot in one day, PURSS asks you to
 wait until tomorrow.
 
-What they get is an email with a fixed subject, your name and address (replies go to that address), your note, the card, and two buttons of
+What they get is an email whose blue header has the PURSS icon beside the name, with a fixed subject, your name and address (replies go to that address), your note, the card, and two buttons of
 equal weight: **Open in PURSS** and **Open original** (with the original's website beside it). Its last line is **Sent with PURSS · Stop these
-emails · Report**: the last two are links to opt out of this kind of email (from everyone or from you) and to report it. A private source, and
+emails · Report**: the last two are links to opt out of this kind of email (from everyone or from you) and to report it; on the hosted service PURSS links to the website. A private source, and
 anything from one, can't be sent, and nor can a thing with no public address. Anyone who has the email can open it, so it can be forwarded. If
 the address belongs to someone with an account on this PURSS, they also get a card in their bell (below); you can't tell which.
 
@@ -612,11 +612,11 @@ and opt-outs), never what was sent or to whom unless it was reported.
 
 When someone sends you something and your email address is confirmed here, the bell shows a card, listed at the top of the bell and **kept
 there until you deal with it**, seen or not. (*Mark all as seen* never removes one.) Its title says who sent what, *Ann Archer sent you an
-article* (or a video, paper, post, podcast episode, link or source), and its body is the full title. Opening it shows who sent it (their name
+article* (or a video, paper, post, podcast episode or link), and its body is the full title. Opening it shows who sent it (their name
 and the address it came from), their note as a quote, and the card. Nothing is kept or followed until you choose:
 
-- **Keep** (an item) asks which basket and keeps the link there, the ordinary way, by your own request; or **Follow** (a source) opens the
-  ordinary lookup for it, which you confirm like any other source. A card's source name, where there is one to follow, does the same.
+- **Keep** asks which basket and keeps the link there, the ordinary way, by your own request. The card's source name, where there is one to follow,
+  opens the ordinary lookup for that source, which you confirm like any other source.
 - **Open original** opens the thing's own page.
 - **Remove** empties the card. **Block sender** stops cards from that person (their email still reaches your inbox; to stop that, use
   the opt-out link in the email). **Report** sends the card, as you see it, with a reason (illegal content, spam, harassment, privacy or other) and an optional
@@ -628,9 +628,9 @@ notification says only *Someone sent you something*, with no body (only the card
 out the notifications about cards, and on a shared computer the bell is not saved at all.
 
 **The link in the email** (`/app/sent`) opens without an account and shows the card at once: the sender's name and address, the note as a quote
-and the card, with **Open original**, and **Keep** or **Follow**, which need you to sign in. The link's token is taken out of the address before
-anything else runs and kept in memory only (never in the address, storage, a log or a sign-in's *next*), so the link works in the tab it opened in, for the entry that opened it: after reloading the tab, going Back or Forward (also between two links opened in one tab), or coming back to the page after leaving it (even when the browser brings the page back from its cache), open the link from the email again. A tab opened on the bare address, or after a reload, says to open the link in the email again. Signed in, **Keep** or **Follow** opens the
-ordinary Keep this page or Add source popup on Home, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep or Follow, and for following an item's source) and says to sign in and then open the
+and the card, with **Open original**, and **Keep**, which needs you to sign in; the card's source name, where it can be followed, needs it too. The link's token is taken out of the address before
+anything else runs and kept in memory only (never in the address, storage, a log or a sign-in's *next*), so the link works in the tab it opened in, for the entry that opened it: after reloading the tab, going Back or Forward (also between two links opened in one tab), or coming back to the page after leaving it (even when the browser brings the page back from its cache), open the link from the email again. A tab opened on the bare address, or after a reload, says to open the link in the email again. Signed in, **Keep** opens the
+ordinary Keep this page popup on Home, and the source's name the Add source popup, made from the card the page already holds; signed out, the page links to plain sign-in (for Keep, and for following the source) and says to sign in and then open the
 link in the email again (nothing of the card goes into any address). The link expires with the send. A link that
 has expired or isn't valid says only that.
 

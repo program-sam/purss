@@ -1,6 +1,6 @@
 import { bridgeTargetForPage, hostnameVerdict, isBlockedPort, isForbiddenLiteralHost, mayBeCredentialParam, parseBridgeDescriptor } from "@purss/connectors";
 import { initialsFor } from "@purss/domain";
-import type { SendCardContent, SendKind } from "@purss/domain";
+import type { SendCardContent } from "@purss/domain";
 import type { App } from "../app.ts";
 import { cleanText } from "./send-text.ts";
 import { shownTitle } from "./content.ts";
@@ -68,7 +68,7 @@ export type Sendable = { ok: true; card: SendCardContent; sourceId: string | nul
 const no = (blocked: Extract<Sendable, { ok: false }>["blocked"]): Sendable => ({ ok: false, blocked });
 
 /**
- * What a source is followed from: its public http(s) feed address; or, for a bridged source (its descriptor is never an address), its public page
+ * What an item's source is followed from: its public http(s) feed address; or, for a bridged source (its descriptor is never an address), its public page
  * when the connectors' own page reading (offline) maps that page to the same descriptor. Otherwise nothing: no guess from the site.
  */
 function followAddressOf(feedUrl: string | null, siteUrl: string | null): string | null {
@@ -79,47 +79,27 @@ function followAddressOf(feedUrl: string | null, siteUrl: string | null): string
   return found && target && found.service.id === target.service.id && found.key === target.key ? page : null;
 }
 
-/** A source's Open original: its site, else its safe public feed address (a bridged source's descriptor is never one). */
-function originalOf(feedUrl: string | null, siteUrl: string | null): string | null {
-  return sendableLink(siteUrl) ?? (feedUrl && !feedUrl.startsWith("bridge:") ? sendableLink(feedUrl) : null);
-}
-
 const sourceOf = (title: string, hue: number): NonNullable<SendCardContent["source"]> => {
   const t = cleanText(title, 120) || server.api.shared.untitled;
   return { title: t, hue, initials: initialsFor(t) };
 };
 
-/** Whether the person's own item or source can be sent now, and the card it would make. */
-export function sendability(app: App, accountId: string, kind: SendKind, id: string): Sendable {
-  if (kind === "item") {
-    const r = app.db.get<{ kind: string; title: string; url: string | null; excerpt: string | null; published_at: string | null; source_id: string | null; source_title: string | null; source_kind: string | null; is_private: number | null; hue: number | null; feed_url: string | null; site_url: string | null }>(
-      `SELECT i.kind, i.title, i.url, i.excerpt, i.published_at, s.id AS source_id, s.title AS source_title, s.kind AS source_kind, s.is_private, s.hue, s.feed_url, s.site_url
-       FROM items i LEFT JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.account_id = ?`, id, accountId);
-    if (!r) return no("gone");
-    if (r.is_private === 1) return no("private");
-    const url = sendableLink(r.url);
-    if (!url) return no("no_public_link");
-    const bySource = r.source_id !== null && r.source_kind !== "manual" && r.source_title !== null;
-    return {
-      ok: true, sourceId: bySource ? r.source_id : null,
-      card: {
-        kind, title: cleanText(shownTitle(r.title), 200) || server.api.shared.untitled, summary: cleanText(r.excerpt, 280) || null, itemKind: r.kind,
-        url, host: new URL(url).host, source: bySource ? sourceOf(r.source_title!, r.hue ?? 210) : null,
-        followAddress: bySource ? followAddressOf(r.feed_url, r.site_url) : null, publishedAt: r.published_at,
-      },
-    };
-  }
-  const r = app.db.get<{ kind: string; title: string; feed_url: string | null; site_url: string | null; hue: number; is_private: number }>(
-    "SELECT kind, title, feed_url, site_url, hue, is_private FROM sources WHERE id = ? AND account_id = ?", id, accountId);
+/** Whether the person's own item can be sent now, and the card it would make. */
+export function sendability(app: App, accountId: string, id: string): Sendable {
+  const r = app.db.get<{ kind: string; title: string; url: string | null; excerpt: string | null; published_at: string | null; source_id: string | null; source_title: string | null; source_kind: string | null; is_private: number | null; hue: number | null; feed_url: string | null; site_url: string | null }>(
+    `SELECT i.kind, i.title, i.url, i.excerpt, i.published_at, s.id AS source_id, s.title AS source_title, s.kind AS source_kind, s.is_private, s.hue, s.feed_url, s.site_url
+     FROM items i LEFT JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.account_id = ?`, id, accountId);
   if (!r) return no("gone");
   if (r.is_private === 1) return no("private");
-  if (r.kind === "manual") return no("no_public_link");
-  const url = originalOf(r.feed_url, r.site_url);
-  const follow = followAddressOf(r.feed_url, r.site_url);
-  if (!url && !follow) return no("no_public_link");
-  const source = sourceOf(r.title, r.hue);
+  const url = sendableLink(r.url);
+  if (!url) return no("no_public_link");
+  const bySource = r.source_id !== null && r.source_kind !== "manual" && r.source_title !== null;
   return {
-    ok: true, sourceId: id,
-    card: { kind, title: source.title, summary: null, itemKind: null, url, host: url ? new URL(url).host : null, source, followAddress: follow, publishedAt: null },
+    ok: true, sourceId: bySource ? r.source_id : null,
+    card: {
+      kind: "item", title: cleanText(shownTitle(r.title), 200) || server.api.shared.untitled, summary: cleanText(r.excerpt, 280) || null, itemKind: r.kind,
+      url, host: new URL(url).host, source: bySource ? sourceOf(r.source_title!, r.hue ?? 210) : null,
+      followAddress: bySource ? followAddressOf(r.feed_url, r.site_url) : null, publishedAt: r.published_at,
+    },
   };
 }

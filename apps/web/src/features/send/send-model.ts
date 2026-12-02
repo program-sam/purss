@@ -5,10 +5,10 @@ import type { NotificationDTO, SendBlockDTO, SendCardContent, SendKind, SendPeop
  * the suggestions under the address box, what a card offers its receiver, and how the page a link in an email opens reads its token.
  */
 
-/** What Send is opened for: an item or a source. `copyUrl` is the address Copy link copies. */
+/** What Send is opened for: an item. `copyUrl` is the address Copy link copies. */
 export type SendTarget = { kind: SendKind; id: string; name: string; copyUrl: string | null; iconUrl: string | null };
 
-/** What Share is opened for: an item or a source (Send and Copy original link), or a basket or collection (Publish and Copy published link). */
+/** What Share is opened for: an item (Send and Copy original link), a source (Copy original link: its website), or a basket or collection (Publish and Copy published link). */
 export type ShareTarget =
   | { kind: "item" | "source"; id: string; name: string; copyUrl: string | null; iconUrl: string | null }
   | { kind: "basket" | "collection"; id: string; name: string };
@@ -130,28 +130,19 @@ export function charactersLeft(used: number, max: number, from = 20): number | n
 
 // ---------- what a card offers
 
-/** What the main button of a card does: keep it (an item), follow it (a source), or nothing (nothing to act on). */
-export function cardAction(card: Pick<SendCardContent, "kind" | "url" | "followAddress">): "keep" | "follow" | null {
-  if (card.kind === "source") return card.followAddress ? "follow" : null;
-  return card.url ? "keep" : null;
-}
-
 /** What a button of a card opens, as the popup the app already has: Keep this page, or Add source with the lookup started. Made from the card as it is in memory. */
 export type CardOpens =
   | { kind: "keep-page"; url: string; title: string }
   | { kind: "add-source"; url: string; entry: "shared-link"; lookup: true };
 
 /**
- * The popup the card's main button opens (`main`), or the one its source's name opens (`source`, for an item that can be followed); null when
- * there is nothing to open. Nothing of the card is put in an address: the dialogs are opened from memory, so no length or sign-in can lose it.
+ * The popup the card's main button opens (`main`: Keep this page, when the item has an address), or the one its source's name opens (`source`: the
+ * lookup of the source, when it can be followed); null when there is nothing to open. Nothing of the card is put in an address: the dialogs are
+ * opened from memory, so no length or sign-in can lose it.
  */
-export function cardOpens(card: Pick<SendCardContent, "kind" | "title" | "url" | "followAddress">, which: "main" | "source"): CardOpens | null {
-  const follow = (url: string): CardOpens => ({ kind: "add-source", url, entry: "shared-link", lookup: true });
-  if (which === "source") return card.kind === "item" && card.followAddress ? follow(card.followAddress) : null;
-  const action = cardAction(card);
-  if (action === "follow") return follow(card.followAddress!);
-  if (action === "keep") return { kind: "keep-page", url: card.url!, title: card.title.slice(0, 300) };
-  return null;
+export function cardOpens(card: Pick<SendCardContent, "title" | "url" | "followAddress">, which: "main" | "source"): CardOpens | null {
+  if (which === "source") return card.followAddress ? { kind: "add-source", url: card.followAddress, entry: "shared-link", lookup: true } : null;
+  return card.url ? { kind: "keep-page", url: card.url, title: card.title.slice(0, 300) } : null;
 }
 
 /**
@@ -165,13 +156,12 @@ export function settingsParts(i: { unavailable: SendStatusDTO["unavailable"] | u
 }
 
 /** What the page a link in an email opens offers, and how each action goes: as a popup on Home (signed in) or through plain sign-in (signed out). */
-export type PageActions = { main: { action: "keep" | "follow"; how: "dialog" | "sign-in" } | null; source: "dialog" | "sign-in" | null };
+export type PageActions = { keep: "dialog" | "sign-in" | null; source: "dialog" | "sign-in" | null };
 
-/** The main action of a card and, for an item that can be followed, its second: following the source. A signed-out visitor loses neither; both lead to signing in. */
-export function pageActions(card: Pick<SendCardContent, "kind" | "title" | "url" | "followAddress">, signedIn: boolean): PageActions {
+/** The main action of a card, Keep, and, for an item whose source can be followed, its second: following the source. A signed-out visitor loses neither; both lead to signing in. */
+export function pageActions(card: Pick<SendCardContent, "title" | "url" | "followAddress">, signedIn: boolean): PageActions {
   const how = signedIn ? "dialog" : "sign-in";
-  const action = cardAction(card);
-  return { main: action ? { action, how } : null, source: cardOpens(card, "source") ? how : null };
+  return { keep: cardOpens(card, "main") ? how : null, source: cardOpens(card, "source") ? how : null };
 }
 
 /** The bell lists cards that wait for a look first, in the order they came, then everything else in its order. */

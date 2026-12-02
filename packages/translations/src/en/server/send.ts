@@ -34,12 +34,11 @@ export const send = {
     fromLine: (name: string, address: string) => `${name} (${address})`,
     sourceLabel: "From",
     itemKinds: { article: "Article", video: "Video", paper: "Paper", post: "Post", podcast: "Podcast", link: "Link" } as Record<string, string>,
-    sourceKind: "Source",
     follow: "Follow",
     opens: (host: string) => host,
     openInApp: (name: string) => `Open in ${name}`,
     openOriginal: "Open original",
-    footer: { sentWith: (product: string) => `Sent with ${product}`, stop: "Stop these emails", report: "Report" },
+    footer: { sentWith: "Sent with", stop: "Stop these emails", report: "Report" },
     previewText: (name: string) => `${name} sent you something.`,
   },
 
@@ -48,8 +47,8 @@ export const send = {
    * notification without previews (and a browser alert without them) says only `anonymous`, with no body.
    */
   notification: {
-    /** The words that name what was sent: an item by its kind, or a source. */
-    types: { article: "article", video: "video", paper: "paper", post: "post", podcast: "podcast episode", link: "link", source: "source" } as Record<string, string>,
+    /** The words that name what was sent: an item by its kind. */
+    types: { article: "article", video: "video", paper: "paper", post: "post", podcast: "podcast episode", link: "link" } as Record<string, string>,
     title: (sender: string, type: string) => `${sender} sent you ${/^[aeiou]/i.test(type) ? "an" : "a"} ${type}`,
     anonymous: "Someone sent you something",
   },

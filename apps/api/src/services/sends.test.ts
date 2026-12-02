@@ -65,7 +65,6 @@ test("what can be sent: the card is projected from public fields, and private, k
 
   // A private source and its items never leave.
   const secret = library(b.app, ada, { title: "Secret Garden", private: true });
-  assert.deepEqual(await target("source", secret.sourceId), { sendable: false, blocked: "private", card: null });
   assert.equal((await target("item", secret.itemIds[0]!)).blocked, "private");
 
   // Addresses that carry a key, name this machine or the local network, or have no public name are not sent. A fragment never travels.
@@ -84,18 +83,20 @@ test("what can be sent: the card is projected from public fields, and private, k
   assert.equal(fragment.card.url, "https://example.org/post");
   assert.ok(!JSON.stringify(fragment).includes("SECRETFRAGMENT123"));
 
-  // A bridged source sends its site, never its descriptor.
+  // A bridged source is followed by its site, never by its descriptor.
   const bridged = library(b.app, ada, { title: "Telegram channel", feed: "bridge:telegram/durov" });
-  assert.equal((await target("source", bridged.sourceId)).blocked, "no_public_link", "a descriptor with no site is not an address");
+  const noSite = await target("item", bridged.itemIds[0]!);
+  assert.deepEqual([noSite.sendable, noSite.card.followAddress], [true, null], "a descriptor with no site is not an address: nothing to follow, and the item is sent");
   b.app.db.run("UPDATE sources SET site_url = 'https://t.me/durov' WHERE id = ?", bridged.sourceId);
-  const viaSite = await target("source", bridged.sourceId);
-  assert.deepEqual([viaSite.card.url, viaSite.card.followAddress], ["https://t.me/durov", "https://t.me/durov"]);
+  const viaSite = await target("item", bridged.itemIds[0]!);
+  assert.equal(viaSite.card.followAddress, "https://t.me/durov");
   assert.ok(!JSON.stringify(viaSite).includes("bridge:"));
-  assert.equal((await target("item", bridged.itemIds[0]!)).card.followAddress, "https://t.me/durov");
 
-  // A published page isn't something that can be sent: the kind is refused, to look at or to send.
-  assert.equal((await b.api(ada.session, "GET", `/api/sends/targets/publication/${lib.sourceId}`)).status, 400);
-  assert.equal((await b.send(ada, { kind: "publication" as "item", targetId: lib.sourceId, address: "ben@example.org" })).status, 400);
+  // Only an item is sent: a source or a published page is not a kind, to look at or to send.
+  for (const kind of ["source", "publication"]) {
+    assert.equal((await b.api(ada.session, "GET", `/api/sends/targets/${kind}/${lib.sourceId}`)).status, 400, kind);
+    assert.equal((await b.send(ada, { kind: kind as "item", targetId: lib.sourceId, address: "ben@example.org" })).status, 400, kind);
+  }
 
   // Someone else's thing is not there.
   const eve = person(b.app, { name: "Eve" });

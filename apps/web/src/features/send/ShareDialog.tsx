@@ -39,19 +39,21 @@ export function ShareDialog({ target }: { target: ShareTarget }) {
   const { toast } = useToasts();
   const id = useId();
   const online = !showsSavedCopy(useOfflineStatus());
+  // An item can be sent and its original link copied; a source's website can be copied; a basket or collection is published, and its page's link copied.
   const own = target.kind === "item" || target.kind === "source" ? target : null;
+  const item = target.kind === "item" ? target : null;
 
   const pub = useQuery({ ...publicationForQuery(target.kind === "collection" ? "collection" : "basket", target.id), enabled: !own && online });
   const publication = pub.data?.publication ?? null;
   const account = useSendAccount();
-  const status = useQuery({ ...sendStatusQuery(account), enabled: !!own && online && !!account });
-  const send = useQuery({ ...sendabilityQuery(account, own?.kind ?? "item", target.id), enabled: !!own && online && !!account });
+  const status = useQuery({ ...sendStatusQuery(account), enabled: !!item && online && !!account });
+  const send = useQuery({ ...sendabilityQuery(account, "item", target.id), enabled: !!item && online && !!account });
 
   const offer: SendOffer = sendOffer({ online, status: status.data, failed: status.isError || send.isError, sendability: send.data });
   const live = !!publication && publication.status === "published" && !publication.problem && !publication.takenDown;
   const copyOffer = copyRow({ own: !!own, ownUrl: own?.copyUrl, pageUrl: publication?.publicUrl, live });
   const copyUrl = copyOffer?.url ?? null;
-  const sendTarget: SendTarget | null = own ? { kind: own.kind, id: own.id, name: own.name, copyUrl, iconUrl: own.iconUrl } : null;
+  const sendTarget: SendTarget | null = item ? { kind: "item", id: item.id, name: item.name, copyUrl, iconUrl: item.iconUrl } : null;
 
   async function copy() {
     if (!copyUrl) return;
@@ -65,13 +67,14 @@ export function ShareDialog({ target }: { target: ShareTarget }) {
   return (
     <Dialog title={t.title} size="md" onClose={ov.close} initialFocus="dialog">
       <ul className="sh-list" aria-label={t.title}>
-        {own ? (
+        {item ? (
           <Row id={`${id}-send`} title={t.sendTitle} label={t.sendButton} reason={sendReason} wait={offer.state === "loading"}
             onPress={() => sendTarget && ov.open({ kind: "send", target: sendTarget })} />
-        ) : (
+        ) : null}
+        {!own ? (
           <Row id={`${id}-pub`} title={t.publishTitle} label={manageable ? t.manageButton : t.publishButton} reason={publishReason} wait={pub.isPending}
             onPress={() => ov.open({ kind: "publish", target: target.kind as "basket" | "collection", targetId: target.id, name: target.name })} />
-        )}
+        ) : null}
         {copyOffer ? <Row id={`${id}-copy`} title={t.copyTitle[copyOffer.kind]} label={t.copyButton} reason={copyUrl ? null : t.why.noLink} onPress={() => void copy()} /> : null}
       </ul>
     </Dialog>

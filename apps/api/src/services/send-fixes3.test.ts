@@ -95,12 +95,11 @@ test("round 5: a notification's title names the sender and what was sent, its bo
   t.after(b.close);
   const ada = person(b.app, { name: "Ada" });
   const lib = library(b.app, ada, { title: "Sediment Letters", posts: 6 });
-  const cases: { what: string; kind: "item" | "source"; id: string; set?: () => void; title: string; body: string }[] = [
+  const cases: { what: string; kind: "item"; id: string; set?: () => void; title: string; body: string }[] = [
     ...(["article", "video", "paper", "post", "podcast", "link"] as const).map((k, i) => ({
       what: k, kind: "item" as const, id: lib.itemIds[i]!, set: () => b.app.db.run("UPDATE items SET kind = ? WHERE id = ?", k, lib.itemIds[i]!),
       title: `Ada sent you ${k === "article" ? "an" : "a"} ${k === "podcast" ? "podcast episode" : k}`, body: `Tidal flats part ${i + 1}`,
     })),
-    { what: "source", kind: "source", id: lib.sourceId, title: "Ada sent you a source", body: "Sediment Letters" },
   ];
   assert.equal(cases[0]!.title, "Ada sent you an article");
   for (const [i, c] of cases.entries()) {

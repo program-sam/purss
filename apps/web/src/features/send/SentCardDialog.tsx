@@ -14,7 +14,7 @@ import { useToasts } from "../../state/toasts.tsx";
 import { Loading, LoadFailed } from "../shared/bits.tsx";
 import { SendCard } from "./SendCard.tsx";
 import { receivedCardQuery, skeys, useSendAccount } from "./send-api.ts";
-import { cardAction, copyableLink } from "./send-model.ts";
+import { cardOpens, copyableLink } from "./send-model.ts";
 import "./send.css";
 
 const t = app.send.received;
@@ -137,9 +137,9 @@ export function SentCardDialog({ id }: { id: string }) {
 
   const gone = q.isError && q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 410);
   const url = card ? copyableLink(card.card.url) : null;
-  const action = card ? cardAction(card.card) : null;
+  const keepable = !!card && cardOpens(card.card, "main") !== null;
   const follow = () => card && ov.open({ kind: "add-source", url: card.card.followAddress ?? undefined, entry: "shared-link", lookup: true, cardId: id });
-  const hasSourceToFollow = !!card && card.card.kind === "item" && !!card.card.followAddress;
+  const hasSourceToFollow = !!card && !!card.card.followAddress;
 
   return (
     <Dialog title={t.title} size="md" onClose={ov.close} footer={<Button onClick={ov.close}>{app.words.close}</Button>} initialFocus="#rc-first">
@@ -154,9 +154,8 @@ export function SentCardDialog({ id }: { id: string }) {
           {step === "main" ? (
             <>
               <div className="rc-acts">
-                {action === "keep" ? <Button id="rc-first" variant="primary" onClick={() => setStep("keep")}>{app.words.keep}</Button> : null}
-                {action === "follow" ? <Button id="rc-first" variant="primary" aria-haspopup="dialog" onClick={follow}>{app.words.follow}</Button> : null}
-                {url ? <a id={action ? undefined : "rc-first"} className="btn" href={url} target="_blank" rel="noopener noreferrer" onClick={handled}>{app.words.openOriginal}<Icon name="ext" size="sm" /></a> : null}
+                {keepable ? <Button id="rc-first" variant="primary" onClick={() => setStep("keep")}>{app.words.keep}</Button> : null}
+                {url ? <a id={keepable ? undefined : "rc-first"} className="btn" href={url} target="_blank" rel="noopener noreferrer" onClick={handled}>{app.words.openOriginal}<Icon name="ext" size="sm" /></a> : null}
               </div>
               <div className="rc-links" role="group" aria-label={t.tools}>
                 <button type="button" className="link" disabled={busy} onClick={() => void run(() => del(`/api/sends/cards/${encodeURIComponent(id)}`), t.removed)}>{t.remove}</button>

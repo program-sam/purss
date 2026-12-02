@@ -8,9 +8,8 @@ import "./send.css";
 
 const t = app.send.card;
 
-/** The word for what the card is: an item's kind, or a source. */
-export function cardKindLabel(card: Pick<SendCardContent, "kind" | "itemKind">): string {
-  if (card.kind === "source") return app.send.kinds.source;
+/** The word for what the card is: the item's kind. */
+export function cardKindLabel(card: Pick<SendCardContent, "itemKind">): string {
   return (card.itemKind && (KIND_LABELS as Record<string, string | undefined>)[card.itemKind as ItemKind]) || KIND_LABELS.link;
 }
 

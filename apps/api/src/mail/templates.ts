@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { SendCardContent } from "@purss/domain";
 import type { Message } from "./mailer.ts";
 import { breakLinks } from "../services/send-text.ts";
@@ -232,6 +233,8 @@ export function testMail(to: string, opts: { origin: string }): Message {
 
 export type SentCardMail = {
   origin: string;
+  /** The product's website, on a hosted installation: PURSS in the footer links to it. Null where there is none (self-hosted). */
+  home: string | null;
   /** The link's token (in the address's fragment), and the scoped tokens of the opt-out and report pages. */
   token: string;
   optOutToken: string;
@@ -257,6 +260,9 @@ function hslHex(h: number, s: number, l: number): string {
 }
 
 const CARD_ICON_CID = "source-icon";
+/** The app icon in the header: a picture the message carries, shown by its `cid`, never loaded from anywhere. */
+const BRAND_ICON_CID = "brand-icon";
+const BRAND_ICON = readFileSync(new URL("../services/news-icon.png", import.meta.url)).toString("base64");
 
 /** The email of a send: the card, the sender's note, two equal buttons, and how to stop or report. Identical whoever the address belongs to. */
 export function sentCardMail(to: string, m: SentCardMail): Message {
@@ -274,7 +280,7 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
   const note = m.note ? breakLinks(m.note) : null;
   const source = m.card.source ? breakLinks(m.card.source.title) : null;
   const host = m.card.host ? breakLinks(m.card.host) : null;
-  const kindLabel = m.card.kind === "source" ? t.sourceKind : (m.card.itemKind && t.itemKinds[m.card.itemKind]) || t.itemKinds.link!;
+  const kindLabel = (m.card.itemKind && t.itemKinds[m.card.itemKind]) || t.itemKinds.link!;
 
   const text = [
     `${t.from}: ${t.fromLine(name, m.sender.address)}`,
@@ -283,7 +289,7 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
     `${t.openInApp(NAME)}:\n${link}`,
     ...(original ? [`${t.openOriginal}:\n${original}`] : []),
     ...(follow ? [`${t.follow}${source ? ` ${source}` : ""}:\n${follow}`] : []),
-    t.footer.sentWith(NAME),
+    `${t.footer.sentWith} ${NAME}${m.home ? `\n${m.home}` : ""}`,
     `${t.footer.stop}:\n${optOut}`,
     `${t.footer.report}:\n${report}`,
   ].join("\n\n") + "\n";
@@ -303,7 +309,7 @@ export function sentCardMail(to: string, m: SentCardMail): Message {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escape(t.previewText(name))}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eaf1fa"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:14px;border:1px solid #d5e1ef;font-family:${FONT}">
-<tr><td style="padding:20px 32px;background:${BRAND};border-radius:13px 13px 0 0"><span style="font-size:20px;font-weight:700;letter-spacing:2px;color:#ffffff">${NAME}</span> <span style="font-size:14px;color:#d6e6f8">${escape(t.eyebrow)}</span></td></tr>
+<tr><td style="padding:20px 32px;background:${BRAND};border-radius:13px 13px 0 0"><img src="cid:${BRAND_ICON_CID}" width="28" height="28" alt="" style="vertical-align:middle;width:28px;height:28px;border:0;margin-right:8px"><span style="font-size:20px;font-weight:700;letter-spacing:2px;color:#ffffff;vertical-align:middle">${NAME}</span> <span style="font-size:14px;color:#d6e6f8;vertical-align:middle">${escape(t.eyebrow)}</span></td></tr>
 <tr><td style="padding:28px 32px 8px">
 <p style="margin:0 0 ${note ? "16" : "24"}px;font-size:16px;line-height:1.5;color:${INK}"><b>${escape(name)}</b> <span style="color:${MUTED}">${escape(m.sender.address)}</span></p>
 ${note ? `<p style="margin:0 0 24px;padding:2px 0 2px 12px;border-left:3px solid ${BRAND};font-size:16px;line-height:1.55;color:${INK}">${escape(note)}</p>` : ""}
@@ -315,7 +321,7 @@ ${host ? `<p style="margin:0;font-size:13px;line-height:1.5;color:${MUTED}">${es
 </td></tr></table>
 ${buttons}
 </td></tr>
-<tr><td style="padding:8px 32px 24px"><p style="margin:0;font-size:12px;line-height:1.55;color:${MUTED}">${escape(t.footer.sentWith(NAME))} · <a href="${escape(optOut)}" style="color:${BRAND}">${escape(t.footer.stop)}</a> · <a href="${escape(report)}" style="color:${BRAND}">${escape(t.footer.report)}</a></p></td></tr>
+<tr><td style="padding:8px 32px 24px"><p style="margin:0;font-size:12px;line-height:1.55;color:${MUTED}">${escape(t.footer.sentWith)} ${m.home ? `<a href="${escape(m.home)}" style="color:${BRAND}">${NAME}</a>` : NAME} · <a href="${escape(optOut)}" style="color:${BRAND}">${escape(t.footer.stop)}</a> · <a href="${escape(report)}" style="color:${BRAND}">${escape(t.footer.report)}</a></p></td></tr>
 </table>
 </td></tr></table>
 </body></html>
@@ -323,7 +329,10 @@ ${buttons}
   const unsubscribe: Record<string, string> = m.oneClick ? { "List-Unsubscribe": `<${optOut}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {};
   return {
     to, subject: t.subject, text, html, replyTo: m.sender.address, messageId: m.messageId, headers: unsubscribe,
-    ...(m.iconPngBase64 ? { attachments: [{ cid: CARD_ICON_CID, contentType: "image/png", contentBase64: m.iconPngBase64 }] } : {}),
+    attachments: [
+      { cid: BRAND_ICON_CID, contentType: "image/png", contentBase64: BRAND_ICON },
+      ...(m.iconPngBase64 ? [{ cid: CARD_ICON_CID, contentType: "image/png", contentBase64: m.iconPngBase64 }] : []),
+    ],
   };
 }
 

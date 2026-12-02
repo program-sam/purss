@@ -165,14 +165,14 @@ test("a hostile archive's cards are cleaned and their addresses checked again; r
     sendCards: [
       card({}, 10), card({ url: "http://localhost:8940/x?key=abc" }, 5), card({ title: "\u202E" }), { ...card({}), sender: { name: "N", address: "not an address" } },
       { ...card({ title: "Old" }), expiresAt: "2001-01-01T00:00:00.000Z" },
-      // A card of a kind this server doesn't send (a file from before published pages stopped being sent, or from another server) is left out and counted; it doesn't stop the file.
-      card({ kind: "publication", curator: "Ada", targetKind: "basket", url: "https://example.org/p/shelf" }), card({ kind: "something-new" }),
+      // A card of a kind this server doesn't send (a file from before sources and published pages stopped being sent, or from another server) is left out and counted; it doesn't stop the file.
+      card({ kind: "publication", curator: "Ada", targetKind: "basket", url: "https://example.org/p/shelf" }), card({ kind: "source", itemKind: null, source: null, url: "https://example.org/", followAddress: "https://example.org/feed.xml" }), card({ kind: "something-new" }),
     ],
   });
   const result = applyImport(b.app, zed, stageImport(b.app, zed, doc).token);
   assert.deepEqual([result.created.sendPeople, result.created.sendCards], [1, 2]);
-  assert.equal(result.leftOut.sendCards, 5, "the cards of kinds that aren't sent are counted with the others that were left out");
-  assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM received_cards WHERE kind NOT IN ('item', 'source')")!.n, 0);
+  assert.equal(result.leftOut.sendCards, 6, "the cards of kinds that aren't sent are counted with the others that were left out");
+  assert.equal(b.app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM received_cards WHERE kind <> 'item'")!.n, 0);
   const rows = b.app.db.all<{ snapshot: string; sender_name: string; send_id: string | null }>("SELECT snapshot, sender_name, send_id FROM received_cards ORDER BY created_at, id");
   const [a, c] = rows.map((r) => JSON.parse(r.snapshot));
   assert.deepEqual([a.title, a.url, a.host, a.followAddress, a.publishedAt, a.summary.length <= 280], ["Title gnp.exe", "https://example.org/post", "example.org", null, null, true]);

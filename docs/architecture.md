@@ -233,7 +233,7 @@ normalised link, made with `secrets/feed-key`. The database holds a fingerprint 
 (`installation.feed_key_check`); when the file is lost, damaged or replaced, the API logs a warning at
 the next start and makes every private source's key again from its link file.
 
-**Send.** One person sends one thing (an item or a source of their own) to one email address
+**Send.** One person sends one thing (an item of their own) to one email address
 (`POST /api/sends`, `apps/api/src/services/sends.ts`). The same request again (its id and an HMAC of its content) is answered first, as it was, whatever has
 changed since; then accepting is one transaction that depends only on the sender: a
 confirmed, active, unpaused sender; a request id (another request under a used id is refused); a target projected on the server from the sender's own id by
@@ -446,7 +446,7 @@ picture, at most 96 px and 48 KB, for emails (mail programs can't show WebP reli
 (`isMailIcon`: size, signature, every chunk's checksum, the header's dimensions and the closing chunk) and keeps it in
 `source_icons.png` beside the icon. A new or changed icon replaces the PNG with the answer's (or clears it when the answer has none), an icon
 whose bytes did not change keeps the PNG it has or takes the answer's if it had none, and a PNG that fails the check never costs the
-icon. No route serves the PNG: it only goes into a Send email (`mailIcon`, for the owner's own source). A check
+icon. No route serves the PNG: it only goes into a Send email (`mailIcon`, for the owner's own source), beside the app icon (`services/news-icon.png`), which the email's header carries. A check
 that finds nothing keeps the stored icon. The web app loads the WebP from
 `/api/sources/:id/icon?v=<digest>`, which only the owning account can read; the response is
 cached privately and sent with a sandboxing CSP. Icons are re-derivable, so they (the PNG too) are not

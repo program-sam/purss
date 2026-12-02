@@ -1,7 +1,7 @@
 // Acceptance journey for Send, against the real API serving the built web app and a local SMTP server (no FreshRSS, worker or
-// network): a person sends an item, an Arabic item and a source to another account's address and an item to an address with no
-// account (the emails are read from the mail server), the receiver finds the three cards pinned in the bell and keeps one, looks up a source
-// from another and reports it, and blocks the sender from a card in Arabic, the link in an email shows its card at once (token out of the
+// network): a person sends two items and an Arabic item to another account's address and an item to an address with no
+// account (the emails are read from the mail server), the receiver finds the three cards pinned in the bell and keeps one, looks up an item's source
+// from its card and reports it, and blocks the sender from a card in Arabic, the link in an email shows its card at once (token out of the
 // address and kept in memory only, no referrer) signed out and signed in, an administrator reads the report, pauses and
 // resumes the sender, and clears a hold. A basket's Share offers only Publish and Copy published link. Every screen's text is compared with
 // the exact list of words it may show.
@@ -258,8 +258,8 @@ async function sendTo(page: Page, address: string, note: string | null, opts: { 
   await page.getByText(t.dialog.sent, { exact: true }).first().waitFor();
 }
 
-/** Open, from the bell, the card of the English item, the Arabic item or the source. */
-async function openCardOf(page: Page, which: "article" | "arabic" | "source"): Promise<void> {
+/** Open, from the bell, the card of the first English item, the Arabic item or the second English item. */
+async function openCardOf(page: Page, which: "article" | "arabic" | "second"): Promise<void> {
   const bell = page.getByRole("dialog", { name: copy.words.notifications });
   if (!(await bell.isVisible().catch(() => false))) await page.getByRole("button", { name: /^Notifications/ }).click();
   await bell.waitFor();
@@ -269,9 +269,8 @@ async function openCardOf(page: Page, which: "article" | "arabic" | "source"): P
     await entries.nth(i).click();
     const card = dialogNamed(page, t.received.title);
     await card.waitFor();
-    const kind = await card.locator(".sc-kind span").first().innerText();
     const title = await card.locator(".sc-title").innerText();
-    const here = which === "source" ? kind === t.kinds.source : which === "arabic" ? title === ARABIC_TITLE : kind !== t.kinds.source && title !== ARABIC_TITLE;
+    const here = which === "arabic" ? title === ARABIC_TITLE : which === "second" ? title === "Tidal flats part 2" : title === "Tidal flats part 1";
     if (here) return;
     await page.keyboard.press("Escape");
     await card.waitFor({ state: "hidden" });
@@ -382,20 +381,30 @@ async function main(): Promise<void> {
     await sendTo(ann.page, BEN, ARABIC_NOTE, { shot: "03-send-dialog-arabic" });
     step("an item and a note in Arabic are sent like any other");
 
-    // A source, with a double tap on Send: one request.
-    await ann.page.goto(`${origin}/app/s/${seed.sourceId}`);
-    await ann.page.getByRole("button", { name: new RegExp(`^${esc(copy.pages.listing.manage)}`) }).first().click();
-    await ann.page.getByRole("menuitem", { name: t.share.menu, exact: true }).click();
-    await dialogNamed(ann.page, t.share.title).waitFor();
-    await visible(dialogNamed(ann.page, t.share.title), "share-source", [t.share.title, t.share.sendTitle, t.share.sendButton, t.share.copyTitle.original, t.share.copyButton]);
-    await shoot(ann.page, "04-share-source");
+    // A second item, from the same source, with a double tap on Send: one request.
+    await shareItem(ann.page, seed.sourceId, "Tidal flats part 2");
     await openSend(ann.page);
     const before = posts.length;
     await dialogNamed(ann.page, t.dialog.title).getByRole("combobox").fill(BEN);
     await dialogNamed(ann.page, t.dialog.title).getByRole("button", { name: t.dialog.send, exact: true }).dblclick();
     await dialogNamed(ann.page, t.dialog.title).waitFor({ state: "hidden" });
     assert.equal(posts.length - before, 1, "a double tap on Send is one request");
-    step("Share is in a source's Manage menu; a double tap on Send sends once");
+    step("a double tap on Send sends once");
+
+    // A source is not sent: its Share, in its Manage menu, is only Copy original link (its website).
+    await ann.page.goto(`${origin}/app/s/${seed.sourceId}`);
+    await ann.page.getByRole("button", { name: new RegExp(`^${esc(copy.pages.listing.manage)}`) }).first().click();
+    await ann.page.getByRole("menuitem", { name: t.share.menu, exact: true }).click();
+    const sourceShare = dialogNamed(ann.page, t.share.title);
+    await sourceShare.waitFor();
+    await visible(sourceShare, "share-source", [t.share.title, t.share.copyTitle.original, t.share.copyButton]);
+    assert.equal(await sourceShare.getByRole("button", { name: t.share.sendButton, exact: true }).count(), 0, "a source is not sent");
+    await sourceShare.getByRole("button", { name: t.share.copyButton, exact: true }).click();
+    await ann.page.getByText(t.share.copied, { exact: true }).first().waitFor();
+    assert.equal(await ann.page.evaluate(() => (window as unknown as { copied: string }).copied), "https://sediment.example.org/", "Copy copies the source's website");
+    await shoot(ann.page, "04-share-source");
+    await ann.page.keyboard.press("Escape");
+    step("a source's Share is only Copy original link: it is not sent");
 
     // A published basket: Share offers Manage and Copy published link, and nothing to send.
     await ann.page.goto(`${origin}/app/b/${seed.basketId}`);
@@ -462,6 +471,8 @@ async function main(): Promise<void> {
 
     // A private source can't be sent, and says why.
     assert.equal((await getJson(ann.page, `/api/sends/targets/item/${seed.privateItem}`)).blocked, "private");
+    // Only an item is sent: a source is not a kind.
+    assert.equal(await ann.page.evaluate(async (id) => (await fetch(`/api/sends/targets/source/${id}`)).status, seed.sourceId), 400);
     // A published page isn't a kind of thing that is sent.
     assert.equal(await ann.page.evaluate(async (id) => (await fetch(`/api/sends/targets/publication/${id}`)).status, seed.basketId), 400);
 
@@ -528,7 +539,7 @@ async function main(): Promise<void> {
     assert.equal(await bell.locator(".notif-list.pinned").getAttribute("aria-label"), copy.shell.notifications.sentWaiting, "the group is named for assistive technology");
     assert.equal(await bell.getByText(copy.shell.notifications.sentWaiting).count(), 0, "and has no heading of words");
     const waiting = await bell.locator(".notif-list.pinned li").allInnerTexts();
-    for (const [type, body] of [["article", "Tidal flats part 1"], ["article", ARABIC_TITLE], ["source", seed.sourceTitle]] as const) {
+    for (const [type, body] of [["article", "Tidal flats part 1"], ["article", ARABIC_TITLE], ["article", "Tidal flats part 2"]] as const) {
       assert.ok(waiting.some((entry) => entry.includes(serverCopy.send.notification.title("Ann Archer", type)) && entry.includes(body)), `a card says "${serverCopy.send.notification.title("Ann Archer", type)}" and the full title ${body}`);
     }
     await shoot(ben.page, "08-bell-cards");
@@ -574,18 +585,20 @@ async function main(): Promise<void> {
     });
     step("Keep on a card asks for a basket and keeps the link there");
 
-    // The source's card: Follow opens the ordinary lookup for its address, and a report.
-    await openCardOf(ben.page, "source");
-    await card.getByRole("button", { name: copy.words.follow, exact: true }).waitFor();
-    await shoot(ben.page, "11-card-source");
-    await card.getByRole("button", { name: copy.words.follow, exact: true }).click();
+    // An item's card: its source's name follows the source through the ordinary lookup; then a report.
+    await openCardOf(ben.page, "second");
+    const sourceName = card.getByRole("button", { name: seed.sourceTitle, exact: true });
+    await sourceName.waitFor();
+    assert.equal(await card.getByRole("button", { name: copy.words.follow, exact: true }).count(), 0, "there is no Follow button: a card is an item, and its source is found from its name");
+    await shoot(ben.page, "11-card-source-name");
+    await sourceName.click();
     const add = dialogNamed(ben.page, copy.words.addSource);
     await add.waitFor();
     assert.match(await add.getByRole("textbox").first().inputValue(), /^https:\/\/example\.org\/feed\/[a-z0-9]+\.xml$/, "the source's address is filled in");
     await ben.page.waitForTimeout(500);
     await shoot(ben.page, "12-card-follow-lookup");
     await ben.page.keyboard.press("Escape");
-    await openCardOf(ben.page, "source");
+    await openCardOf(ben.page, "second");
     await card.getByRole("button", { name: t.received.report, exact: true }).click();
     assert.equal(await card.getByRole("radio").count(), 5, "five reasons");
     assert.equal(await card.getByText(REPORT_REASON_LABELS.copyright, { exact: true }).count(), 0, "copyright is not among them: what is sent is a link");
@@ -595,7 +608,7 @@ async function main(): Promise<void> {
     await shoot(ben.page, "13-card-report");
     await card.getByRole("button", { name: t.received.reportForm.submit }).click();
     await ben.page.getByText(t.received.reportForm.done).first().waitFor();
-    step("a source's card follows through the ordinary lookup; Report sends the card to the administrators");
+    step("an item's card follows its source through the ordinary lookup from the source's name; Report sends the card to the administrators");
 
     // The card in Arabic reads right to left, then block the sender from it.
     await openCardOf(ben.page, "arabic");

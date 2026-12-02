@@ -47,7 +47,7 @@ test("C2: the same request again is answered as before after a pause, a hold or 
   assert.deepEqual([again.status, again.text], [200, first.text], "limited, paused and held, the same request is still answered as it was");
   const spelled = await b.api(ada.session, "POST", "/api/sends", { ...body, address: "  Ben@Example.org  ", extra: "not part of a send" });
   assert.equal(spelled.status, 200, "and so is the same request spelled differently, or with something added");
-  for (const other of [{ address: "dee@example.org" }, { note: "Another note" }, { targetId: library(b.app, ada).itemIds[1]! }, { kind: "source" }, { note: null }]) {
+  for (const other of [{ address: "dee@example.org" }, { note: "Another note" }, { targetId: library(b.app, ada).itemIds[1]! }, { note: null }]) {
     const r = await b.api(ada.session, "POST", "/api/sends", { ...body, ...other });
     assert.deepEqual([r.status, r.json.error.message], [409, errors.requestChanged], JSON.stringify(other));
   }
@@ -107,32 +107,41 @@ test("C5: a word that could be read as an address is broken the way it is detect
   for (const plain of ["Tidal flats and sediment", "Version 2.0 and U.S.A. e.g. fine", "Part 3: the return", "5.5 million", "Ratio 3:1 at 12:30", "10:30:15", "1:2:3:4"]) assert.equal(breakLinks(plain), plain, plain);
 });
 
-test("C13: a source's Open original falls back to its public feed; Follow is a public http(s) feed, or a bridged source's own page; nothing is guessed", async (t) => {
+test("C13: an item's card follows its source by a public http(s) feed, or by a bridged source's own page; nothing is guessed, and the item is still sent when there is nothing to follow", async (t) => {
   const b = await bootSend();
   t.after(b.close);
   const ada = person(b.app, { name: "Ada" });
-  const card = async (sourceId: string) => (await b.api(ada.session, "GET", `/api/sends/targets/source/${sourceId}`)).json;
-  const make = (title: string, feed: string | null, site: string | null) => {
-    const id = makeSource(b.app, ada, title, `feed/${title}`);
-    b.app.db.run("UPDATE sources SET feed_url = ?, site_url = ? WHERE id = ?", feed, site, id);
-    return id;
+  const card = async (title: string, feed: string, site: string | null) => {
+    const lib = library(b.app, ada, { title, feed });
+    b.app.db.run("UPDATE sources SET feed_url = ?, site_url = ? WHERE id = ?", feed, site, lib.sourceId);
+    return (await b.api(ada.session, "GET", `/api/sends/targets/item/${lib.itemIds[0]}`)).json;
   };
-  const feedOnly = await card(make("Feed only", "https://example.org/feed.xml", null));
-  assert.deepEqual([feedOnly.sendable, feedOnly.card.url, feedOnly.card.followAddress], [true, "https://example.org/feed.xml", "https://example.org/feed.xml"], "Open original is the safe feed address when there is no site");
-  const both = await card(make("Both", "https://example.org/feed.xml", "https://example.org/"));
-  assert.deepEqual([both.card.url, both.card.followAddress], ["https://example.org/", "https://example.org/feed.xml"]);
-  const keyed = await card(make("Keyed", "https://example.org/feed.xml?token=abc", "https://example.org/"));
-  assert.deepEqual([keyed.card.url, keyed.card.followAddress], ["https://example.org/", null], "a feed that carries a key is no Follow, and the site is not guessed in its place");
-  const bridged = await card(make("Bridged", "bridge:telegram/durov", "https://t.me/durov"));
-  assert.deepEqual([bridged.card.url, bridged.card.followAddress], ["https://t.me/durov", "https://t.me/durov"], "a bridged source's page maps to its descriptor");
-  const mismatch = await card(make("Mismatch", "bridge:telegram/durov", "https://t.me/someoneelse"));
-  assert.deepEqual([mismatch.card.url, mismatch.card.followAddress], ["https://t.me/someoneelse", null], "a page that maps to another source is no way to follow this one");
-  const unmapped = await card(make("Unmapped", "bridge:telegram/durov", "https://example.org/about"));
-  assert.deepEqual([unmapped.card.url, unmapped.card.followAddress], ["https://example.org/about", null]);
-  const descriptorOnly = await card(make("Descriptor", "bridge:telegram/durov", null));
-  assert.deepEqual([descriptorOnly.sendable, descriptorOnly.blocked], [false, "no_public_link"], "a descriptor is never an address");
-  const local = await card(make("Local", "http://192.168.0.2/feed", null));
-  assert.equal(local.blocked, "no_public_link");
+  const feedOnly = await card("Feed only", "https://example.org/feed.xml", null);
+  assert.deepEqual([feedOnly.sendable, feedOnly.card.followAddress], [true, "https://example.org/feed.xml"]);
+  const both = await card("Both", "https://example.org/feed.xml", "https://example.org/");
+  assert.equal(both.card.followAddress, "https://example.org/feed.xml");
+  const keyed = await card("Keyed", "https://example.org/feed.xml?token=abc", "https://example.org/");
+  assert.deepEqual([keyed.sendable, keyed.card.followAddress], [true, null], "a feed that carries a key is no Follow, and the site is not guessed in its place");
+  const bridged = await card("Bridged", "bridge:telegram/durov", "https://t.me/durov");
+  assert.equal(bridged.card.followAddress, "https://t.me/durov", "a bridged source's page maps to its descriptor");
+  const mismatch = await card("Mismatch", "bridge:telegram/durov", "https://t.me/someoneelse");
+  assert.equal(mismatch.card.followAddress, null, "a page that maps to another source is no way to follow this one");
+  const unmapped = await card("Unmapped", "bridge:telegram/durov", "https://example.org/about");
+  assert.equal(unmapped.card.followAddress, null);
+  const descriptorOnly = await card("Descriptor", "bridge:telegram/durov", null);
+  assert.deepEqual([descriptorOnly.sendable, descriptorOnly.card.followAddress], [true, null], "a descriptor is never an address: nothing to follow, the item is still sent");
+  assert.ok(!JSON.stringify(descriptorOnly).includes("bridge:"));
+  const local = await card("Local", "http://192.168.0.2/feed", null);
+  assert.deepEqual([local.sendable, local.card.followAddress], [true, null]);
+  setSendHold(b.app, "restore");
+  assert.equal((await b.api(ada.session, "GET", "/api/sends/status")).json.unavailable, "hold");
+
+  const off = await bootSend({ PURSS_SEND: "off" });
+  t.after(off.close);
+  assert.equal((await off.api(person(off.app).session, "GET", "/api/sends/status")).json.unavailable, "off");
+  const nomail = await bootSend({ PURSS_SMTP_HOST: "", PURSS_MAIL_FROM: "" }, { transport: "none" });
+  t.after(nomail.close);
+  assert.equal((await nomail.api(person(nomail.app).session, "GET", "/api/sends/status")).json.unavailable, "no_mail");
 });
 
 // ---------------------------------------------------------------------------------------------------- the opt-out and report pages

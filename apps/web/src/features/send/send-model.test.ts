@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { copyRow, highlightedRow, moveHighlight, stepActive, withoutBlock, withoutPerson, cardAction, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
+import { copyRow, highlightedRow, moveHighlight, stepActive, withoutBlock, withoutPerson, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -48,7 +48,7 @@ test("a request id has the server's shape, is new each time, and is kept for the
   assert.equal(requestIdFor(first, fp, make).id, first.id, "a double tap or a retry is the same send");
   const changed = requestIdFor(first, sendFingerprint({ kind: "item", targetId: "itm_1", address: "ann@example.org", note: "hello" }), make);
   assert.notEqual(changed.id, first.id, "a changed note is another send");
-  assert.notEqual(requestIdFor(first, sendFingerprint({ kind: "source", targetId: "itm_1", address: "ann@example.org", note: "hi" }), make).id, first.id);
+  assert.notEqual(requestIdFor(first, sendFingerprint({ kind: "item", targetId: "itm_2", address: "ann@example.org", note: "hi" }), make).id, first.id, "another item is another send");
 });
 
 test("only one email address in shape opens Send", () => {
@@ -129,16 +129,8 @@ test("the note says how many characters are left only in its last twenty", () =>
 
 const card = (over: Partial<SendCardContent>): SendCardContent => ({ kind: "item", title: "A title", summary: null, itemKind: "article", url: "https://example.org/a", host: "example.org", source: null, followAddress: null, publishedAt: null, ...over });
 
-test("a card offers Keep for an item and Follow for a source, and only what it has an address for", () => {
-  assert.equal(cardAction(card({})), "keep");
-  assert.equal(cardAction(card({ kind: "source", url: "https://example.org", followAddress: "https://example.org/feed.xml" })), "follow");
-  assert.equal(cardAction(card({ kind: "source", url: "https://example.org", followAddress: null })), null, "a source with no feed has nothing to follow");
-  assert.equal(cardAction(card({ url: null })), null);
-});
-
-test("what a card's buttons open is the ordinary dialog, made from the card in memory, however long its address is", () => {
+test("what a card's buttons open (Keep, and its source's name following the source) is the ordinary dialog, made from the card in memory, however long its address is", () => {
   assert.deepEqual(cardOpens(card({}), "main"), { kind: "keep-page", url: "https://example.org/a", title: "A title" });
-  assert.deepEqual(cardOpens(card({ kind: "source", followAddress: "https://example.org/feed.xml" }), "main"), { kind: "add-source", url: "https://example.org/feed.xml", entry: "shared-link", lookup: true });
   const long = `https://example.org/${"é".repeat(2000)}`;
   assert.deepEqual(cardOpens(card({ url: long, title: "T".repeat(500) }), "main"), { kind: "keep-page", url: long, title: "T".repeat(300) }, "a long address is not dropped: nothing is made into an address of this page");
   const encoded = `https://example.org/${"%C3%A9".repeat(400)}`;
@@ -146,7 +138,7 @@ test("what a card's buttons open is the ordinary dialog, made from the card in m
   assert.deepEqual(cardOpens(card({ followAddress: "https://example.org/feed.xml" }), "source"), { kind: "add-source", url: "https://example.org/feed.xml", entry: "shared-link", lookup: true }, "an item's source name follows its source");
   assert.equal(cardOpens(card({}), "source"), null, "an item whose source can't be followed has nothing to open from it");
   assert.equal(cardOpens(card({ url: null }), "main"), null);
-  assert.equal(cardOpens(card({ kind: "source", followAddress: null }), "main"), null);
+  assert.equal(cardOpens(card({ followAddress: "https://example.org/feed.xml", url: null }), "main"), null, "the source's feed is not the item's address: with none of its own, Keep has nothing to open");
 });
 
 test("the bell puts the cards that wait first and keeps each group's order", () => {
@@ -168,11 +160,10 @@ test("Settings keeps the way to forget an address and to unblock a sender when t
   assert.deepEqual(settingsParts({ unavailable: undefined, remember: true, people: 1, blocks: 0 }), { toggles: true, addresses: true, blocked: true }, "unknown yet counts as available");
 });
 
-test("the page a link opens always offers what the card allows: Keep or Follow, and following an item's source, signed in as a dialog and signed out as plain sign-in", () => {
+test("the page a link opens offers Keep, and following an item's source, signed in as a dialog and signed out as plain sign-in", () => {
   const item = card({ followAddress: "https://example.org/feed.xml" });
-  assert.deepEqual(pageActions(item, true), { main: { action: "keep", how: "dialog" }, source: "dialog" });
-  assert.deepEqual(pageActions(item, false), { main: { action: "keep", how: "sign-in" }, source: "sign-in" }, "signed out it keeps its second action: following the source, through sign-in");
-  assert.deepEqual(pageActions(card({}), false), { main: { action: "keep", how: "sign-in" }, source: null }, "an item whose source can't be followed has no second action");
-  assert.deepEqual(pageActions(card({ kind: "source", followAddress: "https://example.org/feed.xml" }), false), { main: { action: "follow", how: "sign-in" }, source: null }, "a source's one action is Follow");
-  assert.deepEqual(pageActions(card({ url: null }), true), { main: null, source: null }, "nothing to open");
+  assert.deepEqual(pageActions(item, true), { keep: "dialog", source: "dialog" });
+  assert.deepEqual(pageActions(item, false), { keep: "sign-in", source: "sign-in" }, "signed out it keeps its second action: following the source, through sign-in");
+  assert.deepEqual(pageActions(card({}), false), { keep: "sign-in", source: null }, "an item whose source can't be followed has no second action");
+  assert.deepEqual(pageActions(card({ url: null }), true), { keep: null, source: null }, "nothing to open");
 });

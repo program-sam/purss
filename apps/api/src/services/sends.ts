@@ -1,5 +1,5 @@
 import { SEND_NOTE_MAX, SEND_PEOPLE_MAX, newId, sendRequestSchema } from "@purss/domain";
-import type { SendAnswer, SendKind, SendPeopleDTO, SendStatusDTO, SendabilityDTO, SendUnavailable } from "@purss/domain";
+import type { SendAnswer, SendPeopleDTO, SendStatusDTO, SendabilityDTO, SendUnavailable } from "@purss/domain";
 import type { App, Principal } from "../app.ts";
 import { HttpError, addSeconds, badRequest, conflict, gone, nowIso, parse, rateLimit } from "../http.ts";
 import { sentCardMail } from "../mail/templates.ts";
@@ -7,6 +7,7 @@ import { sealMail } from "../mail/mailer.ts";
 import { randomToken, sha256 } from "../secrets.ts";
 import { getPreferences, setPreferences } from "./preferences.ts";
 import { mailIcon } from "./icons.ts";
+import { productHome } from "./public-pages.ts";
 import { assertDiskRoom } from "./storage.ts";
 import { recipientKey, requestFingerprint, scopedToken, sendOff } from "./send-keys.ts";
 import { SEND_KEEP_DAYS, sendLimitsOf, sendUse, windowStart } from "./send-limits.ts";
@@ -55,8 +56,8 @@ const blockedMessage: Record<Extract<Sendable, { ok: false }>["blocked"], string
 };
 
 /** Whether the person's own thing can be sent, and exactly what would go. */
-export function sendabilityOf(app: App, p: Principal, kind: SendKind, id: string): SendabilityDTO {
-  const s = sendability(app, p.accountId, kind, id);
+export function sendabilityOf(app: App, p: Principal, id: string): SendabilityDTO {
+  const s = sendability(app, p.accountId, id);
   return s.ok ? { sendable: true, blocked: null, card: s.card } : { sendable: false, blocked: s.blocked, card: null };
 }
 
@@ -142,7 +143,7 @@ export function acceptSend(app: App, p: Principal, body: unknown): SendAnswer {
       if (prior.fingerprint === fingerprint) return "ok";
       throw conflict(server.send.errors.requestChanged);
     }
-    const target = sendability(app, p.accountId, input.kind, input.targetId);
+    const target = sendability(app, p.accountId, input.targetId);
     if (!target.ok) throw new HttpError(target.blocked === "gone" ? 404 : 409, `send_${target.blocked}`, blockedMessage[target.blocked]);
 
     const limits = sendLimitsOf(app, p.accountId);
@@ -161,7 +162,7 @@ export function acceptSend(app: App, p: Principal, body: unknown): SendAnswer {
     const now = nowIso();
     const origin = app.config.publicOrigin;
     const message = sentCardMail(address, {
-      origin, token, optOutToken: scopedToken(app, "optout", recipient, id), reportToken: scopedToken(app, "report", recipient, id),
+      origin, home: productHome(app), token, optOutToken: scopedToken(app, "optout", recipient, id), reportToken: scopedToken(app, "report", recipient, id),
       card: target.card, sender, note, iconPngBase64: iconPng(app, p.accountId, target.sourceId),
       oneClick: app.config.send.oneClick && origin.startsWith("https://"), messageId: `<send-${id}@${new URL(origin).hostname}>`,
     });

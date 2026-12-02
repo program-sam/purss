@@ -4,9 +4,6 @@ export const send = {
   // A browser or desktop alert for something sent, without titles in notifications
   alert: { anonymous: "Someone sent you something" },
 
-  // The words that name the thing sent, in each kind of card
-  kinds: { source: "Source" },
-
   // Share: one chooser for Send (private), Publish (public) and Copy link. Each row is its title and one button; why a row can't be used is its button's tooltip.
   share: {
     menu: "Share",
@@ -100,9 +97,7 @@ export const send = {
     tryAgain: "Try again",
     openOriginal: "Open original",
     keep: "Keep",
-    follow: "Follow",
     signInToKeep: "Sign in to keep",
-    signInToFollow: "Sign in to follow",
     signInToFollowSource: "Sign in to follow its source",
     signedOutHint: "Sign in, then open the link in the email again.",
     brand: "PURSS",

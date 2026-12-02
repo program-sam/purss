@@ -53,7 +53,7 @@ type ArchiveCard = { card: ArchivedCardContent; sender: { name: string; address:
 
 /** The card as an archive gave it, cleaned again, with every address checked again: a file is untrusted. Null when there is nothing safe to show, or its kind isn't one this server sends. */
 function cleanedCard(c: ArchivedCardContent): SendCardContent | null {
-  if (c.kind !== "item" && c.kind !== "source") return null;
+  if (c.kind !== "item") return null;
   const title = cleanText(c.title, 200);
   if (!title) return null;
   const url = sendableLink(c.url);

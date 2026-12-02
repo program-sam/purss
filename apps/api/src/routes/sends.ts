@@ -19,7 +19,7 @@ export function sendsRouter(): Router<Ctx> {
 
   // ---- the sender
   r.get("/api/sends/status", (_req, ctx) => sendStatus(ctx.app, requirePrincipal(ctx)));
-  r.get("/api/sends/targets/:kind/:id", (req, ctx) => sendabilityOf(ctx.app, requirePrincipal(ctx), parse(z.enum(SEND_KINDS), req.params.kind), req.params.id!));
+  r.get("/api/sends/targets/:kind/:id", (req, ctx) => { parse(z.enum(SEND_KINDS), req.params.kind); return sendabilityOf(ctx.app, requirePrincipal(ctx), req.params.id!); });
   r.post("/api/sends", (req, ctx) => acceptSend(ctx.app, requirePrincipal(ctx), req.body));
   r.get("/api/sends/people", (_req, ctx) => listPeople(ctx.app, requirePrincipal(ctx)));
   r.put("/api/sends/people/remember", (req, ctx) => setRemember(ctx.app, requirePrincipal(ctx), parse(sendRememberSchema, req.body).remember));

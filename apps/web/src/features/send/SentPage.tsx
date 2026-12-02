@@ -87,12 +87,11 @@ function SentFor({ token }: { token: string | null }) {
                 <SendCard card={shown.card} headingLevel={2} onSource={offered?.source === "dialog" ? () => open("source") : undefined} />
                 <div className="sp-acts">
                   {url ? <a className="btn" href={url} target="_blank" rel="noopener noreferrer">{t.openOriginal}<Icon name="ext" size="sm" /></a> : null}
-                  {offered?.main ? (offered.main.how === "dialog"
-                    ? <Button variant="primary" aria-haspopup="dialog" onClick={() => open("main")}>{offered.main.action === "follow" ? t.follow : t.keep}</Button>
-                    : <a className="btn primary" href={inApp("/signin")}>{offered.main.action === "follow" ? t.signInToFollow : t.signInToKeep}</a>) : null}
+                  {offered?.keep === "dialog" ? <Button variant="primary" aria-haspopup="dialog" onClick={() => open("main")}>{t.keep}</Button> : null}
+                  {offered?.keep === "sign-in" ? <a className="btn primary" href={inApp("/signin")}>{t.signInToKeep}</a> : null}
                   {offered?.source === "sign-in" ? <a className="btn sp-more" href={inApp("/signin")}>{t.signInToFollowSource}</a> : null}
                 </div>
-                {!signedIn && (offered?.main || offered?.source) ? <p className="fine">{t.signedOutHint}</p> : null}
+                {!signedIn && (offered?.keep || offered?.source) ? <p className="fine">{t.signedOutHint}</p> : null}
               </>
             ) : null}
           </div>
