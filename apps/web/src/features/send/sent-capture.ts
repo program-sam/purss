@@ -6,7 +6,8 @@
  * read it on `popstate`, so the same scrubbing listens in the capture phase, ahead of every listener the app adds later. The token is kept
  * in memory only: never in the address, the history entry's state, storage, a query, `next` or an error. A link therefore works in the tab it
  * was opened in, and only for the entry that opened it: a reload, or going Back or Forward (even between two links opened in one tab, which are
- * both /app/sent), finds no token. Leaving the page by a navigation of the app ends it too (the route's `onLeave`).
+ * both /app/sent), finds no token. Leaving the page by a navigation of the app ends it too (the route's `onLeave`), and so does the page being
+ * hidden or restored from the browser's back-forward cache, which brings a page back as it was, with no `popstate` and no route change.
  */
 
 /** What the server issues: 32 random bytes in base64url. */
@@ -49,7 +50,7 @@ export function createTokenHolder() {
 export type CaptureWindow = {
   location: SentLocation;
   history: { state: unknown; replaceState(state: unknown, title: string, url: string): void };
-  addEventListener(type: string, listener: () => void, capture?: boolean): void;
+  addEventListener(type: string, listener: (event?: { persisted?: boolean }) => void, capture?: boolean): void;
 };
 
 /**
@@ -73,6 +74,10 @@ export function installCapture(win: CaptureWindow, o: { sentPath: string; holder
   // In the capture phase, so they run before the router's own popstate listener, which is added later and reads the address.
   win.addEventListener("popstate", () => { if (!take() && !fresh) o.holder.clear(); }, true);
   win.addEventListener("hashchange", take, true);
+  // The back-forward cache keeps a page, its memory and its card, and brings it back untouched: nothing else tells it. Hiding the page ends the link, and so does a
+  // restore (a normal load also fires `pageshow`, with `persisted` false, and keeps the link it was just opened with).
+  win.addEventListener("pagehide", () => o.holder.clear());
+  win.addEventListener("pageshow", (e) => { if (e?.persisted) o.holder.clear(); });
   o.start();
 }
 

@@ -10,17 +10,20 @@
 /** The part of a BroadcastChannel this uses. */
 export type SessionPort = { postMessage(data: unknown): void; onmessage: ((e: MessageEvent) => void) | null; close(): void };
 
+/** How a tab learned of a change of account: from its own session answer, or from another tab's announcement. */
+export type ChangeOrigin = "local" | "other";
+
 export function createSessionSync(open: () => SessionPort | null) {
   /** undefined: this tab hasn't learned who is signed in yet. */
   let known: string | null | undefined;
-  const listeners = new Set<(account: string | null) => void>();
+  const listeners = new Set<(account: string | null, origin: ChangeOrigin) => void>();
   let port: SessionPort | null | undefined;
   /** Learn who is signed in. A change from an identity this tab knew (nobody is one) runs the listeners, once: the announcement and the tab's own answer then agree. */
-  const learned = (account: string | null) => {
+  const learned = (account: string | null, origin: ChangeOrigin) => {
     const before = known;
     known = account;
     if (before === undefined || before === account) return;
-    for (const fn of listeners) fn(account);
+    for (const fn of listeners) fn(account, origin);
   };
   const channel = (): SessionPort | null => {
     if (port !== undefined) return port;
@@ -32,7 +35,7 @@ export function createSessionSync(open: () => SessionPort | null) {
         const account = (data as { account: unknown }).account;
         if (account !== null && typeof account !== "string") return;
         // A tab that hasn't learned who is signed in has nothing to change: its own first answer comes first.
-        if (known !== undefined) learned(account);
+        if (known !== undefined) learned(account, "other");
       };
     }
     return port;
@@ -40,11 +43,11 @@ export function createSessionSync(open: () => SessionPort | null) {
   return {
     /** This tab learned who is signed in (null: nobody): remember it and tell the other tabs. */
     seen(account: string | null): void {
-      learned(account);
+      learned(account, "local");
       channel()?.postMessage({ account });
     },
-    /** Another tab is signed in as someone else, or out. Returns the function that stops listening. */
-    onChange(fn: (account: string | null) => void): () => void {
+    /** The account changed (someone else is signed in, or no one), as `origin` tells. Returns the function that stops listening. */
+    onChange(fn: (account: string | null, origin: ChangeOrigin) => void): () => void {
       channel();
       listeners.add(fn);
       return () => { listeners.delete(fn); };

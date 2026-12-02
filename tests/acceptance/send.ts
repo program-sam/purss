@@ -1298,6 +1298,38 @@ async function main(): Promise<void> {
       assert.equal(problems.join("; "), "");
     });
 
+    await scenario("N1: a page restored from the browser's back-forward cache (navigate to another document and Back) shows no card and no sender, and asks for no preview", async () => {
+      // Playwright turns the back-forward cache off by default; this browser has it on.
+      const cached = await chromium.launch({ ignoreDefaultArgs: ["--disable-back-forward-cache"], args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`, "--enable-features=BackForwardCache"] });
+      try {
+        const context = await cached.newContext({ viewport: { width: 1280, height: 860 }, locale: "en-GB" });
+        const page = await context.newPage();
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Page.enable");
+        const notRestored: string[] = [];
+        cdp.on("Page.backForwardCacheNotUsed", (e) => { notRestored.push(JSON.stringify(e.notRestoredExplanations.map((x: { reason: string }) => x.reason))); });
+        const previews: number[] = [];
+        page.on("request", (r) => { if (r.url().includes("/api/sends/preview")) previews.push(Date.now()); });
+        await page.goto(`${origin}/app/sent#${token}`);
+        await page.getByText(ENGLISH_NOTE).waitFor();
+        await page.evaluate(() => {
+          const w = window as unknown as { __sameDocument: string; __persisted?: boolean };
+          w.__sameDocument = "kept";
+          window.addEventListener("pageshow", (e) => { w.__persisted = e.persisted; });
+        });
+        const asked = previews.length;
+        await page.goto(`${origin}/app/signin`);
+        await page.goBack();
+        await waitFor("the page to come back", async () => (await page.evaluate(() => (window as unknown as { __sameDocument?: string }).__sameDocument)) !== undefined || notRestored.length > 0, 10_000);
+        const restored = await page.evaluate(() => (window as unknown as { __persisted?: boolean }).__persisted === true && (window as unknown as { __sameDocument?: string }).__sameDocument === "kept");
+        assert.ok(restored, `the page was not restored from the back-forward cache, so this proves nothing: ${notRestored.join(" ")}`);
+        await page.getByText(t.page.noLink).waitFor({ timeout: 10_000 });
+        assert.equal(await page.getByText(ENGLISH_NOTE).count(), 0, "the card is not shown");
+        assert.equal(await page.getByText("Ann Archer").count() + (await page.getByText(ANN).count()), 0, "nor the sender's name or address");
+        assert.equal(previews.length, asked, "and no preview was asked for");
+      } finally { await cached.close(); }
+    });
+
     await scenario("F6: the remembered addresses (in a scrollable box, each with ×), Forget all and Unblock stay in Settings when Send is off or email isn't set up", async () => {
       await stopApi();
       {

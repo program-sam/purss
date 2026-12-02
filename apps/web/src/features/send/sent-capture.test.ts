@@ -46,14 +46,16 @@ test("a token is held in memory and announced; the account changing, or the tab 
 });
 
 /** A window that fires capture-phase listeners before the others, in the order they were added, like a browser does at its target. */
-function fakeWindow(url: string, state: unknown = null): CaptureWindow & { navigate: (hash: string, order?: readonly ("popstate" | "hashchange")[]) => void; seen: string[]; replaced: string[]; listen: (type: string, fn: () => void) => void; goTo: (url: string, state: unknown) => void } {
+function fakeWindow(url: string, state: unknown = null): CaptureWindow & { navigate: (hash: string, order?: readonly ("popstate" | "hashchange")[]) => void; seen: string[]; replaced: string[]; listen: (type: string, fn: () => void) => void; dispatch: (type: string, event?: { persisted?: boolean }) => void; goTo: (url: string, state: unknown) => void } {
   const at = new URL(url, "http://purss.test");
-  const listeners: { type: string; fn: () => void; capture: boolean }[] = [];
+  const listeners: { type: string; fn: (event?: { persisted?: boolean }) => void; capture: boolean }[] = [];
   const fire = (order: readonly string[] = ["popstate", "hashchange"]) => { for (const type of order) for (const capture of [true, false]) for (const l of listeners) if (l.type === type && l.capture === capture) l.fn(); };
   const w = {
     location: { pathname: at.pathname, search: at.search, hash: at.hash },
     history: { state, replaceState(next: unknown, _title: string, address: string) { w.replaced.push(address); w.history.state = next; const u = new URL(address, "http://purss.test"); w.location.pathname = u.pathname; w.location.search = u.search; w.location.hash = u.hash; } },
-    addEventListener(type: string, fn: () => void, capture?: boolean) { listeners.push({ type, fn, capture: !!capture }); },
+    addEventListener(type: string, fn: (event?: { persisted?: boolean }) => void, capture?: boolean) { listeners.push({ type, fn, capture: !!capture }); },
+    /** Any other event, such as pagehide or pageshow. */
+    dispatch(type: string, event?: { persisted?: boolean }) { for (const l of listeners) if (l.type === type) l.fn(event); },
     listen(type: string, fn: () => void) { listeners.push({ type, fn, capture: false }); },
     seen: [] as string[],
     replaced: [] as string[],
@@ -152,4 +154,26 @@ test("going Back or Forward to another page forgets the token too, and a popstat
   assert.equal(holder.get(), null);
   win.goTo(`/app/sent#${OTHER}`, null);
   assert.equal(holder.get(), OTHER, "a traversal that arrives with a link (a history entry that still has one) is that link");
+});
+
+test("a page restored from the back-forward cache has no token and shows no card: hiding the page ends the link, a restore does too, and a normal load's pageshow does not", () => {
+  const win = fakeWindow(`/app/sent#${TOKEN}`);
+  const holder = createTokenHolder();
+  installCapture(win, { sentPath: "/app/sent", holder, start: () => undefined });
+  win.dispatch("pageshow", { persisted: false });
+  assert.equal(holder.get(), TOKEN, "a normal load fires pageshow too, and keeps the link it was opened with");
+  let told = 0;
+  holder.subscribe(() => { told++; });
+  win.dispatch("pagehide", { persisted: true });
+  assert.equal(holder.get(), null, "the page is hidden (into the cache, or away): the link ends, and the page is told while it can still draw");
+  assert.equal(told, 1);
+
+  // A page restored from the cache with a token still in its memory (it was held some other way): the restore ends it.
+  holder.take(OTHER);
+  told = 0;
+  win.dispatch("pageshow", { persisted: true });
+  assert.equal(holder.get(), null);
+  assert.equal(told, 1);
+  win.dispatch("pageshow", { persisted: true });
+  assert.equal(told, 1, "forgetting nothing tells no one");
 });

@@ -109,3 +109,16 @@ test("a first answer of nobody is a known identity: the account that signs in af
   a.seen("ann");
   assert.deepEqual(heard, ["ann"], "the same account again changes nothing");
 });
+
+test("a listener is told how the change was learned: from this tab's own answer, or from another tab's announcement", () => {
+  const b = bus();
+  const a = b.tab(), other = b.tab();
+  const heard: string[] = [];
+  a.onChange((account, origin) => heard.push(`${account}:${origin}`));
+  a.seen("ann");
+  other.seen("ann");
+  a.seen("ben");
+  other.seen("ben");
+  other.seen("cat");
+  assert.deepEqual(heard, ["ben:local", "cat:other"]);
+});
