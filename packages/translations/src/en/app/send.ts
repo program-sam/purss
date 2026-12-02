@@ -125,7 +125,7 @@ export const send = {
     follow: "Follow",
     signInToKeep: "Sign in to keep",
     signInToFollow: "Sign in to follow",
-    signedOutHint: "Signing in lets you keep it in your own PURSS. You can open the original without an account.",
+    signedOutHint: "Sign in, then open the link in the email again. You can open the original without an account.",
     forwarded: "Anyone who has this link can open it.",
     brand: "PURSS",
   },

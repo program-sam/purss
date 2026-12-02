@@ -102,20 +102,22 @@ export function cardAction(card: Pick<SendCardContent, "kind" | "url" | "followA
   return card.url ? "keep" : null;
 }
 
-/** The deep link that opens the ordinary Keep or Add source dialog for this card, with nothing of the send in it. */
-export function cardDeepLink(card: Pick<SendCardContent, "kind" | "title" | "url" | "followAddress">): { dialog: "keep" | "add"; url: string; title?: string } | null {
-  const action = cardAction(card);
-  if (action === "follow") return { dialog: "add", url: card.followAddress! };
-  if (action === "keep") return { dialog: "keep", url: card.url!, title: card.title.slice(0, 300) };
-  return null;
-}
+/** What a button of a card opens, as the popup the app already has: Keep this page, or Add source with the lookup started. Made from the card as it is in memory. */
+export type CardOpens =
+  | { kind: "keep-page"; url: string; title: string }
+  | { kind: "add-source"; url: string; entry: "shared-link"; lookup: true };
 
-/** The path to come back to after signing in: Home with that dialog open. Null when it would be too long to carry. */
-export function deepLinkPath(link: { dialog: string; url: string; title?: string }): string | null {
-  const q = new URLSearchParams({ dialog: link.dialog, url: link.url });
-  if (link.title) q.set("title", link.title);
-  const path = `/?${q.toString()}`;
-  return path.length <= 3900 ? path : null;
+/**
+ * The popup the card's main button opens (`main`), or the one its source's name opens (`source`, for an item that can be followed); null when
+ * there is nothing to open. Nothing of the card is put in an address: the dialogs are opened from memory, so no length or sign-in can lose it.
+ */
+export function cardOpens(card: Pick<SendCardContent, "kind" | "title" | "url" | "followAddress">, which: "main" | "source"): CardOpens | null {
+  const follow = (url: string): CardOpens => ({ kind: "add-source", url, entry: "shared-link", lookup: true });
+  if (which === "source") return card.kind === "item" && card.followAddress ? follow(card.followAddress) : null;
+  const action = cardAction(card);
+  if (action === "follow") return follow(card.followAddress!);
+  if (action === "keep") return { kind: "keep-page", url: card.url!, title: card.title.slice(0, 300) };
+  return null;
 }
 
 /** The bell lists cards that wait for a look first, in the order they came, then everything else in its order. */

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { stepActive, cardAction, cardDeepLink, charactersLeft, copyableLink, deepLinkPath, looksLikeAddress, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
+import { stepActive, cardAction, cardOpens, charactersLeft, copyableLink, looksLikeAddress, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -87,15 +87,17 @@ test("a card offers Keep for an item or a page and Follow for a source, and only
   assert.equal(cardAction(card({ kind: "source", url: "https://example.org", followAddress: "https://example.org/feed.xml" })), "follow");
   assert.equal(cardAction(card({ kind: "source", url: "https://example.org", followAddress: null })), null, "a source with no feed has nothing to follow");
   assert.equal(cardAction(card({ url: null })), null);
-  assert.deepEqual(cardDeepLink(card({})), { dialog: "keep", url: "https://example.org/a", title: "A title" });
-  assert.deepEqual(cardDeepLink(card({ kind: "source", followAddress: "https://example.org/feed.xml" })), { dialog: "add", url: "https://example.org/feed.xml" });
-  assert.equal(cardDeepLink(card({ url: null })), null);
 });
 
-test("the way back after signing in names the dialog and the address, and nothing of the send", () => {
-  assert.equal(deepLinkPath({ dialog: "keep", url: "https://example.org/a?x=1&y=2", title: "A & B" }), "/?dialog=keep&url=https%3A%2F%2Fexample.org%2Fa%3Fx%3D1%26y%3D2&title=A+%26+B");
-  assert.equal(deepLinkPath({ dialog: "add", url: "https://example.org/feed.xml" }), "/?dialog=add&url=https%3A%2F%2Fexample.org%2Ffeed.xml");
-  assert.equal(deepLinkPath({ dialog: "keep", url: `https://example.org/${"é".repeat(2000)}` }), null, "too long to carry in an address");
+test("what a card's buttons open is the ordinary dialog, made from the card in memory, however long its address is", () => {
+  assert.deepEqual(cardOpens(card({}), "main"), { kind: "keep-page", url: "https://example.org/a", title: "A title" });
+  assert.deepEqual(cardOpens(card({ kind: "source", followAddress: "https://example.org/feed.xml" }), "main"), { kind: "add-source", url: "https://example.org/feed.xml", entry: "shared-link", lookup: true });
+  const long = `https://example.org/${"é".repeat(2000)}`;
+  assert.deepEqual(cardOpens(card({ url: long, title: "T".repeat(500) }), "main"), { kind: "keep-page", url: long, title: "T".repeat(300) }, "a long address is not dropped: nothing is made into an address of this page");
+  assert.deepEqual(cardOpens(card({ followAddress: "https://example.org/feed.xml" }), "source"), { kind: "add-source", url: "https://example.org/feed.xml", entry: "shared-link", lookup: true }, "an item's source name follows its source");
+  assert.equal(cardOpens(card({}), "source"), null, "an item whose source can't be followed has nothing to open from it");
+  assert.equal(cardOpens(card({ url: null }), "main"), null);
+  assert.equal(cardOpens(card({ kind: "source", followAddress: null }), "main"), null);
 });
 
 test("the bell puts the cards that wait first and keeps each group's order", () => {

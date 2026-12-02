@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { SendCardContent, SendPreviewDTO } from "@purss/domain";
+import type { SendPreviewDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Icon } from "@purss/ui";
 import { useSession } from "../../api/hooks.ts";
 import { ApiError } from "../../api/client.ts";
 import { inApp } from "../../app-base.ts";
+import { useNav } from "../../nav.ts";
+import { useOverlays } from "../../state/overlays.tsx";
 import { SendCard } from "./SendCard.tsx";
 import { previewSend } from "./send-api.ts";
-import { cardAction, cardDeepLink, copyableLink, deepLinkPath } from "./send-model.ts";
+import { cardAction, cardOpens, copyableLink } from "./send-model.ts";
 import { dropSentToken, heldSentToken, subscribeSentToken } from "./sent-capture.ts";
 import "./send.css";
 
@@ -15,19 +17,12 @@ const t = app.send.page;
 
 type Phase = { name: "inert" } | { name: "loading" } | { name: "shown"; preview: SendPreviewDTO } | { name: "expired" } | { name: "unreachable" };
 
-/** Where a button goes: the ordinary Keep or Add source dialog on Home (signed in), or the sign-in page that comes back to it. Neither carries the token. */
-function goTo(card: SendCardContent, signedIn: boolean): string | null {
-  const link = cardDeepLink(card);
-  const path = link ? deepLinkPath(link) : null;
-  if (!path) return null;
-  return signedIn ? inApp(path) : inApp(`/signin?next=${encodeURIComponent(path)}`);
-}
-
 /**
  * /app/sent: what the link in an email opens. It is outside the signed-in part of PURSS and shows nothing, and asks for nothing, until
  * Show is pressed (a mail program or a scanner that opens the link sees nothing). The token was taken out of the address and kept in memory
- * only (sent-token.ts); it goes in the body of one request and is never stored. Keeping or following needs an account: signed out, the
- * buttons lead to signing in and back to the ordinary dialog, with the address of the thing and nothing of the send.
+ * only (sent-capture.ts); it goes in the body of one request and is never stored. Keeping or following needs an account. Signed in, the
+ * button opens the ordinary Keep or Add source dialog on Home from the card in memory; signed out, it says to sign in and then open the
+ * link in the email again. Nothing of the card is ever put in an address, so none can be lost to its length or to signing in.
  */
 export function SentPage() {
   // A link opened in the same tab, changing only the fragment, brings a new token: the page starts again from nothing shown.
@@ -39,6 +34,8 @@ export function SentPage() {
 function SentFor({ token }: { token: string | null }) {
   const session = useSession().data;
   const signedIn = session?.state === "signed_in";
+  const overlays = useOverlays();
+  const nav = useNav();
   const [phase, setPhase] = useState<Phase>({ name: "inert" });
   const heading = useRef<HTMLHeadingElement>(null);
   const settled = phase.name === "shown" || phase.name === "expired";
@@ -60,9 +57,13 @@ function SentFor({ token }: { token: string | null }) {
   const shown = phase.name === "shown" ? phase.preview : null;
   const url = shown ? copyableLink(shown.card.url) : null;
   const action = shown ? cardAction(shown.card) : null;
-  const next = shown ? goTo(shown.card, signedIn) : null;
-  const follow = shown && shown.card.kind === "item" && shown.card.followAddress
-    ? () => { const to = goTo({ ...shown.card, kind: "source" }, signedIn); if (to) window.location.assign(to); } : undefined;
+  /** Open the ordinary dialog for the card, on Home. */
+  const open = (which: "main" | "source") => {
+    const popup = shown ? cardOpens(shown.card, which) : null;
+    if (!popup) return;
+    overlays.open(popup);
+    nav.go({ t: "home" });
+  };
 
   return (
     <main className="sp">
@@ -93,12 +94,13 @@ function SentFor({ token }: { token: string | null }) {
                   <span><b dir="auto"><bdi>{shown.sender.name}</bdi></b> <bdi dir="ltr" className="addr">{shown.sender.address}</bdi></span>
                 </p>
                 {shown.note ? <blockquote className="rc-note"><span className="lbl">{t.theirNote}</span><span className="rc-note-t" dir="auto">{shown.note}</span></blockquote> : null}
-                <SendCard card={shown.card} headingLevel={2} onSource={follow} />
+                <SendCard card={shown.card} headingLevel={2} onSource={signedIn && cardOpens(shown.card, "source") ? () => open("source") : undefined} />
                 <div className="sp-acts">
-                  {action && next ? <a className="btn primary" href={next}>{action === "follow" ? (signedIn ? t.follow : t.signInToFollow) : (signedIn ? t.keep : t.signInToKeep)}</a> : null}
-                  {url ? <a className="btn" href={url} target="_blank" rel="noopener noreferrer">{t.openOriginal}<Icon name="ext" size="sm" /></a> : null}
+                  {action ? (signedIn
+                    ? <Button variant="primary" aria-haspopup="dialog" onClick={() => open("main")}>{action === "follow" ? t.follow : t.keep}</Button>
+                    : <a className="btn primary" href={inApp("/signin")}>{action === "follow" ? t.signInToFollow : t.signInToKeep}</a>) : null}
                 </div>
-                {signedIn ? null : <p className="fine">{t.signedOutHint}</p>}
+                {action && !signedIn ? <p className="fine">{t.signedOutHint}</p> : null}
                 <p className="fine">{t.forwarded}</p>
               </>
             ) : null}
