@@ -67,10 +67,10 @@ function writeTime(raw: string): string {
   return new Date(Math.min(Date.parse(raw), Date.now())).toISOString();
 }
 
-/** Live annotations of one item, in the order they were made. */
+/** Live annotations of one item, in the order they were made. Found by item: `+account_id` keeps the planner off the index of all the account's annotations. */
 export function listAnnotations(app: App, p: Principal, itemId: string): AnnotationList {
   ownItem(app, p, itemId);
-  const rows = app.db.all<Row>(`SELECT ${COLUMNS} FROM annotations WHERE item_id = ? AND account_id = ? AND deleted_at IS NULL ORDER BY created_at, id`, itemId, p.accountId);
+  const rows = app.db.all<Row>(`SELECT ${COLUMNS} FROM annotations WHERE item_id = ? AND +account_id = ? AND deleted_at IS NULL ORDER BY created_at, id`, itemId, p.accountId);
   return { itemId, annotations: rows.map(toAnnotationDTO) };
 }
 

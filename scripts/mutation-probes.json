@@ -132,6 +132,18 @@
   "test": "apps/api/src/services/performance.test.ts"
  },
  {
+  "source": "apps/api/src/services/kept-display.ts",
+  "find": "FROM annotations WHERE +account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "replace": "FROM annotations WHERE account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/search.ts",
+  "find": "FROM annotations WHERE +account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "replace": "FROM annotations WHERE account_id = ? AND deleted_at IS NULL AND body IS NOT NULL",
+  "test": "apps/api/src/services/performance.test.ts"
+ },
+ {
   "source": "apps/api/src/server.ts",
   "find": "if (principal && !safeEqual(String(raw.headers[\"x-purss-csrf\"] ?? \"\"), principal.csrf)) {",
   "replace": "if (false) {",
@@ -814,5 +826,11 @@
   "find": "const p = requirePrincipal(ctx);\n    const q = parse(itemIdsQuerySchema, Object.fromEntries(req.query));",
   "replace": "const q = parse(itemIdsQuerySchema, Object.fromEntries(req.query));\n    const p = requirePrincipal(ctx);",
   "test": "apps/api/src/routes/route-inventory.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/annotations.ts",
+  "find": "WHERE item_id = ? AND +account_id = ? AND deleted_at IS NULL ORDER BY created_at, id",
+  "replace": "WHERE item_id = ? AND account_id = ? AND deleted_at IS NULL ORDER BY created_at, id",
+  "test": "apps/api/src/services/performance.test.ts"
  }
 ]
