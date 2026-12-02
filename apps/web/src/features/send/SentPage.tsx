@@ -9,7 +9,7 @@ import { useNav } from "../../nav.ts";
 import { useOverlays } from "../../state/overlays.tsx";
 import { SendCard } from "./SendCard.tsx";
 import { previewSend } from "./send-api.ts";
-import { cardAction, cardOpens, copyableLink } from "./send-model.ts";
+import { cardOpens, copyableLink, pageActions } from "./send-model.ts";
 import { dropSentToken, heldSentToken, subscribeSentToken } from "./sent-capture.ts";
 import "./send.css";
 
@@ -56,7 +56,7 @@ function SentFor({ token }: { token: string | null }) {
 
   const shown = phase.name === "shown" ? phase.preview : null;
   const url = shown ? copyableLink(shown.card.url) : null;
-  const action = shown ? cardAction(shown.card) : null;
+  const offered = shown ? pageActions(shown.card, signedIn) : null;
   /** Open the ordinary dialog for the card, on Home. */
   const open = (which: "main" | "source") => {
     const popup = shown ? cardOpens(shown.card, which) : null;
@@ -94,14 +94,15 @@ function SentFor({ token }: { token: string | null }) {
                   <span><b dir="auto"><bdi>{shown.sender.name}</bdi></b> <bdi dir="ltr" className="addr">{shown.sender.address}</bdi></span>
                 </p>
                 {shown.note ? <blockquote className="rc-note"><span className="lbl">{t.theirNote}</span><span className="rc-note-t" dir="auto">{shown.note}</span></blockquote> : null}
-                <SendCard card={shown.card} headingLevel={2} onSource={signedIn && cardOpens(shown.card, "source") ? () => open("source") : undefined} />
+                <SendCard card={shown.card} headingLevel={2} onSource={offered?.source === "dialog" ? () => open("source") : undefined} />
                 <div className="sp-acts">
                   {url ? <a className="btn" href={url} target="_blank" rel="noopener noreferrer">{t.openOriginal}<Icon name="ext" size="sm" /></a> : null}
-                  {action ? (signedIn
-                    ? <Button variant="primary" aria-haspopup="dialog" onClick={() => open("main")}>{action === "follow" ? t.follow : t.keep}</Button>
-                    : <a className="btn primary" href={inApp("/signin")}>{action === "follow" ? t.signInToFollow : t.signInToKeep}</a>) : null}
+                  {offered?.main ? (offered.main.how === "dialog"
+                    ? <Button variant="primary" aria-haspopup="dialog" onClick={() => open("main")}>{offered.main.action === "follow" ? t.follow : t.keep}</Button>
+                    : <a className="btn primary" href={inApp("/signin")}>{offered.main.action === "follow" ? t.signInToFollow : t.signInToKeep}</a>) : null}
+                  {offered?.source === "sign-in" ? <a className="btn sp-more" href={inApp("/signin")}>{t.signInToFollowSource}</a> : null}
                 </div>
-                {action && !signedIn ? <p className="fine">{t.signedOutHint}</p> : null}
+                {!signedIn && (offered?.main || offered?.source) ? <p className="fine">{t.signedOutHint}</p> : null}
                 <p className="fine">{t.forwarded}</p>
               </>
             ) : null}

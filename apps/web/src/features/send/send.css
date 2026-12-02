@@ -83,7 +83,7 @@
 .sp-panel .lead{font-weight:600;color:var(--ink-2);line-height:1.5}
 .sp-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .sp-acts .btn{width:100%;height:40px;justify-content:center;font-size:0.875rem;text-decoration:none}
-.sp-acts .btn:only-child{grid-column:1/-1}
+.sp-acts .btn:only-child,.sp-acts .sp-more{grid-column:1/-1}
 @media (max-width:420px){.sp-acts{grid-template-columns:1fr}}
 
 /* Settings and administration */

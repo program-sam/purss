@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SendCardContent, SendStatusDTO, SendabilityDTO } from "@purss/domain";
-import { stepActive, cardAction, cardOpens, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
+import { stepActive, cardAction, cardOpens, pageActions, charactersLeft, copyableLink, looksLikeAddress, settingsParts, newRequestId, pinnedFirst, requestIdFor, sendFingerprint, sendOffer, suggestionsFor } from "./send-model.ts";
 
 const ok: SendStatusDTO = { available: true, unavailable: null, replyTo: "sam@example.org", senderName: "Sam", remember: true };
 const sendable: SendabilityDTO = { sendable: true, blocked: null, card: null };
@@ -119,4 +119,13 @@ test("Settings keeps the way to forget an address and to unblock a sender when t
   }
   assert.deepEqual(settingsParts({ unavailable: null, remember: false, people: 0, blocks: 0 }), { toggles: true, addresses: false, blocked: true }, "remembering off: no list of addresses");
   assert.deepEqual(settingsParts({ unavailable: undefined, remember: true, people: 1, blocks: 0 }), { toggles: true, addresses: true, blocked: true }, "unknown yet counts as available");
+});
+
+test("the page a link opens always offers what the card allows: Keep or Follow, and following an item's source, signed in as a dialog and signed out as plain sign-in", () => {
+  const item = card({ followAddress: "https://example.org/feed.xml" });
+  assert.deepEqual(pageActions(item, true), { main: { action: "keep", how: "dialog" }, source: "dialog" });
+  assert.deepEqual(pageActions(item, false), { main: { action: "keep", how: "sign-in" }, source: "sign-in" }, "signed out it keeps its second action: following the source, through sign-in");
+  assert.deepEqual(pageActions(card({}), false), { main: { action: "keep", how: "sign-in" }, source: null }, "an item whose source can't be followed has no second action");
+  assert.deepEqual(pageActions(card({ kind: "source", followAddress: "https://example.org/feed.xml" }), false), { main: { action: "follow", how: "sign-in" }, source: null }, "a source's one action is Follow");
+  assert.deepEqual(pageActions(card({ url: null }), true), { main: null, source: null }, "nothing to open");
 });

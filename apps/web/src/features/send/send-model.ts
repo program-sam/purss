@@ -130,6 +130,16 @@ export function settingsParts(i: { unavailable: SendStatusDTO["unavailable"] | u
   return { toggles: here, addresses: here ? i.remember : i.people > 0, blocked: here || i.blocks > 0 };
 }
 
+/** What the page a link in an email opens offers, and how each action goes: as a popup on Home (signed in) or through plain sign-in (signed out). */
+export type PageActions = { main: { action: "keep" | "follow"; how: "dialog" | "sign-in" } | null; source: "dialog" | "sign-in" | null };
+
+/** The main action of a card and, for an item that can be followed, its second: following the source. A signed-out visitor loses neither; both lead to signing in. */
+export function pageActions(card: Pick<SendCardContent, "kind" | "title" | "url" | "followAddress">, signedIn: boolean): PageActions {
+  const how = signedIn ? "dialog" : "sign-in";
+  const action = cardAction(card);
+  return { main: action ? { action, how } : null, source: cardOpens(card, "source") ? how : null };
+}
+
 /** The bell lists cards that wait for a look first, in the order they came, then everything else in its order. */
 export function pinnedFirst<T extends Pick<NotificationDTO, "pinned">>(list: readonly T[]): { pinned: T[]; rest: T[] } {
   return { pinned: list.filter((n) => n.pinned), rest: list.filter((n) => !n.pinned) };
