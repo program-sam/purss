@@ -179,7 +179,8 @@ function absUrl(value: string | null | undefined, base: string | null | undefine
 function withZone(v: string): string {
   const time = /\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:\s*[ap]\.?m\.?)?/i.exec(v);
   if (!time) return /^\d{4}-\d{2}-\d{2}$/.test(v) || /\d\s+[A-Z]{1,4}$/.test(v) ? v : `${v} UTC`;
-  if (/[A-Za-z]|[+-]\d{2}/.test(v.slice(time.index + time[0].length))) return v;
+  // A zone after the time: Z, a name such as GMT or EST, or an offset. Anything else (a comment, a word) is no zone.
+  if (/^\s*(?:Z|[A-Z]{2,5}|[+-]\d{2}(?::?\d{2})?)(?:\s|$)/.test(v.slice(time.index + time[0].length))) return v;
   return /^\d{4}-\d{2}-\d{2}T/.test(v) ? `${v}Z` : `${v} UTC`;
 }
 
@@ -191,7 +192,15 @@ const ZONE_OFFSETS: Record<string, string> = {
 
 /** Parse the many date spellings feeds use; null when unusable. */
 export function parseFeedDate(value: string | null | undefined): string | null {
-  const v = (value ?? "").trim().replace(/\s([A-Z]{3,4})$/, (whole, zone: string) => (ZONE_OFFSETS[zone] ? ` ${ZONE_OFFSETS[zone]}` : whole));
+  const v = (value ?? "")
+    .trim()
+    .replace(/\s*\([^()]*\)$/, "") // an RFC 822 comment, "(published)"
+    .replace(/^(\d{4}-\d{2}-\d{2})t(?=\d)/, "$1T")
+    .replace(/(\d)z$/, "$1Z")
+    .replace(/\s([A-Za-z]{2,5})$/, (whole, zone: string) => {
+      const name = zone.toUpperCase();
+      return ZONE_OFFSETS[name] ? ` ${ZONE_OFFSETS[name]}` : /^(?:GMT|UTC|UT|[ECMP][SD]T)$/.test(name) ? ` ${name}` : whole;
+    });
   if (!v) return null;
   let t = Date.parse(withZone(v));
   if (Number.isNaN(t)) {

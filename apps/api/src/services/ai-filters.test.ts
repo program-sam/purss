@@ -340,6 +340,17 @@ test("only an administrator sets the server's Jev key", async (t) => {
   assert.equal((await b.api("GET", "/api/ai")).json.ready, false);
 });
 
+test("a person's Smart filter settings never show the server's key or the tokens used on it", async (t) => {
+  const b = await boot({ PURSS_MODE: "hosted" });
+  t.after(b.close);
+  await b.setServerKey("server-key-9999");
+  b.app.db.run("INSERT INTO ai_usage (account_id, week, input_tokens, requests) VALUES (?, ?, ?, ?)", b.owner.accountId, usageWeek(), 123456, 7);
+  const mine = await b.api("GET", "/api/ai");
+  assert.equal(mine.status, 200, mine.text);
+  assert.deepEqual(Object.keys(mine.json).sort(), ["allowanceUsedUp", "keySource", "pro", "ready", "serverKey"], "no key, and no amounts or tokens");
+  for (const secret of ["server-key-9999", "123456"]) assert.ok(!mine.text.includes(secret), `the answer does not carry ${secret}`);
+});
+
 test("hosted: Pro uses the server key an administrator set, until the week's allowance is used", async (t) => {
   const b = await boot({ PURSS_MODE: "hosted" });
   t.after(b.close);

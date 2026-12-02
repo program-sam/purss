@@ -87,6 +87,19 @@ test("a large upload that stalls or trickles is given up, so it can't hold the o
   assert.equal(await readBody(small, 1000, pace), "quick and small", "a small body that arrives is read");
 });
 
+test("a small body that stalls is given up, and what it held counts against its sender no more", async () => {
+  const { readBody, HttpError, BODIES_PER_ADDRESS_LIMIT, addressSender } = await import("./http.ts");
+  const upload = () => Object.assign(new PassThrough(), { method: "POST", headers: {} }) as unknown as IncomingMessage & PassThrough;
+  const sender = addressSender("198.51.100.77");
+  const stalled = upload();
+  stalled.write(Buffer.alloc(60 * 1024, 120));
+  await assert.rejects(readBody(stalled, 64 * 1024, { stallMs: 100, minRate: 1, rateAfterMs: 10_000 }, sender), (e: unknown) => e instanceof HttpError && e.code === "upload_stalled");
+  // The sender's whole share is free again: a body of exactly that size from the same address is read.
+  const full = upload();
+  full.end(Buffer.alloc(BODIES_PER_ADDRESS_LIMIT, 120));
+  assert.equal(((await readBody(full, 2 * BODIES_PER_ADDRESS_LIMIT, undefined, sender)) as string).length, BODIES_PER_ADDRESS_LIMIT);
+});
+
 test("public bodies being read add up to a limit, overall and per sender; the internal listener's don't count", async () => {
   const { readBody, HttpError, BODIES_IN_MEMORY_LIMIT, BODIES_PER_ACCOUNT_LIMIT, BODIES_PER_ADDRESS_LIMIT, accountSender, addressSender } = await import("./http.ts");
   const upload = () => Object.assign(new PassThrough(), { method: "POST", headers: {} }) as unknown as IncomingMessage & PassThrough;

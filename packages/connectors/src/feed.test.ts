@@ -412,6 +412,10 @@ test("a date with no zone or offset is UTC on every host, and named zones are re
     "Mon, 3 Nov 2026 10:00 CET",
     "Mon, 01 Jun 2026 10:00:00 CEST",
     "Mon, 02 Nov 2026 10:00:00 XYZ",
+    "Mon, 02 Nov 2026 10:00:00 (published)",
+    "2026-11-03t10:00:00z",
+    "2026-11-03t10:00:00",
+    "Mon, 02 Nov 2026 10:00:00 cet",
   ];
   const expected = [
     "2026-11-02T10:00:00.000Z",
@@ -429,6 +433,10 @@ test("a date with no zone or offset is UTC on every host, and named zones are re
     "2026-11-03T09:00:00.000Z",
     "2026-06-01T08:00:00.000Z",
     null,
+    "2026-11-02T10:00:00.000Z",
+    "2026-11-03T10:00:00.000Z",
+    "2026-11-03T10:00:00.000Z",
+    "2026-11-02T09:00:00.000Z",
   ];
   const script = `const { parseFeedDate } = await import(process.env.FEED_MODULE); console.log(JSON.stringify(JSON.parse(process.env.FEED_DATES).map(parseFeedDate)));`;
   for (const TZ of ["UTC", "Europe/Amsterdam", "America/Los_Angeles", "Asia/Kolkata", "Pacific/Auckland"]) {

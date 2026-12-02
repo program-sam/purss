@@ -256,6 +256,17 @@ test("the phone app is a full sign-in: an administrator, confirm-it's-you like a
   assert.throws(() => requireRecentAuth(ext.principal), { message: copy.api.shared.confirmItsYouAgain });
 });
 
+test("the phone app's token reaches the download plan; the browser extension's is refused", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const body = { autoToRead: true, limitBytes: 100 * 1024 * 1024, usedBytes: 0, have: [] };
+  const phone = await asApp(b, await connect(b), "POST", "/api/downloads/plan", body);
+  assert.equal(phone.status, 200, phone.text);
+  assert.deepEqual(phone.json.items, []);
+  const extension = await raw(b, "POST", "/api/downloads/plan", { token: await connect(b, "extension"), origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop", body });
+  assert.equal(extension.status, 403, extension.text);
+});
+
 test("a device token can't reach a browser-only route through another spelling of its path", async (t) => {
   const b = await boot();
   t.after(b.close);

@@ -541,6 +541,27 @@ function sharedLock() {
  */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+test("\"Send them first\" in one tab does not send again a change another tab has sent meanwhile", async () => {
+  const fake = new Fake({ a: "undecided" });
+  fake.failures.push({ when: (c) => c.startsWith("keep a"), error: { status: 503, code: "error", message: "" } });
+  const lock = sharedLock();
+  const store = new MemoryStore();
+  const tabA = make(fake, store, "acc_1", "https://purss.test", lock);
+  const tabB = make(fake, store, "acc_1", "https://purss.test", lock);
+  await Promise.all([tabA.outbox.ready, tabB.outbox.ready]);
+  assert.equal((await tabA.outbox.submit({ kind: "keep", itemId: "a", basketId: "bkt_1", on: true })).status, "deferred");
+  // Tab B's retry comes round first and sends it; then the item is taken out of the basket.
+  tabB.advance(60_000);
+  await tabB.outbox.drain();
+  assert.deepEqual(fake.log, ["keep a bkt_1", "keep a bkt_1"]);
+  fake.rows.get("a")!.baskets.clear();
+  // Tab A still shows the keep waiting; signing out from it with "Send them first" sends nothing again.
+  await tabA.outbox.sendNow();
+  assert.deepEqual(fake.log, ["keep a bkt_1", "keep a bkt_1"], "the keep is not sent a second time");
+  assert.deepEqual([...fake.rows.get("a")!.baskets], [], "the later removal stands");
+  assert.deepEqual(await store.load(scopeOf("https://purss.test", "acc_1")), []);
+});
+
 test("taking a change back while another tab is sending it waits for that tab, and then undoes what it did", async () => {
   const fake = new Fake({ a: "undecided", x: "undecided" });
   const lock = sharedLock();

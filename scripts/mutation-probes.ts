@@ -4,7 +4,9 @@
  * guard in the product's code (an account filter dropped, an address check skipped, a limit moved by one),
  * runs the test file that must notice, and puts the code back. A probe whose test still passes is a test that
  * no longer guards anything; a probe whose text is no longer in its file is out of date and needs rewriting
- * along with the code. Exit 0: every probe was caught; 1: a probe survived or is out of date.
+ * along with the code. Each test file is first run on the unbroken code and must pass there, so a test that fails anyway
+ * (a broken checkout, a missing browser) is reported as such and never counts as a catch. Exit 0: every probe was caught;
+ * 1: a probe survived, is out of date, or could not be judged.
  *
  *   node scripts/mutation-probes.ts [--only <text in the source or test path>]
  *
@@ -35,11 +37,24 @@ function dirty(file: string): boolean {
   return status.status !== 0 || status.stdout.trim() !== "";
 }
 
+const runTest = (test: string) => spawnSync(process.execPath, ["--test", test], { cwd: repo, encoding: "utf8", timeout: TEST_TIMEOUT_MS });
+
+const unjudged: Probe[] = [];
+const baselineFailed = new Set<string>();
+for (const test of new Set(chosen.map((p) => p.test))) {
+  const run = runTest(test);
+  if (run.status !== 0) {
+    baselineFailed.add(test);
+    console.log(`${test}: FAILS ON THE UNBROKEN CODE${run.error ? ` (${run.error.message})` : ""}; its probes are not judged`);
+  }
+}
+
 const survived: Probe[] = [];
 const stale: Probe[] = [];
 for (const [index, probe] of chosen.entries()) {
   const file = path.join(repo, probe.source);
   const label = `${index + 1}/${chosen.length} ${probe.source} → ${probe.test}`;
+  if (baselineFailed.has(probe.test)) { unjudged.push(probe); continue; }
   if (dirty(probe.source)) {
     console.error(`${label}: the file has uncommitted changes; commit or stash them first.`);
     process.exit(1);
@@ -53,12 +68,16 @@ for (const [index, probe] of chosen.entries()) {
   restore = () => writeFileSync(file, original);
   try {
     writeFileSync(file, original.replace(probe.find, () => probe.replace));
-    const run = spawnSync(process.execPath, ["--test", probe.test], { cwd: repo, encoding: "utf8", timeout: TEST_TIMEOUT_MS });
+    const run = runTest(probe.test);
+    const timedOut = (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
     if (run.status === 0) {
       survived.push(probe);
       console.log(`${label}: SURVIVED (the test passed with the guard broken)`);
+    } else if (run.error && !timedOut) {
+      unjudged.push(probe);
+      console.log(`${label}: NOT JUDGED (${run.error.message})`);
     } else {
-      console.log(`${label}: caught${run.error ? " (timed out)" : ""}`);
+      console.log(`${label}: caught${timedOut ? " (the test hung)" : ""}`);
     }
   } finally {
     restore();
@@ -66,6 +85,6 @@ for (const [index, probe] of chosen.entries()) {
   }
 }
 
-console.log(`\n${chosen.length - survived.length - stale.length} caught, ${survived.length} survived, ${stale.length} out of date.`);
-for (const p of [...survived, ...stale]) console.log(`- ${p.source}: ${JSON.stringify(p.find)} → ${p.test}`);
-process.exit(survived.length || stale.length ? 1 : 0);
+console.log(`\n${chosen.length - survived.length - stale.length - unjudged.length} caught, ${survived.length} survived, ${stale.length} out of date, ${unjudged.length} not judged.`);
+for (const p of [...survived, ...stale, ...unjudged]) console.log(`- ${p.source}: ${JSON.stringify(p.find)} → ${p.test}`);
+process.exit(survived.length || stale.length || unjudged.length ? 1 : 0);

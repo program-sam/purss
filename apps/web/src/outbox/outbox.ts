@@ -143,6 +143,8 @@ export class Outbox {
   private puts = 0;
   private sending: string | null = null;
   private running: Promise<void> | null = null;
+  /** Set by `sendNow`: the next pass sends changes that are waiting out a pause after a fault. */
+  private waitsWaived = false;
   private again = false;
   private stopped: "signed-out" | null = null;
   private cancelRetry: (() => void) | null = null;
@@ -431,12 +433,10 @@ export class Outbox {
   settled(): Promise<void> { return this.running ?? Promise.resolve(); }
 
   /** Send everything now, including changes that were waiting out a pause after a fault. */
-  async sendNow(): Promise<void> {
-    // The wait is cleared on disk too: the pass reads the entries back from the device before sending.
-    const waiting = this.mem.filter((e) => e.notBefore > 0 && !this.gone.has(e.id));
-    for (const e of waiting) e.notBefore = 0;
-    this.puts++;
-    try { await Promise.all(waiting.map((e) => this.store.put(e).catch(() => undefined))); } finally { this.puts--; }
+  sendNow(): Promise<void> {
+    // The next pass that runs ignores the waits. Nothing is written here: the pass reads the entries back from the device under
+    // the send lock, so a change another tab has sent meanwhile is not brought back.
+    this.waitsWaived = true;
     this.resume();
     return this.running ?? Promise.resolve();
   }
@@ -457,6 +457,8 @@ export class Outbox {
     const scope = this.scope;
     if (!scope || this.stopped) return "stalled";
     await this.refresh(scope);
+    const waitsWaived = this.waitsWaived;
+    this.waitsWaived = false;
     const blocked = new Set<string>();
     let soonest = Infinity;
     for (const entry of [...this.mem].sort((a, b) => a.seq - b.seq)) {
@@ -464,7 +466,7 @@ export class Outbox {
       if (!this.mem.includes(entry)) continue;
       const items = [...itemIdsOf([entry])];
       if (items.some((id) => blocked.has(id))) continue;
-      if (entry.notBefore > this.now()) { items.forEach((id) => blocked.add(id)); soonest = Math.min(soonest, entry.notBefore); continue; }
+      if (!waitsWaived && entry.notBefore > this.now()) { items.forEach((id) => blocked.add(id)); soonest = Math.min(soonest, entry.notBefore); continue; }
       const out = await this.attempt(entry, scope);
       if (out === "connection") { this.retryIn(RECHECK_MS); return "stalled"; }
       if (out === "signed-out" || out === "away") return "stalled";

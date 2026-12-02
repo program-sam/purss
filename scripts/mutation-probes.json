@@ -324,12 +324,6 @@
   "test": "apps/web/src/outbox/outbox.test.ts"
  },
  {
-  "source": "apps/web/src/outbox/outbox.ts",
-  "find": "try { await Promise.all(waiting.map((e) => this.store.put(e).catch(() => undefined))); } finally { this.puts--; }",
-  "replace": "try { void waiting; } finally { this.puts--; }",
-  "test": "apps/web/src/outbox/outbox.test.ts"
- },
- {
   "source": "apps/web/src/outbox/store.ts",
   "find": ".index(\"scope\").getAll(scope)",
   "replace": ".index(\"scope\").getAll()",
@@ -670,5 +664,47 @@
   "find": "if (!linked) problems.push",
   "replace": "if (linked) problems.push",
   "test": "scripts/test-preflight.test.ts"
+ },
+ {
+  "source": "apps/web/src/outbox/outbox.ts",
+  "find": "if (!waitsWaived && entry.notBefore > this.now()) {",
+  "replace": "if (entry.notBefore > this.now()) {",
+  "test": "apps/web/src/outbox/outbox.test.ts"
+ },
+ {
+  "source": "packages/connectors/src/feed.ts",
+  "find": ".replace(/\\s*\\([^()]*\\)$/, \"\") // an RFC 822 comment, \"(published)\"",
+  "replace": "",
+  "test": "packages/connectors/src/feed.test.ts"
+ },
+ {
+  "source": "apps/web/src/platform/csp.ts",
+  "find": "`img-src 'self' https: data: blob: ${source}`",
+  "replace": "`img-src 'self' https: data: blob: ${connect}`",
+  "test": "apps/web/src/platform/csp.test.ts"
+ },
+ {
+  "source": "apps/web/src/platform/csp.ts",
+  "find": "const connect = [source, ",
+  "replace": "const connect = [\"https:\", source, ",
+  "test": "apps/web/src/platform/csp.test.ts"
+ },
+ {
+  "source": "apps/api/src/connect/clients.ts",
+  "find": "if (kind === \"extension\") return EXTENSION_ROUTES.has(`${m} ${path}`);",
+  "replace": "if (kind === \"extension\") return true;",
+  "test": "apps/api/src/connect/connect.test.ts"
+ },
+ {
+  "source": "apps/api/src/services/ai-access.ts",
+  "find": "    keySource: jevKeySource(app.config.jev.baseUrl),\n  };",
+  "replace": "    keySource: jevKeySource(app.config.jev.baseUrl),\n    tokens: usageOf(app, p.accountId),\n  } as AiSettingsDTO;",
+  "test": "apps/api/src/services/ai-filters.test.ts"
+ },
+ {
+  "source": "apps/api/src/http.ts",
+  "find": "if (from !== null && size > 0) {",
+  "replace": "if (false) {",
+  "test": "apps/api/src/http.test.ts"
  }
 ]
