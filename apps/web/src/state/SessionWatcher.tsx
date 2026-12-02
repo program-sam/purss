@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
-import { keys } from "../api/queries.ts";
 import { sessionSync } from "../lib/session-sync.ts";
 import { useOverlays } from "./overlays.tsx";
 

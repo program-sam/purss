@@ -96,6 +96,7 @@ function SentFor({ token }: { token: string | null }) {
                 {shown.note ? <blockquote className="rc-note"><span className="lbl">{t.theirNote}</span><span className="rc-note-t" dir="auto">{shown.note}</span></blockquote> : null}
                 <SendCard card={shown.card} headingLevel={2} onSource={signedIn && cardOpens(shown.card, "source") ? () => open("source") : undefined} />
                 <div className="sp-acts">
+                  {url ? <a className="btn" href={url} target="_blank" rel="noopener noreferrer">{t.openOriginal}<Icon name="ext" size="sm" /></a> : null}
                   {action ? (signedIn
                     ? <Button variant="primary" aria-haspopup="dialog" onClick={() => open("main")}>{action === "follow" ? t.follow : t.keep}</Button>
                     : <a className="btn primary" href={inApp("/signin")}>{action === "follow" ? t.signInToFollow : t.signInToKeep}</a>) : null}
