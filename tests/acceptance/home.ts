@@ -4,7 +4,7 @@
 // the API starts. The page's clock is Playwright's, running in step with real time: a wait that is the app's own timer (a pause before
 // reading progress is saved, the twenty seconds an item that fits the screen must be on screen) is moved over by advancing the clock.
 //
-// Checks, in a desktop browser unless said: reading progress counts only a person's own scrolling (a script's jump to the end and
+// Checks, in a desktop browser unless said: nothing in an open collection's sidebar source rows is drawn outside its row; reading progress counts only a person's own scrolling (a script's jump to the end and
 // Tab moving focus to the bottom save nothing; the wheel does), reopening goes back to where the item was left, an item that fits
 // the screen counts after twenty seconds; Home's rows above the boxes start closed and stay open once opened; To read lists what was put aside, a collection hidden on Home is left out of
 // it, and the boxes below list only Undecided items, whether a row is open or closed; the filter menu's Short length and a collection's Sources drop-down narrow a list; a row
@@ -237,6 +237,20 @@ async function checkReadingProgress(browser: Browser, seed: Seed): Promise<void>
   await signIn(page);
   await checkAccountMenu(page);
   step("the desktop account menu has Settings and Sign out, works by keyboard and returns focus");
+  // Another screen's stylesheet must not reach the sidebar's source rows: everything in an open collection's rows stays inside its row.
+  const readingToggle = page.getByRole("button", { name: `Reading, ${plural(2, "source")}` });
+  await readingToggle.click();
+  await page.locator(".side .srcs .srow").first().waitFor();
+  const spills = await page.locator(".side .srcs .srow").evaluateAll((rows) => rows.flatMap((row) => {
+    const box = row.getBoundingClientRect();
+    return Array.from(row.querySelectorAll("*")).filter((part) => {
+      const r = part.getBoundingClientRect();
+      return r.height > 0 && (r.top < box.top - 1 || r.bottom > box.bottom + 1 || r.left < box.left - 1 || r.right > box.right + 1);
+    }).map((part) => `${row.textContent}: <${part.tagName.toLowerCase()} class="${part.className}">`);
+  }));
+  assert.deepEqual(spills, [], "nothing in an open collection's source rows is drawn outside its row");
+  await readingToggle.click();
+  step("an open collection's source rows draw nothing outside themselves");
   await page.getByText("Reading", { exact: true }).first().click();
   await page.locator("main .irow").first().waitFor();
   // A collection with new items opens on them; opened items stop being new, so read from everything.
