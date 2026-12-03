@@ -66,7 +66,7 @@ only Undecided items, open row or closed, and a video put aside is in To watch, 
 from now has its backlog Ignored, off Home, said so on its own page and found by search; that an article In
 progress is in Home's To read row, first and marked; that a row action's tip shows on mouse hover and keyboard focus but
 not after a tap on a phone; and that keyboard focus never falls to the page when a row leaves its list, a dialog or
-the phone drawer opens or closes, and that the account button, Sign out and the bell never sit on another control; and that on a touch screen drawing Home or a collection down from its top refreshes it, while a short,
+the phone drawer opens or closes, and that the account button, Sign out and the bell never sit on another control; that nothing in an open collection's source rows in the sidebar is drawn outside its row; and that on a touch screen drawing Home or a collection down from its top refreshes it, while a short,
 sideways or scrolled drag does not, and a refresh that fails says so. The Free plan account has 4 of its 5 collections: when the server
 refuses a new collection after all, the reason shows and has focus; once the fifth exists, *New collection* says the plan's limit instead
 of asking for a name, with a link to the plan, and Add source's *New collection…* choice is unavailable with the same words under it.

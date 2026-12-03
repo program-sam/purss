@@ -65,7 +65,7 @@ function SentFor({ token }: { token: string | null }) {
   };
 
   return (
-    <main className="sp">
+    <main className="sp-page">
       <div className="sp-in">
         <div className="sp-brand"><Icon name="mark" />{t.brand}</div>
         <section className="sp-panel" aria-labelledby="sp-h">

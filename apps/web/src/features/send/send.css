@@ -70,7 +70,7 @@
 .notif-list.pinned{padding-bottom:4px;border-bottom:1px solid var(--line);margin-bottom:4px}
 
 /* /app/sent: outside the signed-in part of the app */
-.sp{min-height:100dvh;display:grid;place-items:start center;padding:clamp(16px,6vh,56px) 16px 32px;background:linear-gradient(var(--sky-top),var(--sky-mid) 220px,var(--sky-bot) 420px) no-repeat,var(--bg)}
+.sp-page{min-height:100dvh;display:grid;place-items:start center;padding:clamp(16px,6vh,56px) 16px 32px;background:linear-gradient(var(--sky-top),var(--sky-mid) 220px,var(--sky-bot) 420px) no-repeat,var(--bg)}
 .sp-in{width:min(520px,100%);display:grid;gap:16px}
 .sp-brand{display:flex;align-items:center;gap:8px;font-weight:900;letter-spacing:.04em;color:var(--ink)}
 .sp-brand .ic{width:22px;height:22px;color:var(--accent-ink)}
