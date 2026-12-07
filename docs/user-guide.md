@@ -787,7 +787,7 @@ The meter at the foot of the sidebar shows how many sources you follow of what y
 select it to see collections too.
 
 - On a hosted installation every account has a plan: **Free** allows 100 sources and 5
-  collections, **Plus** 1,000 sources and any number of collections, and **Pro** 5,000 sources,
+  collections, **Plus** 500 sources and any number of collections, and **Pro** 1,500 sources,
   any number of collections and [Smart filters](#smart-filters).
   Administrators are not limited. Kept links and sources you no longer follow don't count.
 - At the limit, following another source, adding a collection or importing more than fits is

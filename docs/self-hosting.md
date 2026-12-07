@@ -318,7 +318,7 @@ and each account has its own PURSS and FreshRSS user, isolated from the others.
 | | `self` (default) | `hosted` |
 | --- | --- | --- |
 | Accounts | The first administrator plus people an administrator invites | The same, plus optional open sign-up |
-| Plans | None: no source or collection limits | Free (100 sources, 5 collections) for new accounts, Plus (1,000 sources), Pro (5,000 sources) or Unlimited; see [Plans](#plans-in-hosted-mode). Administrators are Unlimited |
+| Plans | None: no source or collection limits | Free (100 sources, 5 collections) for new accounts, Plus (500 sources), Pro (1,500 sources) or Unlimited; see [Plans](#plans-in-hosted-mode). Administrators are Unlimited |
 | Storage allowance | None, unless set with the CLI | None, unless set by `PURSS_DEFAULT_ALLOWANCE_BYTES`, per invitation or per account; a safeguard people don't see |
 | Publishing baskets and collections | Available, with a report link and takedowns | Plus and above, with a report link and takedowns |
 | Discovery | None: nothing is compared or kept | Source suggestions from what accounts that share follow together; see [Discovery](#discovery-hosted-only) |
@@ -392,8 +392,8 @@ reveal whether an address has an account are described in [Security](security.md
 | Plan | Followed sources | Collections | Publishing | Smart filters |
 | --- | --- | --- | --- | --- |
 | Free | 100 | 5 | no | no |
-| Plus | 1,000 | unlimited | yes | no |
-| Pro | 5,000 | unlimited | yes | yes |
+| Plus | 500 | unlimited | yes | no |
+| Pro | 1,500 | unlimited | yes | yes |
 | Unlimited | unlimited | unlimited | yes | yes |
 
 A new account starts on Free. Administrators are Unlimited while they hold the role; the plan stored for
@@ -608,7 +608,7 @@ source and can't run on your own server.
 - **Self-hosted:** once an administrator has added the server key, every account on the server
   can use it. Nothing else to set up.
 - **Hosted:** the server key is used by accounts on the **Pro** plan, and by Unlimited ones (administrators
-  always are), with an allowance of 25 million Jev input tokens a week each (Monday to Sunday UTC; people
+  always are), with an allowance of 10 million Jev input tokens a week each (Monday to Sunday UTC; people
   never see this number, only that the week's allowance is used up). Plans are set in *Admin → Accounts* or
   by the [billing service](#billing-service). When the allowance is used up, that account's filters wait
   until the next week and new posts arrive unfiltered. Administrators see each account's tokens used this
@@ -616,7 +616,7 @@ source and can't run on your own server.
   changed back.
 
 Each judged post costs about 200 to 500 input tokens (output is free), so a week's allowance is
-roughly 50,000 posts. Jev is reached at TypeSafe (`https://api.typesafe.ai`) by default; to use
+roughly 20,000 posts. Jev is reached at TypeSafe (`https://api.typesafe.ai`) by default; to use
 an OpenRouter key instead, set `PURSS_JEV_URL=https://openrouter.ai/api`. Keys must come from the
 AI provider set here, and the key field in Admin says which one. The model is the newest Jev
 (`jev-latest`, or `~typesafe/jev-latest` on OpenRouter); pin one with `PURSS_JEV_MODEL` (for
