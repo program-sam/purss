@@ -373,7 +373,7 @@ test("hosted: Pro uses the server key an administrator set, until the week's all
   const patched = await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "pro" }, adminSession);
   assert.equal(patched.status, 200, patched.text);
   assert.equal(patched.json.smartFilterTokens, 0);
-  assert.deepEqual({ ...patched.json.planUsage.sources, used: 0 }, { used: 0, limit: 5000 }, "Pro follows up to 5,000 sources");
+  assert.deepEqual({ ...patched.json.planUsage.sources, used: 0 }, { used: 0, limit: 1500 }, "Pro follows up to 1,500 sources");
   assert.equal(patched.json.planUsage.collections.limit, null, "and has unlimited collections");
   assert.deepEqual((await b.api("GET", "/api/ai")).json.pro, { included: true });
 
