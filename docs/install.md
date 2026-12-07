@@ -13,7 +13,7 @@ Read [step 2](#2-choose-who-will-reach-it) before opening it up beyond your own 
 - A Linux machine that stays on, with **Docker Engine** and the **Docker Compose plugin**
   (Compose v2). Check with `docker compose version`.
 - About **1 GiB of free memory** for everyday use, and up to about 1 GiB more while a large export
-  is being imported (the containers are capped at about 1.6 GiB together), and a few GiB of disk. PURSS pauses growth (new items and captures) when less than 1 GiB of disk is left.
+  is being imported (the containers are capped at about 1.7 GiB together), and a few GiB of disk. PURSS pauses growth (new items and captures) when less than 1 GiB of disk is left.
 - **Git**, to clone this repository.
 - Internet access from the machine, to fetch feeds.
 
