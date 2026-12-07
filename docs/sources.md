@@ -570,7 +570,7 @@ accounts that switched off embedding cannot be followed.
   never looks empty by mistake. An account with nothing to show reads as failing too.
 - **Reader.** A post opens with Instagram's own embed loaded above its caption (a reel's video
   plays there). Posts from a feed, on Instagram or Bluesky, are whole in the feed, so neither
-  keeping one nor *Save full articles* fetches its page, which shows nothing without the site's
+  keeping one nor *Save readable copies* fetches its page, which shows nothing without the site's
   script or a login.
 - **Pictures.** An item names its pictures for keeping only: the post's lasting
   `/p/<code>/media/?size=l` (the first picture, or a video's still, redirected to a freshly signed

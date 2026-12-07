@@ -364,7 +364,7 @@ and is otherwise dropped without marking growth paused.
 `@purss/connectors`, run by `completeCapture` with the length of the feed's own text for the item): a sign-in,
 subscription, consent or security-check page (`gated`), a body that is mostly a reference list (`references`)
 or one under 60% of the feed's own text (`short`) is stored as `quality = 'partial'` with its reason. It stays
-stored and counted, but is not "Full text saved": the item's detail returns the feed's own text as
+stored and counted, but is not "Readable copy saved": the item's detail returns the feed's own text as
 `contentHtml` and the capture as `partialCopy` for a toggle, and the capture sets no reading time and is not
 searched. Readable copies stored without a verdict are checked in the background at start-up; browser captures are the
 person's browser's own text and are not checked. One meaning of "has a readable copy" runs through all of it

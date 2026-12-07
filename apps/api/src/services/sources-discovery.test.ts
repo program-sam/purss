@@ -89,7 +89,7 @@ test("a feed the engine fetched and found empty says 'No posts yet'; without tha
   assert.equal(app.db.get<{ health: string }>("SELECT health FROM sources WHERE id = ?", gone)!.health, "pending");
 });
 
-test("'Keep readable text too' saves the page's text even when the basket only keeps the details", async (t) => {
+test("'Readable copy too' saves the page's text even when the basket only keeps the details", async (t) => {
   const { app, cleanup } = makeTestApp();
   t.after(cleanup);
   const p = makeOwner(app);

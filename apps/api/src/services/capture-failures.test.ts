@@ -195,7 +195,7 @@ test("a readable copy asked for on one link counts, in a basket that keeps only 
   applySyncBatch(app, p.engineUserId, batch([entry("feed/plain", { url: "https://plain.example/a" }), entry("feed/plain", { url: "https://plain.example/b" })]));
   const [a, b] = listItems(app, p, { scope: `source:${src}`, sort: "oldest" }).items.map((i) => i.id);
   const details = createBasket(app, p, { name: "Links only", captureMode: "metadata" }).id;
-  // "Keep readable text too" on the link, in a basket that doesn't keep text by itself.
+  // "Readable copy too" on the link, in a basket that doesn't keep text by itself.
   const kept = await keepLink(app, p, { url: "https://plain.example/a", basketId: details, readableText: true }, async () => null);
   assert.equal(kept.captureQueued, true);
   const pending = app.db.get<{ id: string }>("SELECT id FROM captures WHERE item_id = ?", a!)!.id;

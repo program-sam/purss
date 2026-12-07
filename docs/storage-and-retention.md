@@ -63,10 +63,10 @@ The reader labels each item with the most it has:
 | --- | --- | --- |
 | Saved details | Saved details (title, link and summary) | The feed gave no text; the title, link, source, dates and any summary are kept |
 | Feed text | Saved the feed's text | The text the feed itself carried is kept with the version |
-| Full text | Full text saved | A readable copy of the page, fetched by the server, that passed the checks |
+| Full text | Readable copy saved | A readable copy of the page, fetched by the server, that passed the checks |
 | Partial | Only part of the page was saved | A fetched readable copy that is a sign-in, consent or security-check page (`gated`), mostly references (`references`) or under 60% of the feed's own text (`short`); it is kept and counted but not called the article, and the reason is shown |
 | Browser | Kept from your browser | The readable text the person's browser sent; the server fetched nothing and cannot confirm it matches the original |
-| Pending | Saving readable text… | A fetch is queued or running |
+| Pending | Saving readable copy… | A fetch is queued or running |
 | Failed | Couldn't save the text | The try failed, with the reason; **Try again** queues another |
 
 A readable copy replaces an earlier one only when it is better: full beats partial, and among partial readable copies a fragment
@@ -165,7 +165,7 @@ is the only writer, so two requests cannot spend the same free bytes.
 
 - **Reservations.** A keep with a readable copy reserves 1,500,000 bytes before the fetch. The reservation settles to the
   real size when the copy completes; a failure or an expired reservation (one hour) releases it. Optional readable copies
-  reserve nothing: a *Full articles* readable copy and kept pictures are admitted when they finish if they fit and
+  reserve nothing: a *Save readable copies* copy and kept pictures are admitted when they finish if they fit and
   dropped otherwise, without marking growth paused.
 - **Disk reserve.** A write that is not a control is refused when it would leave the data volume with less than
   `PURSS_DISK_RESERVE_BYTES` free (1 GiB by default), whatever the account's allowance.
