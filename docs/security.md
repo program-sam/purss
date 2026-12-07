@@ -258,6 +258,15 @@ log keeps the bare account id.
   `X-Forwarded-For` hop is used); without it, every visitor shares the proxy's address.
 - **No stored addresses.** PURSS stores no visitor's IP address in its database. The only trace is the
   salted hash used by the sign-up limit, kept for an hour.
+- **The hosted service's request log.** The reverse proxy in front of purss.app (Caddy, configured on the
+  server, not part of this repository) writes one JSON line per request to `access.log` in its data volume:
+  time, client address, method, host, path, status, size, duration, `User-Agent` and `Referer`. Query strings
+  are cut off; the secret part of `/optout/…`, `/report/…` and `/feed/…` paths is replaced with `REDACTED`;
+  cookies, `Authorization` and every other header are not logged. Files roll at 10 MiB and are deleted after
+  14 days. It is read only to find abuse and faults. Visitors who reach the server over IPv6 are logged
+  (and counted by the rate limits) as the Docker gateway address `172.18.0.1`, because Docker's IPv6 port
+  forwarding hides the real address. An installation that runs its own proxy decides for itself
+  whether to keep such a log.
 
 ## Administrators and the audit log
 

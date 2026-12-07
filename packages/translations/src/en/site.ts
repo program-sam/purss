@@ -15,6 +15,7 @@ export const words = {
   hostItYourself: "Host it yourself",
   legalNotice: "Legal notice",
   local: "Local news",
+  december2026: "December 2026",
   november2026: "November 2026",
   pricing: "Pricing",
   privacy: "Privacy",
@@ -254,7 +255,7 @@ export const legal = {
 <p class="s-lead">The short version: your PURSS is yours. We keep what the service needs to work, we don't track you, and we don't sell or advertise on your data. This page covers the hosted PURSS run by Program Sam. If you host it yourself, your data stays on your server and this policy doesn't apply.</p>
 
 <h2>This website</h2>
-<p>This site sets no cookies and loads no analytics, trackers or third-party scripts. Our server sees the usual request details (your IP address and browser) when you visit, only to serve the pages.</p>
+<p>This site sets no cookies and loads no analytics, trackers or third-party scripts. Our server sees the usual request details (your IP address and browser) when you visit, to serve the pages and keep the service secure; it keeps them in a log as described under <i>What the hosted service stores</i>.</p>
 
 <h2>What the hosted service stores</h2>
 <ul>
@@ -265,10 +266,11 @@ export const legal = {
 <li><b>Connected apps and assistants:</b> for the phone app, the browser extension and each assistant you connect, a name, when it was connected and last used, and a secure hash of its access key, never the key itself. If you turn on notifications on a phone, also the phone's random notification handle from our push relay, a secure hash of the key the phone fetches its notifications with, and which notifications it has been shown.</li>
 <li><b>Counts for Discovery:</b> how many accounts follow each public source, and each two public sources together, counted only once at least 10 accounts do and kept without any name or account. Your followed public sources count while sharing is on, which it is unless you switch it off in Settings; switching it off takes you out of the counts within minutes and stops your own suggestions, because Discovery is for readers who share. Private sources never count. Beside the counts we keep each counted source's public feed address, a title and site used by at least 10 of its followers, and its kind. Sources you mark Not interested are kept with your account and deleted with it.</li>
 <li><b>A history of your own actions,</b> such as moving an item to Finished, used only for your private statistics. It is deleted with the item.</li>
+<li><b>A request log.</b> Our web server writes one line for each request to purss.app: the time, your IP address, the address you asked for (without anything after a question mark, and with the secret part of mail-link and feed addresses hidden), the answer we gave, your browser's name and the page that linked you. It holds no cookies, sign-in keys or anything you typed. We read it only to find abuse and faults, and delete lines after 14 days.</li>
 <li><b>A sign-in cookie</b> that keeps you signed in for up to 30 days. It's the only cookie the app uses.</li>
 <li><b>What you send with Send:</b> the thing you send as a small card (its title, short summary, source name and address), your name and confirmed email address and your note, kept with a link's key for 90 days and then deleted, so the link works that long; the addresses you send to, as you typed them, in a list only you can see, until you forget them one by one, all together or turn the list off. An address that isn't an account here is not otherwise stored: the email is held sealed until it is sent, and the log of what was sent keeps only a masked address. A person who asks for no more of these emails, or blocks a sender, is remembered as a scrambled form of the address (not the address itself) so the request holds. If someone sends you something and you have a PURSS here, the card is kept in your PURSS, as your own, until you remove it or 90 days pass.</li>
 <li><b>Reports about what was sent:</b> when someone reports something sent with Send, we keep the card as it was reported, the sender's note, name and email address, the reason and what the reporter typed, so an administrator can review it. The sender isn't told who reported. Administrators also see how many sends, new addresses, reports and opt-outs each sender has, never what they sent or to whom otherwise.</li>
-<li><b>Reports about published pages:</b> when a visitor reports a published page, we keep what they typed (the reason, their explanation and, only if they gave one, a way to reach them) so an administrator can review it. We don't keep their IP address, and the page's owner doesn't see the report. Reports are deleted when the page is.</li>
+<li><b>Reports about published pages:</b> when a visitor reports a published page, we keep what they typed (the reason, their explanation and, only if they gave one, a way to reach them) so an administrator can review it. We don't keep their IP address with it, and the page's owner doesn't see the report. Reports are deleted when the page is.</li>
 </ul>
 <p>We don't record which items you look at for anyone but you, build profiles, or use your data to train AI. The app has no built-in AI; assistant access is off until you turn it on and connect an assistant yourself.</p>
 
@@ -286,7 +288,7 @@ export const legal = {
 </ul>
 
 <h2>Visiting a published page</h2>
-<p>Opening someone's published page, its feed or its follow page needs no account and sets no cookies; these pages load no scripts, trackers or outside resources. As with this website, our server sees the usual request details (your IP address and browser) to serve the page. PURSS also holds the address briefly in memory (never on disk, at most two hours) to limit how often one address can load pages or send reports, and never saves it with a report. Following the articles' links takes you to their publishers, who have their own policies.</p>
+<p>Opening someone's published page, its feed or its follow page needs no account and sets no cookies; these pages load no scripts, trackers or outside resources. As with this website, our server sees the usual request details (your IP address and browser) to serve the page. PURSS also holds the address briefly in memory (at most two hours) to limit how often one address can load pages or send reports, and never saves it with a report. The request log described above also holds it for 14 days. Following the articles' links takes you to their publishers, who have their own policies.</p>
 
 <h2>Who can see your PURSS</h2>
 <p>Only you, and the people you give something to. If you send something with Send, that one person, and anyone they forward the email to, sees the card, your note, your name and your email address; they never see anything else in your PURSS. If you publish a basket or collection, its page and feed show its items (each item's title, link, short summary, source name and date), the public notes you wrote for that page and the name you picked, to anyone with the link. Publishing a basket shows what you keep in it; links you saved yourself show with the title you gave them. Your reading progress and states, private notes and highlights, and saved text are never on it. Discovery, coming soon, suggests sources that are followed together by at least 10 accounts that share them; it never shows who follows what or how many do. The admin tools we use to run the service show health, jobs and storage use, not your items or reading history; the only content they show is a published page or something sent with Send that someone reported, and counts of how much each person sent. For our own news posts, which every PURSS gets as a source you can unfollow, they count how many PURSSes opened, kept or ignored each post, never whose.</p>
@@ -302,7 +304,7 @@ export const legal = {
 <p>Questions about privacy go to Program Sam; see the <a class="link" href="/legal.html">legal notice</a>. If we change this policy, we tell you in PURSS before the change applies.</p>
 `,
     title: words.privacy,
-    updated: words.november2026,
+    updated: words.december2026,
   },
   legal: {
     body: `
