@@ -10,6 +10,8 @@ import { isolate } from "../lib/bidi.ts";
 import { plural } from "../lib/format.ts";
 import { useAlertFocus } from "../lib/use-focus.ts";
 import { useNav } from "../nav.ts";
+import { useItemActions } from "../state/actions.ts";
+import { useSelection } from "../state/selection.tsx";
 import { useOverlays } from "../state/overlays.tsx";
 import { useToasts } from "../state/toasts.tsx";
 import { usePurss } from "../state/purss.tsx";
@@ -21,9 +23,11 @@ const MODES: { value: BasketDTO["captureMode"]; label: string; blurb: string }[]
   { value: "text", label: t.modes.text.label, blurb: t.modes.text.blurb },
 ];
 
-/** Create a basket, or change its name and what it saves. Opened from an item's keep controls, the new basket keeps that item. */
-export function BasketFormDialog({ id, keepItemId }: { id?: string; keepItemId?: string }) {
+/** Create a basket, or change its name and what it saves. Opened from the keep controls of one or several items, the new basket keeps them. */
+export function BasketFormDialog({ id, keepItemIds }: { id?: string; keepItemIds?: string[] }) {
   const ov = useOverlays();
+  const actions = useItemActions();
+  const sel = useSelection();
   const ws = usePurss();
   const qc = useQueryClient();
   const nav = useNav();
@@ -48,11 +52,18 @@ export function BasketFormDialog({ id, keepItemId }: { id?: string; keepItemId?:
         putBasket(qc, b);
         ov.close();
         const open = { actions: [{ label: app.words.open, onSelect: () => nav.go({ t: "b", id: b.id }) }] };
-        if (!keepItemId) {
+        if (!keepItemIds?.length) {
           refreshPurss(qc, { items: false });
           toast(t.form.created(isolate(b.name)), open);
           return;
         }
+        if (keepItemIds.length > 1) {
+          await actions.keepMany(keepItemIds, [b.id]);
+          sel.clear();
+          refreshPurss(qc);
+          return;
+        }
+        const keepItemId = keepItemIds[0]!;
         try {
           const out = await put<KeepResult>(`/api/items/${encodeURIComponent(keepItemId)}/baskets/${encodeURIComponent(b.id)}`);
           // The item shows as kept straight away, without waiting for the lists to be fetched again.
@@ -83,7 +94,7 @@ export function BasketFormDialog({ id, keepItemId }: { id?: string; keepItemId?:
             </label>
           ))}
         </div>
-        {keepItemId && !existing ? <p className="fine">{t.form.itemKept}</p> : null}
+        {keepItemIds?.length && !existing ? <p className="fine">{t.form.itemKept(keepItemIds.length)}</p> : null}
         <p className="fine">{t.form.originalPage}{existing ? t.form.changesApply : ""}</p>
       </fieldset>
       {error ? <p ref={alertRef} tabIndex={-1} className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}

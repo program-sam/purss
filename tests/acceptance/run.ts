@@ -254,6 +254,22 @@ async function main(): Promise<void> {
     await box.locator(`.irow[data-item="${gone}"]`).waitFor();
     step("ignoring on Home took the item out of its box at once and the next one moved up; Undo put it back");
 
+    // With no basket yet, Keep in on a selection offers to create one, and that basket keeps what was selected.
+    await page.locator("#side").getByText("Reading", { exact: true }).first().click();
+    const picks = page.locator("main .irow [data-act='open']");
+    await picks.nth(1).waitFor();
+    for (const n of [0, 1]) { await picks.nth(n).focus(); await page.keyboard.press("x"); }
+    await page.getByRole("toolbar", { name: "Actions for selected items" }).getByRole("button", { name: copy.words.keepIn }).click();
+    await page.locator(".dlg").getByRole("button", { name: copy.dialogs.items.keepIn.noBasket.link }).click();
+    await page.locator(".dlg input").first().fill("First pick");
+    await page.locator(".dlg").getByRole("button", { name: basketForm.create }).click();
+    await page.locator(".dlg").waitFor({ state: "detached" });
+    await waitFor("both selected items kept in the new basket", async () => {
+      const baskets = await page.evaluate(async () => (await (await fetch("/api/baskets", { headers: { accept: "application/json" } })).json()) as { name: string; itemCount: number }[]);
+      return baskets.some((b) => b.name === "First pick" && b.itemCount === 2);
+    }, 30_000);
+    step("Keep in on a selection with no basket made the first basket and kept both selected items in it");
+
     // Readable text needs an article: open the longest one so a short live post doesn't decide the run.
     const longest = await page.evaluate(async () => {
       const r = await fetch("/api/items?limit=200", { headers: { accept: "application/json" } });

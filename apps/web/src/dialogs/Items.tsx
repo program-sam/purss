@@ -43,7 +43,7 @@ export function KeepInDialog({ itemIds }: { itemIds: string[] }) {
               </label>
             ))}
           </div>
-        ) : <p className="fine">{t.keepIn.noBasket.before}<button type="button" className="link" onClick={() => ov.open({ kind: "basket-form" })}>{t.keepIn.noBasket.link}</button>{t.keepIn.noBasket.after}</p>}
+        ) : <p className="fine">{t.keepIn.noBasket.before}<button type="button" className="link" onClick={() => ov.open({ kind: "basket-form", keepItemIds: itemIds })}>{t.keepIn.noBasket.link}</button>{t.keepIn.noBasket.after}</p>}
       </fieldset>
       <p className="fine">{t.keepIn.note}</p>
     </Dialog>
