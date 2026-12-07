@@ -11,8 +11,8 @@ server keeps and how allowances work.
 - **Local run:** Node.js 26 or newer, and podman (rootless works). The pinned FreshRSS image
   is pulled on first start if it is missing.
 - **Docker Compose:** Docker Engine with a recent Compose v2 (the proxy overlay uses
-  `!reset`). The containers are limited to about 1.6 GiB of memory together (API 1 GiB,
-  worker 192 MiB, egress 192 MiB, FreshRSS 256 MiB). The API uses about 200 MiB; the rest is room for
+  `!reset`). The containers are limited to about 1.7 GiB of memory together (API 1 GiB,
+  worker 192 MiB, egress 192 MiB, FreshRSS 256 MiB, bridge 96 MiB). The API uses about 200 MiB; the rest is room for
   importing a large export, which is checked and applied whole. An export too large for that (roughly
   over 100,000 items) is refused with a message rather than imported. On a server with about 1 GiB of
   memory in all, lower the API's share in `.env` so a large import can't starve the other containers, for
@@ -674,7 +674,7 @@ node apps/api/src/cli.ts status
 node apps/api/src/cli.ts create-invite <address> [--note "text"] [--allowance <bytes>] [--days <n>]
 node apps/api/src/cli.ts set-email <account> <address>
 node apps/api/src/cli.ts set-allowance <account> <bytes|none>
-node apps/api/src/cli.ts set-plan <account> <free|plus|unlimited>
+node apps/api/src/cli.ts set-plan <account> <free|plus|pro|unlimited>
 node apps/api/src/cli.ts password-reset-link <account>
 node apps/api/src/cli.ts reconcile-usage
 node apps/api/src/cli.ts test-email <address>

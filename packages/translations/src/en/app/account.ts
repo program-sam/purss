@@ -99,7 +99,7 @@ export default {
     setup: {
       setupTitle: "Set up your PURSS",
       inviteTitle: "Accept your invitation",
-      setupIntro: "Enter the setup code from the server. It was printed when the server started and is saved in the secrets folder of its data directory.",
+      setupIntro: "Enter the setup code from the file data/secrets/setup-code on your server.",
       inviteIntro: "Enter the invitation code you were sent, and the email address it was sent to, to create your account.",
       setupCode: "Setup code",
     },

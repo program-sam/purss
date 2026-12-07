@@ -63,7 +63,7 @@ function Overlay({ o }: { o: NonNullable<ReturnType<typeof useOverlays>["overlay
     case "new-collection": return <NewCollectionDialog key="newcol" />;
     case "collection-settings": return <CollectionSettingsDialog key={`cs-${o.id}`} id={o.id} />;
     case "customise-home": return <CustomiseHomeDialog key="home" />;
-    case "basket-form": return <BasketFormDialog key={`bf-${o.id ?? "new"}`} id={o.id} keepItemId={o.keepItemId} />;
+    case "basket-form": return <BasketFormDialog key={`bf-${o.id ?? "new"}`} id={o.id} keepItemIds={o.keepItemIds} />;
     case "basket-delete": return <BasketDeleteDialog key={`bd-${o.id}`} id={o.id} />;
     case "settings": return <SettingsDialog key="settings" tab={o.tab} />;
     case "shortcuts": return <ShortcutsDialog key="keys" />;

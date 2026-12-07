@@ -321,7 +321,7 @@ export function runProblemCheck(app: App, accountId: string, now: Date = new Dat
  * attempts: an item that failed twice is one), that opens the list of that place filtered to the failed items. The place is
  * the followed source the item comes from; an item with no feed of its own to open (a link kept by hand, or an item of a
  * source no longer followed) is told about under the basket that holds it. Only where the person asked for text: the copy was
- * asked for (Keep in a basket that keeps text, "Keep readable text too" on a link, Try again), the source has full articles on,
+ * asked for (Keep in a basket that keeps text, "Readable copy too" on a link, Try again), the source has full articles on,
  * or a basket that keeps readable text holds the item. An item that has a copy by now (or one on the way) is not news. A later
  * failure the same day grows that day's notification and makes it unseen again. Each failure is told about once, however
  * often this runs or notifications are pruned. They are quiet: they wait in the bell and never wake a phone or show an alert.

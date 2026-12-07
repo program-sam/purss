@@ -37,7 +37,7 @@ function KeepList({ itemId, onClose }: { itemId: string; onClose: (restore?: boo
       })}
       {!ws.data.baskets.length ? <p className="fine" style={{ padding: "6px 10px" }}>{t.noBaskets}</p> : null}
       <hr className="mhr" />
-      <button type="button" className="mi" role="menuitem" onClick={() => { onClose(true); overlays.open({ kind: "basket-form", keepItemId: itemId }); }}><Icon name="plus" /><span className="nm">{app.words.newBasketMenu}</span></button>
+      <button type="button" className="mi" role="menuitem" onClick={() => { onClose(true); overlays.open({ kind: "basket-form", keepItemIds: [itemId] }); }}><Icon name="plus" /><span className="nm">{app.words.newBasketMenu}</span></button>
     </>
   );
 }

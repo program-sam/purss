@@ -14,7 +14,7 @@ export type Overlay =
   | { kind: "new-collection" }
   | { kind: "collection-settings"; id: string }
   | { kind: "customise-home" }
-  | { kind: "basket-form"; id?: string; keepItemId?: string }
+  | { kind: "basket-form"; id?: string; keepItemIds?: string[] }
   | { kind: "basket-delete"; id: string }
   | { kind: "settings"; tab?: "general" | "notifications" | "security" | "apps" | "assistants" | "device" | "plan" | "account" }
   | { kind: "shortcuts" }

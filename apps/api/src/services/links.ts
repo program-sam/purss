@@ -100,7 +100,7 @@ export async function keepLink(app: App, p: Principal, input: { url: string; bas
     const alreadyInBasket = item.existing && inBasket(app, p, input.basketId, item.id);
     // keepItem checks that the basket is this PURSS's and does nothing if it's already there.
     const keep = keepItem(app, p, item.id, input.basketId);
-    // "Keep readable text too": the person asked for the page's text whatever the basket does by itself.
+    // "Readable copy too": the person asked for the page's text whatever the basket does by itself.
     if (input.readableText && !keep.captureQueued) {
       try {
         // The page of an item from a private source is never fetched (queueCapture refuses too); the link itself is kept.

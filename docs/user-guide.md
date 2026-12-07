@@ -84,8 +84,8 @@ follow a source with the same name under another address, the result says so bef
 have to name one to follow something (choose an existing collection, or *New collection…*, if
 you want to group it). *Posts the source already has* starts on **Start from now**: only posts that come out after
 you follow are New, and what the feed already had is kept as Ignored: search finds it ([Backlog](#sources)). Choose
-**Also show posts from the last week as New** to see the last week's posts too. *Save full articles* starts unticked, because it uses
-storage for every new post (see [Full articles](#full-articles)); tick it for a feed whose posts you
+**Also show posts from the last week as New** to see the last week's posts too. *Save readable copies* starts unticked, because it uses
+storage for every new post (see [Readable copies](#readable-copies)); tick it for a feed whose posts you
 want to read in full. A source in no collection is listed in the sidebar and shows in the *Other sources* box on Home.
 
 The first items appear once the engine has fetched the feed. By default it checks
@@ -137,7 +137,7 @@ What doesn't work:
 
 - Pages with no feed and no list of posts PURSS can read. You can still **keep the single link** in a basket instead of following it.
   You choose the basket (none is chosen for you; with no basket yet, the name box for a new one is
-  open), and *Keep readable text too* also saves the page's text whatever the basket does by
+  open), and *Readable copy too* also saves the page's text whatever the basket does by
   itself. The title, picture and site are read from the page when it allows, and you can rename the
   link afterwards (*More → Rename…* in the item). On a page that is part of a bigger site, the
   page's own feed comes first; a feed for the whole site is offered only when nothing narrower
@@ -205,7 +205,7 @@ feed each.
 
 Open a source from the sidebar to see its items. The sidebar's collections start closed each
 time PURSS opens; open one with its arrow to see its sources. Its page header has **Notifications** (mute
-or same as Settings), **Full articles** and **Manage**, which pauses, renames, changes
+or same as Settings), **Save readable copies** and **Manage**, which pauses, renames, changes
 its **collections** or **unfollows** it. Right-click a source,
 collection, basket or item in the sidebar or a list for the same actions (Shift + right-click
 gives the browser's own menu).
@@ -237,10 +237,10 @@ gives the browser's own menu).
   artwork, a YouTube channel's avatar, or the website's icon. It appears within a minute or so
   of following and is checked again weekly. Sources without one, including sites that turn
   automated visitors away, keep the coloured tile with their initials.
-- **Full articles:** see below.
+- **Save readable copies:** see below.
 - **Private link:** *Manage → Keep this feed's link private* keeps a source's link private after
   you've followed it, or shows it again if it was marked private by mistake. Showing it again
-  looks the feed up once more, so the feed has to be reachable; full articles stay off until you
+  looks the feed up once more, so the feed has to be reachable; readable copies stay off until you
   turn them on. Published pages and exports made while the link was public can't be taken back.
 - The source's status shows when something needs attention: still fetching the first items,
   quiet (nothing new for 30 days), failing, paused, or needs reconnecting (a private source
@@ -257,10 +257,10 @@ gives the browser's own menu).
   unless you kept it, published it or wrote notes on it. Administrators see, per post, how many
   accounts opened, kept or ignored it, never whose.
 
-## Full articles
+## Readable copies
 
-Many feeds carry only a summary. Turn on **Full articles** on a source's page (or *Fetch full
-articles* in its right-click menu) and PURSS fetches each new post's page and saves a
+Many feeds carry only a summary. Turn on **Save readable copies** on a source's page (or *Save readable
+copies* in its right-click menu) and PURSS fetches each new post's page and saves a
 readable copy of the article. The reader then shows that readable copy instead of the summary, search
 covers it, and it is there for [offline reading](#install-and-offline-reading).
 
@@ -1070,7 +1070,7 @@ What a token or a connected assistant may do:
   highlights or notes.
 - **Read and organise:** also change workflow states, clear New markers, keep items in baskets or
   take them out, create baskets and collections, look up and follow sources, rename, pause or
-  change a source (full articles, notifications, collections), and unfollow one.
+  change a source (readable copies, notifications, collections), and unfollow one.
 
 An assistant can never delete anything permanently, publish, export, change your sign-in
 or reach administration, and it only ever sees your own PURSS. Links of items from private

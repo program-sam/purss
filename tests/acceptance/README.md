@@ -15,7 +15,7 @@ not stop each other's engine), the egress proxy, API and worker on free ports an
 Set up with the one-time code, an email address and a password → add a passkey (virtual
 authenticator) → paste and follow two real public sources → items arrive through
 FreshRSS, egress and the worker → browse a collection in every view → open an item
-with the keyboard → To read → keep in a text basket and wait for the readable-text
+with the keyboard → To read → keep a selection in a first basket → keep in a text basket and wait for the readable-text
 capture → search finds it → restart API and worker → sign out and back in with the
 passkey → the kept item is in its basket → storage counts it → an invited second account (its invitation link names the
 email address; password, passkey skipped) asks to be deleted, is signed out, and keeps its account by signing in
