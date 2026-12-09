@@ -1,6 +1,6 @@
 import * as copy from "@purss/translations/site";
 import { euros } from "@purss/domain/plans";
-import { footer, nav, PLANS, PLUS, PRO } from "./kit.ts";
+import { footer, nav, PLANS, MORE, EVEN_MORE } from "./kit.ts";
 import type { Site } from "./site.ts";
 
 /** Terms of service, privacy policy and legal notice for the hosted service. Self-hosted copies are covered by the AGPL-3.0 only. */
@@ -8,7 +8,7 @@ export const LEGAL = {
   terms: {
     title: copy.legal.terms.title,
     updated: copy.words.november2026,
-    body: copy.legal.terms.body({ free: PLANS.free.name, plus: PLANS.plus.name, pro: PLANS.pro.name, plusYear: euros(PLUS.year), plusMonth: euros(PLUS.month), proYear: euros(PRO.year), proMonth: euros(PRO.month) }),
+    body: copy.legal.terms.body({ free: PLANS.free.name, more: PLANS.more.name, evenMore: PLANS.even_more.name, moreYear: euros(MORE.year), moreMonth: euros(MORE.month), evenMoreYear: euros(EVEN_MORE.year), evenMoreMonth: euros(EVEN_MORE.month) }),
   },
   privacy: copy.legal.privacy,
   legal: copy.legal.legal,

@@ -57,7 +57,7 @@ export function removeServerKey(app: App, admin: Principal): AiServerKeyDTO {
   return serverKeyInfo(app);
 }
 
-/** Hosted installs: whether the account's plan includes Smart filters on the server's key (Pro; administrators always). */
+/** Hosted installs: whether the account's plan includes Smart filters on the server's key (Even More; administrators always). */
 function planIncludes(app: App, accountId: string): boolean {
   const plan = planOf(app, accountId);
   return plan !== null && planHasSmartFilters(plan);
@@ -72,7 +72,7 @@ function allowanceUsedUp(app: App, accountId: string): boolean {
   return app.config.mode === "hosted" && usageOf(app, accountId) >= SMART_FILTER_WEEKLY_TOKENS;
 }
 
-/** Whether the account may use the server's key: self-hosted every account may; hosted, those on Pro within its allowance. */
+/** Whether the account may use the server's key: self-hosted every account may; hosted, those on Even More within its allowance. */
 function mayUseServerKey(app: App, accountId: string): boolean {
   return app.config.mode === "hosted" ? planIncludes(app, accountId) && !allowanceUsedUp(app, accountId) : true;
 }
@@ -93,7 +93,7 @@ export function recordUsage(app: App, accountId: string, inputTokens: number, re
 
 export function aiSettings(app: App, p: Owner): AiSettingsDTO {
   return {
-    pro: app.config.mode === "hosted" ? { included: planIncludes(app, p.accountId) } : null,
+    evenMore: app.config.mode === "hosted" ? { included: planIncludes(app, p.accountId) } : null,
     serverKey: serverKeyReady(app),
     ready: keyFor(app, p) !== null,
     allowanceUsedUp: allowanceUsedUp(app, p.accountId),

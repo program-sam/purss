@@ -77,3 +77,38 @@ test("a migration that fails part-way leaves the database as it was, and runs wh
   assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM filter_verdicts")!.n, 2);
   db.close();
 });
+
+test("migration 008 moves accounts on Plus and Pro to More and Even More, keeps the other plans, and renames them in the audit log", () => {
+  const db = databaseAfter(["001_schema.sql", "002_episode_covers.sql", "003_basic_filters.sql", "004_publish.sql", "005_icon_png.sql", "006_sends.sql", "007_quiet_notifications.sql"]);
+  const plans = [["acc_free", "free"], ["acc_plus", "plus"], ["acc_pro", "pro"], ["acc_unl", "unlimited"], ["acc_none", null]] as const;
+  for (const [id, plan] of plans) db.run("INSERT INTO accounts (id, created_at, plan, email) VALUES (?, ?, ?, ?)", id, at, plan, `${id}@example.test`);
+  db.run("INSERT INTO collections (id, account_id, name, mode, position, created_at) VALUES ('col_1', 'acc_pro', 'Letters', 'sources', 0, ?)", at);
+  const audits = [
+    ["aud_1", "admin_account_update", "plan free -> plus; allowance none -> 5"],
+    ["aud_2", "admin_account_update", "admin granted; plan plus -> pro"],
+    ["aud_3", "cli_set_plan", "pro -> plus"],
+    ["aud_4", "cli_set_plan", "free -> unlimited"],
+    ["aud_5", "invite_revoke", "plus -> pro"],
+  ] as const;
+  for (const [id, action, detail] of audits) db.run("INSERT INTO audit_events (id, at, action, outcome, detail) VALUES (?, ?, ?, 'success', ?)", id, at, action, detail);
+
+  migrate(db);
+  assert.deepEqual(db.all("SELECT id, plan, email FROM accounts ORDER BY id").map((r) => ({ ...r })), [
+    { id: "acc_free", plan: "free", email: "acc_free@example.test" },
+    { id: "acc_none", plan: null, email: "acc_none@example.test" },
+    { id: "acc_plus", plan: "more", email: "acc_plus@example.test" },
+    { id: "acc_pro", plan: "even_more", email: "acc_pro@example.test" },
+    { id: "acc_unl", plan: "unlimited", email: "acc_unl@example.test" },
+  ]);
+  assert.deepEqual(db.all("SELECT id, detail FROM audit_events ORDER BY id").map((r) => ({ ...r })), [
+    { id: "aud_1", detail: "plan free -> more; allowance none -> 5" },
+    { id: "aud_2", detail: "admin granted; plan more -> even_more" },
+    { id: "aud_3", detail: "even_more -> more" },
+    { id: "aud_4", detail: "free -> unlimited" },
+    { id: "aud_5", detail: "plus -> pro" },
+  ], "only plan changes are rewritten");
+  assert.throws(() => db.run("UPDATE accounts SET plan = 'plus' WHERE id = 'acc_free'"), /CHECK/);
+  assert.deepEqual(db.all("PRAGMA foreign_key_check"), []);
+  assert.equal(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM collections WHERE account_id = 'acc_pro'")!.n, 1);
+  db.close();
+});

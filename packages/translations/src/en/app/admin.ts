@@ -106,7 +106,7 @@ export default {
     adminAi: {
       settingsName: "Smart filter settings",
       intro: (usage: string, keySource: string) => `Smart filters let people mark the posts of a source or collection they don't want as Ignored. They ask Jev, TypeSafe AI's decision model, about each new post, on the one key set here: ${usage}. Without it, filters wait and posts arrive unfiltered. This server reaches Jev through ${keySource}, so the key comes from there and its use is billed there.`,
-      usedByPro: (millionTokens: string) => `used by the accounts on the Pro plan (${millionTokens} million tokens a week each, never shown to them; set plans in Accounts)`,
+      usedByEvenMore: (millionTokens: string) => `used by the accounts on the Even More plan (${millionTokens} million tokens a week each, never shown to them; set plans in Accounts)`,
       usedByEveryAccount: "used by every account on this server",
       keyEnding: "Server key ending in ",
       rejected: "Jev did not accept it, so filters don't use it. Replace it to start again.",

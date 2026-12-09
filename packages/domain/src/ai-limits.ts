@@ -11,7 +11,7 @@ export const BASIC_FILTER_VALUE_MAX = 200;
 export const AI_FILTER_PREVIEW_POSTS = 20;
 
 /**
- * Input tokens a week (ISO week, UTC) the Pro plan allows for Smart filters on the server's key (Jev bills input tokens only): a
+ * Input tokens a week (ISO week, UTC) the Even More plan allows for Smart filters on the server's key (Jev bills input tokens only): a
  * safeguard for administrators, never shown to people.
  */
 export const SMART_FILTER_WEEKLY_TOKENS = 10_000_000;

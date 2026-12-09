@@ -17,7 +17,7 @@ const FEATURES = [
 
 const HOST_POINTS = copy.home.pricing.hostPoints;
 
-const HOSTED = ["free", "plus", "pro"] as const;
+const HOSTED = ["free", "more", "even_more"] as const;
 const planLine = (k: (typeof HOSTED)[number]) => {
   const has = PLANS[k].has;
   const line = copy.home.pricing.planLine;

@@ -537,7 +537,7 @@ name and date and the owner's public note, never reading state, private notes, h
 and never items of private sources or links that carry a key. A filter collection whose rules read reading
 state cannot be published. The public listener serves `/p/<slug>`, `/p/<slug>/feed.atom` and a report form for
 published pages only, rate-limited per address; the slug is the title followed by 12 random letters. On
-hosted installations publishing is part of Plus, and an administrator can take a reported page down, which
+hosted installations publishing is part of More, and an administrator can take a reported page down, which
 pauses it until restored. Every page has one address: a
 `GET` or `HEAD` of a page path with a trailing or doubled slash (`/p/<slug>/`, `/signin/`) is
 redirected (301) to it; `/api` answers only at its exact paths.

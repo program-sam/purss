@@ -31,8 +31,8 @@ export const common = {
   },
   plans: {
     free: "Free",
-    plus: "Plus",
-    pro: "Pro",
+    more: "More",
+    evenMore: "Even More",
     unlimited: "Unlimited",
   },
   reportReasons: {

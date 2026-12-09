@@ -5,7 +5,7 @@ import { AI_FILTER_TEXT_MAX } from "./ai-limits.ts";
  * Smart filters: a person describes which posts of a source or collection to keep, and Jev, TypeSafe AI's decision model,
  * judges each new post against that description. A post the filter drops is marked Ignored, the workflow state a person uses for
  * the same thing; nothing is deleted, and changing it back is the person's last word on that post. Filters are off unless the
- * person adds one, and they run on the server's Jev key, which only an administrator sets (on the hosted service, within the Pro plan's
+ * person adds one, and they run on the server's Jev key, which only an administrator sets (on the hosted service, within the Even More plan's
  * monthly allowance).
  */
 
@@ -44,12 +44,12 @@ export type AiFilterDTO = AiFilterRule & {
 };
 
 export type AiSettingsDTO = {
-  /** Hosted installs only: whether the account's plan (Pro) includes Smart filters. Null when self-hosted. */
-  pro: { included: boolean } | null;
+  /** Hosted installs only: whether the account's plan (Even More) includes Smart filters. Null when self-hosted. */
+  evenMore: { included: boolean } | null;
   /** Whether an administrator has set a server key that Jev accepts. */
   serverKey: boolean;
   /**
-   * Whether filters can run now: the server has a key and the account may use it (self-hosted every account; hosted, Pro within
+   * Whether filters can run now: the server has a key and the account may use it (self-hosted every account; hosted, Even More within
    * its allowance). When not, filters wait and posts stay as they are.
    */
   ready: boolean;

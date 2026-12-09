@@ -98,9 +98,9 @@ ${[[SIDEBAR.baskets.localHistory, 6], [SIDEBAR.baskets.thesisSources, 38]].map((
 // ---------- Plans and comparison (one source of truth for every design) ----------
 
 type Price = { price: string; per: string };
-/** Plus and Pro prices in euros including VAT; every price on the site derives from these. */
-export const PLUS = PLAN_PRICES_EUR.plus;
-export const PRO = PLAN_PRICES_EUR.pro;
+/** More and Even More prices in euros including VAT; every price on the site derives from these. */
+export const MORE = PLAN_PRICES_EUR.more;
+export const EVEN_MORE = PLAN_PRICES_EUR.even_more;
 
 /** Self-hosting: free, with no limits; offered as the "You run it" door in the pricing section, not as a plan. */
 export const SELF_HOSTED = { name: copy.kit.plans.selfHosted, price: "0" };
@@ -109,10 +109,10 @@ type Row = "sources" | "collections" | "publishing" | "smart";
 
 /** A plan's price; `yearly` is shown while the pricing toggle is on yearly billing, `price`/`per` while it is on monthly. */
 const PLAN_TEXT = copy.kit.plans;
-export const PLANS: Record<"free" | "plus" | "pro", Price & { yearly?: Price; eur?: { month: number; year: number }; name: string; has: Partial<Record<Row, string>>; cta: string }> = {
+export const PLANS: Record<"free" | "more" | "even_more", Price & { yearly?: Price; eur?: { month: number; year: number }; name: string; has: Partial<Record<Row, string>>; cta: string }> = {
   free: { name: PLAN_TEXT.free.name, price: "€0", per: PLAN_TEXT.free.per, has: { sources: "100", collections: "5" }, cta: copy.words.createAFreeAccount },
-  plus: { name: PLAN_TEXT.plus.name, price: euros(PLUS.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PLUS.year / 12), per: PLAN_TEXT.billedYearly(euros(PLUS.year)) }, eur: PLUS, has: { sources: "500", collections: "25", publishing: "yes" }, cta: PLAN_TEXT.plus.cta },
-  pro: { name: copy.kit.plans.pro.name, price: euros(PRO.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PRO.year / 12), per: PLAN_TEXT.billedYearly(euros(PRO.year)) }, eur: PRO, has: { sources: "1,500", collections: "50", publishing: "yes", smart: "yes" }, cta: PLAN_TEXT.pro.cta },
+  more: { name: PLAN_TEXT.more.name, price: euros(MORE.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(MORE.year / 12), per: PLAN_TEXT.billedYearly(euros(MORE.year)) }, eur: MORE, has: { sources: "500", collections: "25", publishing: "yes" }, cta: PLAN_TEXT.more.cta },
+  even_more: { name: PLAN_TEXT.evenMore.name, price: euros(EVEN_MORE.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(EVEN_MORE.year / 12), per: PLAN_TEXT.billedYearly(euros(EVEN_MORE.year)) }, eur: EVEN_MORE, has: { sources: "1,500", collections: "50", publishing: "yes", smart: "yes" }, cta: PLAN_TEXT.evenMore.cta },
 };
 
 

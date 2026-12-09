@@ -88,10 +88,10 @@ function FilterEditor({ scope, name, settings, filter, onDone, onClose }: { scop
         <p className="hint">{t.editor.hint(what)}</p>
         {!route ? (
           <p className="state note" role="status"><Icon name="info" /><span>{!settings.serverKey
-            ? settings.pro !== null ? t.editor.notAvailableYet : t.editor.notSetUp
+            ? settings.evenMore !== null ? t.editor.notAvailableYet : t.editor.notSetUp
             : settings.allowanceUsedUp
-              ? settings.pro !== null ? t.editor.allowanceUsedPro : t.editor.allowanceUsedAdmin
-              : t.editor.includedInPro}</span></p>
+              ? settings.evenMore !== null ? t.editor.allowanceUsedEvenMore : t.editor.allowanceUsedAdmin
+              : t.editor.includedInEvenMore}</span></p>
         ) : null}
         <Field label={t.editor.keepLabel} htmlFor="aif-keep" hint={t.editor.keepHint}>
           <TextInput id="aif-keep" value={keep} maxLength={AI_FILTER_TEXT_MAX} onChange={(e) => setKeep(e.target.value)} autoComplete="off" />
@@ -131,9 +131,9 @@ export function AiSettingsField() {
       <p className="fine" id="ai-hint">{t.settings.hint}</p>
       {!s ? <p className="fine">{settings.error ? messageOf(settings.error) : app.words.loading}</p> : (
         <>
-          {!s.serverKey ? <p className="fine">{s.pro !== null ? t.settings.notAvailableYet : t.settings.notSetUp}</p>
-            : s.allowanceUsedUp ? <p className="fine">{s.pro !== null ? t.settings.allowanceUsedPro : t.settings.allowanceUsedAdmin}</p>
-            : s.pro ? <p className="fine">{s.pro.included ? t.settings.included : t.settings.includedPro}</p> : null}
+          {!s.serverKey ? <p className="fine">{s.evenMore !== null ? t.settings.notAvailableYet : t.settings.notSetUp}</p>
+            : s.allowanceUsedUp ? <p className="fine">{s.evenMore !== null ? t.settings.allowanceUsedEvenMore : t.settings.allowanceUsedAdmin}</p>
+            : s.evenMore ? <p className="fine">{s.evenMore.included ? t.settings.included : t.settings.includedEvenMore}</p> : null}
         </>
       )}
     </fieldset>

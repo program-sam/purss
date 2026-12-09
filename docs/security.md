@@ -616,7 +616,7 @@ On the official hosted service (`PURSS_MODE=hosted`):
 - Open sign-up exists only when configured, with a working mail server (re-checked every 10 minutes
   while failing), and under the limits above.
 - Where a billing service is configured, paid subscriptions are handled by it. PURSS stores no card
-  details and trusts the service for one thing: which of Free, Plus and Pro an account is on. The hand-off is a
+  details and trusts the service for one thing: which of Free, More and Even More an account is on. The hand-off is a
   signed ticket valid for 10 minutes; the service's callback is an HMAC-SHA256 signature with a shared
   secret of at least 32 characters, accepted within 5 minutes of its timestamp and only once. It can
   never change an administrator or an unlimited account.

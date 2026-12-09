@@ -294,7 +294,7 @@ test("limits: free 10 sends and 3 new addresses a day, paid 100 and 25, self-hos
 
   // Paid: 100 sends and 25 new addresses.
   const paid = person(b.app, { name: "Pat" });
-  b.app.db.run("UPDATE accounts SET plan = 'plus' WHERE id = ?", paid.accountId);
+  b.app.db.run("UPDATE accounts SET plan = 'more' WHERE id = ?", paid.accountId);
   const pitem = library(b.app, paid).itemIds[0]!;
   let n = 0;
   // Through the service: the route's own pace limit (60 requests in ten minutes) would stop a loop this long before the day's limit does.

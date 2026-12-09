@@ -381,7 +381,7 @@ test("the plan's limit is checked before each follow: what fits is followed, the
   const out = getOpmlImport(app, p, list.id);
   assert.deepEqual([out.status, out.followed, out.failed], ["done", 1, 2]);
   assert.deepEqual(out.entries!.map((e) => e.state), ["followed", "failed", "failed"]);
-  assert.equal(out.entries![1]!.message, plans.sourcesLimit("100", plans.plusAllowsMore));
+  assert.equal(out.entries![1]!.message, plans.sourcesLimit("100", plans.toMore));
   assert.deepEqual(d.asked, [urls[0]], "the refused ones were not even looked up");
   assert.equal(app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sources WHERE kind <> 'manual' AND followed = 1")!.n, 100);
 });
@@ -417,7 +417,7 @@ test("a folder's collection is made together with its first follow: a follow the
   const full = startOpmlImport(app2, p2, request(feeds(["C", u, "Brand new folder"]), { kind: "folders" }));
   await wait(app2, answerEach([u]));
   const out = getOpmlImport(app2, p2, full.id);
-  assert.equal(out.entries![0]!.message, plans.collectionsLimit("5", plans.plusAllowsMore));
+  assert.equal(out.entries![0]!.message, plans.collectionsLimit("5", plans.toMore));
   assert.equal(app2.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sources WHERE kind <> 'manual'")!.n, 0);
   assert.equal(listCollections(app2, p2).length, 5);
 });

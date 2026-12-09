@@ -133,7 +133,7 @@ test("a source filter marks the posts it drops Ignored, keeps the rest, and anno
   await b.setServerKey("server-key-1234");
   const settings = (await b.api("GET", "/api/ai")).json;
   assert.equal(settings.ready, true);
-  assert.equal(settings.pro, null, "self-hosted: no plans");
+  assert.equal(settings.evenMore, null, "self-hosted: no plans");
 
   const saved = await b.api("PUT", `/api/sources/${source}/ai-filter`, { keep: "sediment research", drop: "job ads" });
   assert.equal(saved.status, 200, saved.text);
@@ -347,17 +347,17 @@ test("a person's Smart filter settings never show the server's key or the tokens
   b.app.db.run("INSERT INTO ai_usage (account_id, week, input_tokens, requests) VALUES (?, ?, ?, ?)", b.owner.accountId, usageWeek(), 123456, 7);
   const mine = await b.api("GET", "/api/ai");
   assert.equal(mine.status, 200, mine.text);
-  assert.deepEqual(Object.keys(mine.json).sort(), ["allowanceUsedUp", "keySource", "pro", "ready", "serverKey"], "no key, and no amounts or tokens");
+  assert.deepEqual(Object.keys(mine.json).sort(), ["allowanceUsedUp", "evenMore", "keySource", "ready", "serverKey"], "no key, and no amounts or tokens");
   for (const secret of ["server-key-9999", "123456"]) assert.ok(!mine.text.includes(secret), `the answer does not carry ${secret}`);
 });
 
-test("hosted: Pro uses the server key an administrator set, until the week's allowance is used", async (t) => {
+test("hosted: Even More uses the server key an administrator set, until the week's allowance is used", async (t) => {
   const b = await boot({ PURSS_MODE: "hosted" });
   t.after(b.close);
   const { adminSession } = b;
   const s0 = (await b.api("GET", "/api/ai")).json;
   assert.equal(s0.ready, false);
-  assert.deepEqual(s0.pro, { included: false });
+  assert.deepEqual(s0.evenMore, { included: false });
 
   // Only an administrator sets the server key, and it is never shown back whole.
   assert.equal((await b.api("PUT", "/api/admin/ai/key", { key: "server-key-9999" })).status, 403);
@@ -367,15 +367,15 @@ test("hosted: Pro uses the server key an administrator set, until the week's all
   assert.ok(!JSON.stringify((await b.api("GET", "/api/admin/ai", undefined, adminSession)).json).includes("server-key"));
   assert.ok(b.app.db.get("SELECT 1 FROM audit_events WHERE action = 'ai.server_key_set'"));
   assert.equal((await b.api("GET", "/api/ai")).json.ready, false, "Free: a server key alone isn't enough");
-  await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "plus" }, adminSession);
-  assert.equal((await b.api("GET", "/api/ai")).json.ready, false, "nor is Plus");
+  await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "more" }, adminSession);
+  assert.equal((await b.api("GET", "/api/ai")).json.ready, false, "nor is More");
 
-  const patched = await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "pro" }, adminSession);
+  const patched = await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "even_more" }, adminSession);
   assert.equal(patched.status, 200, patched.text);
   assert.equal(patched.json.smartFilterTokens, 0);
-  assert.deepEqual({ ...patched.json.planUsage.sources, used: 0 }, { used: 0, limit: 1500 }, "Pro follows up to 1,500 sources");
+  assert.deepEqual({ ...patched.json.planUsage.sources, used: 0 }, { used: 0, limit: 1500 }, "Even More follows up to 1,500 sources");
   assert.equal(patched.json.planUsage.collections.limit, 50, "and up to 50 collections");
-  assert.deepEqual((await b.api("GET", "/api/ai")).json.pro, { included: true });
+  assert.deepEqual((await b.api("GET", "/api/ai")).json.evenMore, { included: true });
 
   const source = makeSource(b.app, b.owner, "Delta Notes", "feed/1");
   applySyncBatch(b.app, b.owner.engineUserId, batch([neutral("Off-topic post", "feed/1")]));
@@ -395,9 +395,9 @@ test("hosted: Pro uses the server key an administrator set, until the week's all
   b.app.db.run("UPDATE ai_usage SET week = ? WHERE account_id = ?", usageWeek(new Date(Date.now() - 7 * 86_400_000)), b.owner.accountId);
   assert.equal((await b.api("GET", "/api/ai")).json.ready, true, "the next week, filters run again");
 
-  // Moving back to Plus: filters stop; nothing they did is undone.
+  // Moving back to More: filters stop; nothing they did is undone.
   b.app.db.run("DELETE FROM ai_usage");
-  await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "plus" }, adminSession);
+  await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "more" }, adminSession);
   assert.equal((await b.api("GET", "/api/ai")).json.ready, false);
 });
 
@@ -405,13 +405,13 @@ test("self-hosted: a server key an administrator sets serves every account, with
   const b = await boot();
   t.after(b.close);
   const { adminSession } = b;
-  assert.equal((await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "pro" }, adminSession)).status, 400, "no plans to set");
+  assert.equal((await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "even_more" }, adminSession)).status, 400, "no plans to set");
   assert.equal((await b.api("GET", "/api/ai")).json.ready, false);
   await b.api("PUT", "/api/admin/ai/key", { key: "server-key-9999" }, adminSession);
   const s = (await b.api("GET", "/api/ai")).json;
   assert.equal(s.ready, true, "every account may use it");
   assert.equal(s.serverKey, true);
-  assert.equal(s.pro, null);
+  assert.equal(s.evenMore, null);
 
   const source = makeSource(b.app, b.owner, "Delta Notes", "feed/1");
   await b.api("PUT", `/api/sources/${source}/ai-filter`, { keep: "sediment" });

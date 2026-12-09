@@ -14,6 +14,6 @@ export function collectionLimitNote(planUsage: PlanUsage | null): string | null 
   const c = planUsage?.collections;
   if (!planUsage?.plan || !c || c.limit === null || c.used < c.limit) return null;
   const t = app.lib.planLimits;
-  const more = planUsage.plan === "free" ? t.plusAllowsMore : planUsage.plan === "plus" ? t.proAllowsMore : "";
+  const more = planUsage.plan === "free" ? t.toMore : planUsage.plan === "more" ? t.toEvenMore : "";
   return t.collectionLimit(PLAN_LABELS[planUsage.plan], plural(c.limit, app.words.collectionLower), c.used, more);
 }

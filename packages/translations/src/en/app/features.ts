@@ -166,7 +166,7 @@ export default {
         adminTookItDown: "An administrator took it down",
         takenDownText: (who: string, reason: string) => `${who} after a report: ${reason}`,
         gone: "Its basket or collection was removed.",
-        plan: "Your plan doesn't include publishing, so it doesn't show. It shows again if you choose Plus.",
+        plan: "Your plan doesn't include publishing, so it doesn't show. It shows again if you choose More.",
         rules: "This filter collection now uses your reading state, so it doesn't show. Change its rules to publish it again.",
         publicText: (listed: boolean) => `Anyone with the link can read it and follow its feed. ${listed ? "Search engines may list it." : "Search engines are asked not to list it."}`,
         pausedText: "The page and feed don't show until you publish it again.",
@@ -230,7 +230,7 @@ export default {
       live: {
         paused: "Paused. The page and feed no longer show.",
         stopped: (title: string) => `Stopped publishing ${title}`,
-        planOff: "Switched off: your plan doesn't include publishing. It shows again if you choose Plus.",
+        planOff: "Switched off: your plan doesn't include publishing. It shows again if you choose More.",
         rulesOff: "Switched off: this filter collection now uses your reading state. Change its rules to publish it again.",
         published: (listed: boolean) => `Public. Anyone with the link can read the page and follow its feed, without signing in. ${listed ? "Search engines may list it." : "Search engines are asked not to list it."}`,
         pausedState: "Paused. The page and feed don't show. Review it and publish again to switch it on.",
