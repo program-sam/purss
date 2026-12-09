@@ -55,7 +55,7 @@ const number = (n: number) => n.toLocaleString("en");
 
 export class PlanLimit extends HttpError {
   constructor(what: "sources" | "collections", limit: number, plan: Plan) {
-    const more = plan === "free" ? server.api.plans.plusAllowsMore : plan === "plus" && what === "sources" ? server.api.plans.proAllowsMore : "";
+    const more = plan === "free" ? server.api.plans.plusAllowsMore : plan === "plus" ? server.api.plans.proAllowsMore : "";
     super(403, "plan_limit", what === "sources"
       ? server.api.plans.sourcesLimit(number(limit), more)
       : server.api.plans.collectionsLimit(number(limit), more), { limit: String(limit), what });

@@ -1,5 +1,5 @@
 import { app } from "@purss/translations/app";
-import { PLAN_LABELS, PLAN_LIMITS } from "@purss/domain";
+import { PLAN_LABELS } from "@purss/domain";
 import type { PlanUsage } from "@purss/domain";
 import { plural } from "./format.ts";
 
@@ -14,6 +14,6 @@ export function collectionLimitNote(planUsage: PlanUsage | null): string | null 
   const c = planUsage?.collections;
   if (!planUsage?.plan || !c || c.limit === null || c.used < c.limit) return null;
   const t = app.lib.planLimits;
-  const more = planUsage.plan === "free" && PLAN_LIMITS.plus.collections === null ? t.plusNoLimit : "";
+  const more = planUsage.plan === "free" ? t.plusAllowsMore : planUsage.plan === "plus" ? t.proAllowsMore : "";
   return t.collectionLimit(PLAN_LABELS[planUsage.plan], plural(c.limit, app.words.collectionLower), c.used, more);
 }

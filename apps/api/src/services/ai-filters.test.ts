@@ -374,7 +374,7 @@ test("hosted: Pro uses the server key an administrator set, until the week's all
   assert.equal(patched.status, 200, patched.text);
   assert.equal(patched.json.smartFilterTokens, 0);
   assert.deepEqual({ ...patched.json.planUsage.sources, used: 0 }, { used: 0, limit: 1500 }, "Pro follows up to 1,500 sources");
-  assert.equal(patched.json.planUsage.collections.limit, null, "and has unlimited collections");
+  assert.equal(patched.json.planUsage.collections.limit, 50, "and up to 50 collections");
   assert.deepEqual((await b.api("GET", "/api/ai")).json.pro, { included: true });
 
   const source = makeSource(b.app, b.owner, "Delta Notes", "feed/1");

@@ -63,7 +63,7 @@ test("following again an address already followed is not a new source, even at t
   assert.equal(followSource(app, p, { ...base, token: hold(p, 7) }).id, s.id);
 });
 
-test("Free allows 5 collections, also when made while following; Plus has no collection limit", (t) => {
+test("Free allows 5 collections, also when made while following; Plus 25 and Pro 50", (t) => {
   const { app, cleanup } = hosted();
   t.after(cleanup);
   const p = makeOwner(app, { admin: false });
@@ -72,9 +72,16 @@ test("Free allows 5 collections, also when made while following; Plus has no col
   assert.throws(() => followSource(app, p, { ...base, token: hold(p, 1), newCollectionName: "Via follow" }), refused("plan_limit"));
   assert.equal(planUsage(app, p.accountId).sources.used, 0, "the refused follow added no source either");
 
-  updateAccount(app, makeOwner(app), p.accountId, { plan: "plus" });
-  for (let i = 5; i < 12; i++) collection(app, p, `C${i}`);
-  assert.deepEqual(planUsage(app, p.accountId).collections, { used: 12, limit: null });
+  const admin = makeOwner(app);
+  updateAccount(app, admin, p.accountId, { plan: "plus" });
+  for (let i = 5; i < 25; i++) collection(app, p, `C${i}`);
+  assert.deepEqual(planUsage(app, p.accountId).collections, { used: 25, limit: 25 });
+  assert.throws(() => collection(app, p, "C25"), { message: server.api.plans.collectionsLimit("25", server.api.plans.proAllowsMore) });
+
+  updateAccount(app, admin, p.accountId, { plan: "pro" });
+  for (let i = 25; i < 50; i++) collection(app, p, `C${i}`);
+  assert.deepEqual(planUsage(app, p.accountId).collections, { used: 50, limit: 50 });
+  assert.throws(() => collection(app, p, "C50"), { message: server.api.plans.collectionsLimit("50", "") });
 });
 
 test("a smaller plan keeps what the account has and only stops new follows", (t) => {

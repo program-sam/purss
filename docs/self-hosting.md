@@ -318,7 +318,7 @@ and each account has its own PURSS and FreshRSS user, isolated from the others.
 | | `self` (default) | `hosted` |
 | --- | --- | --- |
 | Accounts | The first administrator plus people an administrator invites | The same, plus optional open sign-up |
-| Plans | None: no source or collection limits | Free (100 sources, 5 collections) for new accounts, Plus (500 sources), Pro (1,500 sources) or Unlimited; see [Plans](#plans-in-hosted-mode). Administrators are Unlimited |
+| Plans | None: no source or collection limits | Free (100 sources, 5 collections) for new accounts, Plus (500 sources, 25 collections), Pro (1,500 sources, 50 collections) or Unlimited; see [Plans](#plans-in-hosted-mode). Administrators are Unlimited |
 | Storage allowance | None, unless set with the CLI | None, unless set by `PURSS_DEFAULT_ALLOWANCE_BYTES`, per invitation or per account; a safeguard people don't see |
 | Publishing baskets and collections | Available, with a report link and takedowns | Plus and above, with a report link and takedowns |
 | Discovery | None: nothing is compared or kept | Source suggestions from what accounts that share follow together; see [Discovery](#discovery-hosted-only) |
@@ -392,8 +392,8 @@ reveal whether an address has an account are described in [Security](security.md
 | Plan | Followed sources | Collections | Publishing | Smart filters |
 | --- | --- | --- | --- | --- |
 | Free | 100 | 5 | no | no |
-| Plus | 500 | unlimited | yes | no |
-| Pro | 1,500 | unlimited | yes | yes |
+| Plus | 500 | 25 | yes | no |
+| Pro | 1,500 | 50 | yes | yes |
 | Unlimited | unlimited | unlimited | yes | yes |
 
 A new account starts on Free. Administrators are Unlimited while they hold the role; the plan stored for

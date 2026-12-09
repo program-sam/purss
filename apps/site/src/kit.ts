@@ -111,8 +111,8 @@ type Row = "sources" | "collections" | "publishing" | "smart";
 const PLAN_TEXT = copy.kit.plans;
 export const PLANS: Record<"free" | "plus" | "pro", Price & { yearly?: Price; eur?: { month: number; year: number }; name: string; has: Partial<Record<Row, string>>; cta: string }> = {
   free: { name: PLAN_TEXT.free.name, price: "€0", per: PLAN_TEXT.free.per, has: { sources: "100", collections: "5" }, cta: copy.words.createAFreeAccount },
-  plus: { name: PLAN_TEXT.plus.name, price: euros(PLUS.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PLUS.year / 12), per: PLAN_TEXT.billedYearly(euros(PLUS.year)) }, eur: PLUS, has: { sources: "500", collections: PLAN_TEXT.unlimited, publishing: "yes" }, cta: PLAN_TEXT.plus.cta },
-  pro: { name: copy.kit.plans.pro.name, price: euros(PRO.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PRO.year / 12), per: PLAN_TEXT.billedYearly(euros(PRO.year)) }, eur: PRO, has: { sources: "1,500", collections: PLAN_TEXT.unlimited, publishing: "yes", smart: "yes" }, cta: PLAN_TEXT.pro.cta },
+  plus: { name: PLAN_TEXT.plus.name, price: euros(PLUS.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PLUS.year / 12), per: PLAN_TEXT.billedYearly(euros(PLUS.year)) }, eur: PLUS, has: { sources: "500", collections: "25", publishing: "yes" }, cta: PLAN_TEXT.plus.cta },
+  pro: { name: copy.kit.plans.pro.name, price: euros(PRO.month), per: PLAN_TEXT.billedMonthly, yearly: { price: euros(PRO.year / 12), per: PLAN_TEXT.billedYearly(euros(PRO.year)) }, eur: PRO, has: { sources: "1,500", collections: "50", publishing: "yes", smart: "yes" }, cta: PLAN_TEXT.pro.cta },
 };
 
 
