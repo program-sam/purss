@@ -318,11 +318,11 @@ and each account has its own PURSS and FreshRSS user, isolated from the others.
 | | `self` (default) | `hosted` |
 | --- | --- | --- |
 | Accounts | The first administrator plus people an administrator invites | The same, plus optional open sign-up |
-| Plans | None: no source or collection limits | Free (100 sources, 5 collections) for new accounts, Plus (500 sources, 25 collections), Pro (1,500 sources, 50 collections) or Unlimited; see [Plans](#plans-in-hosted-mode). Administrators are Unlimited |
+| Plans | None: no source or collection limits | Free (100 sources, 5 collections) for new accounts, More (500 sources, 25 collections), Even More (1,500 sources, 50 collections) or Unlimited; see [Plans](#plans-in-hosted-mode). Administrators are Unlimited |
 | Storage allowance | None, unless set with the CLI | None, unless set by `PURSS_DEFAULT_ALLOWANCE_BYTES`, per invitation or per account; a safeguard people don't see |
-| Publishing baskets and collections | Available, with a report link and takedowns | Plus and above, with a report link and takedowns |
+| Publishing baskets and collections | Available, with a report link and takedowns | More and above, with a report link and takedowns |
 | Discovery | None: nothing is compared or kept | Source suggestions from what accounts that share follow together; see [Discovery](#discovery-hosted-only) |
-| Smart filters | Every account, on the server's Jev key | Pro and above, within a weekly allowance; see [Smart filters](#smart-filters) |
+| Smart filters | Every account, on the server's Jev key | Even More and above, within a weekly allowance; see [Smart filters](#smart-filters) |
 | Assistants signing in with OAuth | Off unless `PURSS_ASSISTANT_OAUTH=on` | On when `PURSS_PUBLIC_ORIGIN` is https; see [Assistants](assistants.md) |
 | Administration | Health, jobs, audit log, usage check, accounts (suspend, admin role), invitations, assistant access, reports about published pages and news | Also plans and storage allowances |
 
@@ -392,8 +392,8 @@ reveal whether an address has an account are described in [Security](security.md
 | Plan | Followed sources | Collections | Publishing | Smart filters |
 | --- | --- | --- | --- | --- |
 | Free | 100 | 5 | no | no |
-| Plus | 500 | 25 | yes | no |
-| Pro | 1,500 | 50 | yes | yes |
+| More | 500 | 25 | yes | no |
+| Even More | 1,500 | 50 | yes | yes |
 | Unlimited | unlimited | unlimited | yes | yes |
 
 A new account starts on Free. Administrators are Unlimited while they hold the role; the plan stored for
@@ -412,13 +412,13 @@ keeps all its sources, collections, baskets and items, and can still read, organ
 following sources and creating collections are refused until the account is under the limits. Published
 pages of an account whose plan no longer includes publishing stop answering (visitors see what they see for
 an address that doesn't exist) and answer again when publishing returns; nothing is deleted. An account that
-drops below Pro stops using the server's key for Smart filters, and no post is changed back. Export never
+drops below Even More stops using the server's key for Smart filters, and no post is changed back. Export never
 depends on the plan.
 
 ### Billing service
 
 Payment is handled outside PURSS. PURSS stores no payment details and talks to no payment provider; it
-trusts an external **billing service** for one thing, which of Free, Plus and Pro an account is on. That
+trusts an external **billing service** for one thing, which of Free, More and Even More an account is on. That
 service is a separate program that this repository doesn't include. A hosted installation without one
 offers no payment: *Settings → Plan* shows the plan and its limits, and an administrator sets plans.
 
@@ -436,7 +436,7 @@ The two sides meet in two places, both signed with HMAC-SHA256 under the shared 
   PURSS answers with the service's address and a ticket valid for 10 minutes. The ticket names the account,
   the plan it is on, the chosen offer, its confirmed email address (to fill in the payment page), and where
   to send the person back. The payment pages belong to the service.
-- **Plan.** The service sets Free, Plus or Pro with `POST /api/billing/plan` (`{accountId, plan, at}`,
+- **Plan.** The service sets Free, More or Even More with `POST /api/billing/plan` (`{accountId, plan, at}`,
   signature in the `X-PURSS-Billing-Signature` header, no cookies). A request more than 5 minutes
   off the server's clock, or one already used, is refused. The service can't change an administrator or an
   account an administrator made Unlimited (answered `200` with no change), and an account that no longer exists
@@ -607,7 +607,7 @@ source and can't run on your own server.
   (to run it), and shown again only by its last four characters.
 - **Self-hosted:** once an administrator has added the server key, every account on the server
   can use it. Nothing else to set up.
-- **Hosted:** the server key is used by accounts on the **Pro** plan, and by Unlimited ones (administrators
+- **Hosted:** the server key is used by accounts on the **Even More** plan, and by Unlimited ones (administrators
   always are), with an allowance of 10 million Jev input tokens a week each (Monday to Sunday UTC; people
   never see this number, only that the week's allowance is used up). Plans are set in *Admin → Accounts* or
   by the [billing service](#billing-service). When the allowance is used up, that account's filters wait

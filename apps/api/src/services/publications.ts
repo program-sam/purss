@@ -21,7 +21,7 @@ import { shownTitle } from "./content.ts";
  * and highlights, saved text or anything else from the PURSS. Items from private sources and links
  * that carry a key never show. Filter collections whose rules use reading state can't be published.
  *
- * On hosted installations publishing is part of Plus (administrators always); self-hosted ones always have it.
+ * On hosted installations publishing is part of More (administrators always); self-hosted ones always have it.
  * Anyone can report a public page; an administrator can take it down, which pauses it and keeps it from
  * being published again or removed until restored. The owner is told why.
  *
@@ -108,7 +108,7 @@ function unpublishable(t: Target): string | null {
   return null;
 }
 
-/** On hosted installations publishing is part of Plus and Pro; administrators and self-hosted installations always have it. */
+/** On hosted installations publishing is part of More and Even More; administrators and self-hosted installations always have it. */
 export function canPublish(app: App, accountId: string): boolean {
   const plan = planOf(app, accountId);
   return plan === null || planPublishing(plan);

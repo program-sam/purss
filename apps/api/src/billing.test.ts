@@ -59,7 +59,7 @@ test("the hand-off is a signed ticket for the signed-in account that expires", a
   assert.equal((await call(app, base, "POST", "/api/billing/handoff", signIn(app, admin.accountId), { intent: "manage" })).status, 409, "administrators have no plan to pay for");
 });
 
-test("the billing service sets Free, Plus or Pro with a fresh signature, once", async (t) => {
+test("the billing service sets Free, More or Even More with a fresh signature, once", async (t) => {
   const { app, base } = await boot(t);
   const me = makeOwner(app, { admin: false });
   app.db.run("UPDATE accounts SET plan = 'free' WHERE id = ?", me.accountId);
@@ -76,7 +76,7 @@ test("the billing service sets Free, Plus or Pro with a fresh signature, once", 
   assert.equal((await planRequest(app, base, forged, signPlan(SECRET, body))).status, 401, "signature of another body");
   const old = { ...body, plan: "free", at: now() - 400 };
   assert.equal((await planRequest(app, base, old)).status, 401, "too old");
-  assert.equal((await planRequest(app, base, { ...body, plan: "unlimited", at: now() + 3 })).status, 400, "only Free, Plus and Pro");
+  assert.equal((await planRequest(app, base, { ...body, plan: "unlimited", at: now() + 3 })).status, 400, "only Free, More and Even More");
   assert.equal(planOfRow(app, me.accountId), "pro");
 
   assert.equal((await planRequest(app, base, { accountId: "acct_gone", plan: "plus", at: now() + 4 })).status, 404, "unknown account: stop charging");

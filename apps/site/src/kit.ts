@@ -98,7 +98,7 @@ ${[[SIDEBAR.baskets.localHistory, 6], [SIDEBAR.baskets.thesisSources, 38]].map((
 // ---------- Plans and comparison (one source of truth for every design) ----------
 
 type Price = { price: string; per: string };
-/** Plus and Pro prices in euros including VAT; every price on the site derives from these. */
+/** More and Even More prices in euros including VAT; every price on the site derives from these. */
 export const PLUS = PLAN_PRICES_EUR.plus;
 export const PRO = PLAN_PRICES_EUR.pro;
 

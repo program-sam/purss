@@ -140,7 +140,7 @@ compares each account's ledger with its objects and corrects the total if it dri
   means none), an invitation's allowance or a per-account value. It is an administrator's safeguard against
   runaway use; plans are not priced in bytes.
 - **Plan limits** (hosted only) cap followed sources and collections, not bytes: Free 100 sources and 5 collections,
-  Plus 500 sources and 25 collections, Pro 1,500 sources and 50 collections, Unlimited for exempted accounts and
+  More 500 sources and 25 collections, Even More 1,500 sources and 50 collections, Unlimited for exempted accounts and
   administrators. Kept links are not sources. The limits are checked in the transaction that adds a source or a
   collection, on every path (following, OPML, import, assistants). An account over its plan, after moving to a
   smaller one, keeps everything: following and creating wait until it is back under, and reading and export are

@@ -63,7 +63,7 @@ test("following again an address already followed is not a new source, even at t
   assert.equal(followSource(app, p, { ...base, token: hold(p, 7) }).id, s.id);
 });
 
-test("Free allows 5 collections, also when made while following; Plus 25 and Pro 50", (t) => {
+test("Free allows 5 collections, also when made while following; More 25 and Even More 50", (t) => {
   const { app, cleanup } = hosted();
   t.after(cleanup);
   const p = makeOwner(app, { admin: false });

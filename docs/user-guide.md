@@ -536,7 +536,7 @@ filter** keeps only the posts you describe. Open the source's or collection's *M
   filter drops stays Ignored when you turn the filter off or remove it.
 
 Filters use Jev, an AI model by TypeSafe AI that answers yes or no; each post's title, summary,
-author and source name are sent to it. On the hosted service the **Pro** plan includes Smart
+author and source name are sent to it. On the hosted service the **Even More** plan includes Smart
 filters; on a self-hosted server every account can use them once the administrator has set them
 up. If they aren't set up yet, or you've used this week's allowance, the filter dialog says so:
 ask your administrator.
@@ -787,7 +787,7 @@ The meter at the foot of the sidebar shows how many sources you follow of what y
 select it to see collections too.
 
 - On a hosted installation every account has a plan: **Free** allows 100 sources and 5
-  collections, **Plus** 500 sources and 25 collections, and **Pro** 1,500 sources,
+  collections, **More** 500 sources and 25 collections, and **Even More** 1,500 sources,
   50 collections and [Smart filters](#smart-filters).
   Administrators are not limited. Kept links and sources you no longer follow don't count.
 - At the limit, following another source, adding a collection or importing more than fits is
@@ -798,7 +798,7 @@ select it to see collections too.
   plan never removes anything: what you have stays, and only new follows and collections wait
   until you are under the limits.
 - *Settings → Plan* shows what your plan allows and uses and, where the service takes payments,
-  lets you choose Plus or Pro and manage or cancel it. A cancelled plan lasts to the end of the
+  lets you choose More or Even More and manage or cancel it. A cancelled plan lasts to the end of the
   period you paid for, then moves to Free; nothing you follow or keep is removed.
 - A self-hosted PURSS has no plans or limits.
 - To protect the server, each account also has a limit on the space it takes (set by an
@@ -1278,7 +1278,7 @@ to it.
 
 Any basket or collection can become a public page and an Atom feed: press **Publish** under its name.
 Anyone with the link can read it without an account, and follow it to get what you add next. On
-hosted installations publishing is part of Plus; a self-hosted PURSS always has it.
+hosted installations publishing is part of More; a self-hosted PURSS always has it.
 
 1. Choose the name to show on the page (a pseudonym is fine; it is never taken from your
    account), an optional description, and whether search engines may list the page (off unless

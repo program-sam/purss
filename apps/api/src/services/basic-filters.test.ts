@@ -109,7 +109,7 @@ test("a post a Basic filter drops is Ignored as it arrives: never announced, cap
   assert.equal(sourceStats(app, p, source).stats.filteredOut, 2, "the statistics count them as filtered out");
 });
 
-test("with no key and no Pro plan a Basic filter works all the same, and a source's backlog is left as it came", (t) => {
+test("with no key and no Even More plan a Basic filter works all the same, and a source's backlog is left as it came", (t) => {
   const { app, p } = setup(t);
   const later = makeSource(app, p, "Followed now", "feed/2", { settled: false, startFrom: "all" });
   save(app, p, { sourceId: later }, { keep: [word("tides")] });

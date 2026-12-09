@@ -181,7 +181,7 @@ export default {
       plusLede: "For people who follow a lot, and keep a lot.",
       plusHas: ["500 sources", "25 collections", "Publish baskets and collections as public pages"],
       proLede: "For busy feeds you want curated for you.",
-      proHas: ["1,500 sources", "50 collections", "Everything in Plus", "Smart filters: plain-language rules for what you want to see"],
+      proHas: ["1,500 sources", "50 collections", "Everything in More", "Smart filters: plain-language rules for what you want to see"],
       noLimitsSelf: "No limits are set on this installation.",
       planUnavailable: "Your plan isn't available yet.",
       yourPlan: (plan: string) => `Your plan: ${plan}`,

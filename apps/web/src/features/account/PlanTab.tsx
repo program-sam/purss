@@ -24,7 +24,7 @@ const PAID = [
 
 /**
  * Settings → Plan (hosted): what the account's plan allows and uses, and, where the service takes
- * payments, buying Plus or Pro or managing the plan paid for. Paying happens on the billing
+ * payments, buying More or Even More or managing the plan paid for. Paying happens on the billing
  * service's own pages; it sends the person back here (`?dialog=plan`), and the plan changes as soon
  * as the payment is confirmed, so this tab checks again for a minute after opening.
  */

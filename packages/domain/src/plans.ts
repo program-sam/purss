@@ -28,9 +28,9 @@ export const PLAN_PRICES_EUR = { plus: { month: 2.5, year: 24 }, pro: { month: 5
 /** A euro amount as prices are written: €5, €2.50. */
 export const euros = (n: number): string => `€${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
-/** Publishing baskets and collections as public pages: Plus and up. */
+/** Publishing baskets and collections as public pages: More and up. */
 export const planPublishing = (plan: Plan): boolean => plan !== "free";
-/** Smart filters on the server's Jev key: Pro and Unlimited. */
+/** Smart filters on the server's Jev key: Even More and Unlimited. */
 export const planHasSmartFilters = (plan: Plan): boolean => plan === "pro" || plan === "unlimited";
 
 /** What an account uses of its plan: followed sources (saved links don't count) and collections. `plan` is null when self-hosted. */

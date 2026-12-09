@@ -89,7 +89,7 @@ export default {
         notSetUp: "This installation hasn't set up Smart filters yet. Ask its administrator.",
         allowanceUsedPro: "You've used this week's Smart filter allowance. It renews at 00:00 UTC each Monday.",
         allowanceUsedAdmin: "You've used this week's Smart filter allowance. Contact the administrator to change your limits.",
-        includedInPro: "Smart filters are included in the Pro plan. Move to Pro to use a filter.",
+        includedInPro: "Smart filters are included in the Even More plan. Move to Even More to use a filter.",
         keepLabel: "Keep posts that…",
         keepHint: "e.g. are weeknight recipes with only a few ingredients",
         dropLabel: "Drop posts that… (optional)",
@@ -111,7 +111,7 @@ export default {
         allowanceUsedPro: "You've used this week's Smart filter allowance. It renews at 00:00 UTC each Monday. Until then, new posts arrive unfiltered.",
         allowanceUsedAdmin: "You've used this week's Smart filter allowance. Contact the administrator to change your limits. Until then, new posts arrive unfiltered.",
         included: "Included in your plan.",
-        includedPro: "Included in the Pro plan.",
+        includedPro: "Included in the Even More plan.",
       },
     },
     basicFilter: {

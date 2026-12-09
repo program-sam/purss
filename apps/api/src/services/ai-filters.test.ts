@@ -351,7 +351,7 @@ test("a person's Smart filter settings never show the server's key or the tokens
   for (const secret of ["server-key-9999", "123456"]) assert.ok(!mine.text.includes(secret), `the answer does not carry ${secret}`);
 });
 
-test("hosted: Pro uses the server key an administrator set, until the week's allowance is used", async (t) => {
+test("hosted: Even More uses the server key an administrator set, until the week's allowance is used", async (t) => {
   const b = await boot({ PURSS_MODE: "hosted" });
   t.after(b.close);
   const { adminSession } = b;
@@ -368,12 +368,12 @@ test("hosted: Pro uses the server key an administrator set, until the week's all
   assert.ok(b.app.db.get("SELECT 1 FROM audit_events WHERE action = 'ai.server_key_set'"));
   assert.equal((await b.api("GET", "/api/ai")).json.ready, false, "Free: a server key alone isn't enough");
   await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "plus" }, adminSession);
-  assert.equal((await b.api("GET", "/api/ai")).json.ready, false, "nor is Plus");
+  assert.equal((await b.api("GET", "/api/ai")).json.ready, false, "nor is More");
 
   const patched = await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "pro" }, adminSession);
   assert.equal(patched.status, 200, patched.text);
   assert.equal(patched.json.smartFilterTokens, 0);
-  assert.deepEqual({ ...patched.json.planUsage.sources, used: 0 }, { used: 0, limit: 1500 }, "Pro follows up to 1,500 sources");
+  assert.deepEqual({ ...patched.json.planUsage.sources, used: 0 }, { used: 0, limit: 1500 }, "Even More follows up to 1,500 sources");
   assert.equal(patched.json.planUsage.collections.limit, 50, "and up to 50 collections");
   assert.deepEqual((await b.api("GET", "/api/ai")).json.pro, { included: true });
 
@@ -395,7 +395,7 @@ test("hosted: Pro uses the server key an administrator set, until the week's all
   b.app.db.run("UPDATE ai_usage SET week = ? WHERE account_id = ?", usageWeek(new Date(Date.now() - 7 * 86_400_000)), b.owner.accountId);
   assert.equal((await b.api("GET", "/api/ai")).json.ready, true, "the next week, filters run again");
 
-  // Moving back to Plus: filters stop; nothing they did is undone.
+  // Moving back to More: filters stop; nothing they did is undone.
   b.app.db.run("DELETE FROM ai_usage");
   await b.api("PATCH", `/api/admin/accounts/${b.owner.accountId}`, { plan: "plus" }, adminSession);
   assert.equal((await b.api("GET", "/api/ai")).json.ready, false);

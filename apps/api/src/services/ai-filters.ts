@@ -16,7 +16,7 @@ import { server } from "@purss/translations/server";
  * Smart filters. A filter holds the person's words for which posts of a source, or of every source in a collection, to
  * keep (filters.ts has what it shares with a Basic filter). New posts of those sources are judged in the background (job
  * filter.judge): the worker asks Jev, and what it answers is applied here. Filters run on the server's Jev key, which an
- * administrator sets (hosted: for accounts on Pro); without it, posts simply stay as they are.
+ * administrator sets (hosted: for accounts on Even More); without it, posts simply stay as they are.
  */
 
 /** How many Jev requests a preview runs at once. */

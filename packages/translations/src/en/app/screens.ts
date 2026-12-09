@@ -561,8 +561,8 @@ export default {
       },
     },
     planLimits: {
-      plusAllowsMore: " Plus allows more.",
-      proAllowsMore: " Pro allows more.",
+      plusAllowsMore: " Move to More for a higher limit.",
+      proAllowsMore: " Move to Even More for a higher limit.",
       collectionLimit: (plan: string, collections: string, used: number, more: string) =>
         `Your ${plan} plan allows ${collections}, and you have ${used}. Remove one to add another.${more}`,
     },

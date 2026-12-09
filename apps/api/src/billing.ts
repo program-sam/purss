@@ -12,12 +12,12 @@ import { server } from "@purss/translations/server";
 /*
  * Paying for a plan through an external billing service (hosted only, config.billing). PURSS holds no
  * payment details and talks to no payment provider; the service does, and PURSS trusts it for exactly
- * one thing: which of Free, Plus and Pro an account is on.
+ * one thing: which of Free, More and Even More an account is on.
  *
  * - Hand-off: a signed-in person asks for a plan (or to manage the one they pay for); PURSS answers
  *   with the service's address and a signed ticket naming the account, valid for ten minutes.
- * - Plan: the service posts { accountId, plan, at } signed with the same secret. Only Free, Plus and
- *   Pro can be set this way, and never over an administrator or an account the administrator made Unlimited.
+ * - Plan: the service posts { accountId, plan, at } signed with the same secret. Only Free, More and
+ *   Even More can be set this way, and never over an administrator or an account the administrator made Unlimited.
  *
  * Both signatures are HMAC-SHA256 of a purpose-labelled message, so one can never pass as the other.
  */
