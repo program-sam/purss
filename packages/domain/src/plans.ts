@@ -14,8 +14,8 @@ export type PlanLimits = { sources: number | null; collections: number | null };
 
 export const PLAN_LIMITS: Record<Plan, PlanLimits> = {
   free: { sources: 100, collections: 5 },
-  plus: { sources: 500, collections: null },
-  pro: { sources: 1500, collections: null },
+  plus: { sources: 500, collections: 25 },
+  pro: { sources: 1500, collections: 50 },
   // For accounts the administrator exempts; administrators are unlimited whatever their plan.
   unlimited: { sources: null, collections: null },
 };

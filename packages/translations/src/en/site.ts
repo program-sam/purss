@@ -135,7 +135,6 @@ export const kit = {
   },
   plans: {
     selfHosted: "Self-hosted",
-    unlimited: "unlimited",
     billedMonthly: "per month, billed monthly",
     billedYearly: (year: string) => `per month, billed yearly as ${year}`,
     free: { name: "Free", per: "per month" },
@@ -207,8 +206,8 @@ export const legal = {
 <h2>1. The plans</h2>
 <ul>
 <li><b>${plans.free}</b>, €0: up to 5 collections and 100 sources.</li>
-<li><b>${plans.plus}</b>, ${plans.plusYear} per year or ${plans.plusMonth} per month, including VAT: unlimited collections, up to 500 sources, and publishing baskets and collections as public pages.</li>
-<li><b>${plans.pro}</b>, ${plans.proYear} per year or ${plans.proMonth} per month, including VAT: everything in Plus, up to 1,500 sources, and Smart filters under fair use. If an account reaches the week's fair-use limit, its filters pause until the next week and new posts arrive unfiltered.</li>
+<li><b>${plans.plus}</b>, ${plans.plusYear} per year or ${plans.plusMonth} per month, including VAT: up to 500 sources and 25 collections, and publishing baskets and collections as public pages.</li>
+<li><b>${plans.pro}</b>, ${plans.proYear} per year or ${plans.proMonth} per month, including VAT: everything in Plus, up to 1,500 sources and 50 collections, and Smart filters under fair use. If an account reaches the week's fair-use limit, its filters pause until the next week and new posts arrive unfiltered.</li>
 </ul>
 <p>Every plan includes the full app: every view, baskets, search, and export of everything. Kept links don't count as sources. To protect the service, each account also has a limit on the space it takes on our server; ordinary use stays well below it. If an account reaches it, new items and readable copies pause until we give it more; nothing is deleted.</p>
 

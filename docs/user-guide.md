@@ -787,12 +787,12 @@ The meter at the foot of the sidebar shows how many sources you follow of what y
 select it to see collections too.
 
 - On a hosted installation every account has a plan: **Free** allows 100 sources and 5
-  collections, **Plus** 500 sources and any number of collections, and **Pro** 1,500 sources,
-  any number of collections and [Smart filters](#smart-filters).
+  collections, **Plus** 500 sources and 25 collections, and **Pro** 1,500 sources,
+  50 collections and [Smart filters](#smart-filters).
   Administrators are not limited. Kept links and sources you no longer follow don't count.
 - At the limit, following another source, adding a collection or importing more than fits is
-  refused with a message; unfollow a source or remove a collection first. A Free account that
-  has all 5 collections is told so before it starts another: *New collection* says it instead of
+  refused with a message; unfollow a source or remove a collection first. An account that has
+  all the collections its plan allows is told so before it starts another: *New collection* says it instead of
   asking for a name, with a link to **See plans**, and Add source's *New collection…* choice is
   unavailable with the same words under it. Moving to a smaller
   plan never removes anything: what you have stays, and only new follows and collections wait
