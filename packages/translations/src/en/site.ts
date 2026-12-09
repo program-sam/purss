@@ -138,8 +138,8 @@ export const kit = {
     billedMonthly: "per month, billed monthly",
     billedYearly: (year: string) => `per month, billed yearly as ${year}`,
     free: { name: "Free", per: "per month" },
-    plus: { name: "More", cta: "Start with More" },
-    pro: { name: "Even More", cta: "Start with Even More" },
+    more: { name: "More", cta: "Start with More" },
+    evenMore: { name: "Even More", cta: "Start with Even More" },
   },
   billing: {
     yearly: "Yearly",
@@ -200,14 +200,14 @@ export const legal = {
   lastUpdated: (date: string) => `Last updated ${date}`,
   terms: {
     title: "Terms of service",
-    body: (plans: { free: string; plus: string; pro: string; plusYear: string; plusMonth: string; proYear: string; proMonth: string }) => `
+    body: (plans: { free: string; more: string; evenMore: string; moreYear: string; moreMonth: string; evenMoreYear: string; evenMoreMonth: string }) => `
 <p class="s-lead">These terms cover the hosted PURSS that Program Sam runs for you. If you run the software on your own server, these terms don't apply: the software itself is licensed under the <a class="link" href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL-3.0</a>.</p>
 
 <h2>1. The plans</h2>
 <ul>
 <li><b>${plans.free}</b>, €0: up to 5 collections and 100 sources.</li>
-<li><b>${plans.plus}</b>, ${plans.plusYear} per year or ${plans.plusMonth} per month, including VAT: up to 500 sources and 25 collections, and publishing baskets and collections as public pages.</li>
-<li><b>${plans.pro}</b>, ${plans.proYear} per year or ${plans.proMonth} per month, including VAT: everything in More, up to 1,500 sources and 50 collections, and Smart filters under fair use. If an account reaches the week's fair-use limit, its filters pause until the next week and new posts arrive unfiltered.</li>
+<li><b>${plans.more}</b>, ${plans.moreYear} per year or ${plans.moreMonth} per month, including VAT: up to 500 sources and 25 collections, and publishing baskets and collections as public pages.</li>
+<li><b>${plans.evenMore}</b>, ${plans.evenMoreYear} per year or ${plans.evenMoreMonth} per month, including VAT: everything in More, up to 1,500 sources and 50 collections, and Smart filters under fair use. If an account reaches the week's fair-use limit, its filters pause until the next week and new posts arrive unfiltered.</li>
 </ul>
 <p>Every plan includes the full app: every view, baskets, search, and export of everything. Kept links don't count as sources. To protect the service, each account also has a limit on the space it takes on our server; ordinary use stays well below it. If an account reaches it, new items and readable copies pause until we give it more; nothing is deleted.</p>
 
@@ -229,7 +229,7 @@ export const legal = {
 <p>Use PURSS for your own reading and for sharing what you're allowed to share. Don't use it to break the law, to overload or attack other sites, to reach private or internal networks (PURSS blocks such addresses), or to get at other people's accounts or data. If an account puts the service or others at risk, we may pause its sources or suspend it. Where it is safe to do so we tell you first, and you keep the chance to export.</p>
 
 <h2>7. Publishing baskets and collections</h2>
-<p>On ${plans.plus} and ${plans.pro} you can publish a basket or a collection as a public page and feed: anyone with the link can read it without an account, and, if you choose, search engines can list it. It keeps showing what you add to that basket or what that collection gathers, until you pause it or stop publishing. You decide what to publish, and you are responsible for it, including the public notes you write. If your account moves to the Free limits, your pages stop showing until you choose More again; nothing is deleted. Publish only links and words you are allowed to publish. Each item shows its title, link, a short summary, source name and date, never a copy of the article.</p>
+<p>On ${plans.more} and ${plans.evenMore} you can publish a basket or a collection as a public page and feed: anyone with the link can read it without an account, and, if you choose, search engines can list it. It keeps showing what you add to that basket or what that collection gathers, until you pause it or stop publishing. You decide what to publish, and you are responsible for it, including the public notes you write. If your account moves to the Free limits, your pages stop showing until you choose More again; nothing is deleted. Publish only links and words you are allowed to publish. Each item shows its title, link, a short summary, source name and date, never a copy of the article.</p>
 <p>Anyone can report a public page, and reports come to us. If we find that a page breaks the law or these terms, we take it down: our server stops showing its page and feed at once (a browser or feed reader may show a copy it fetched in the minute before), you see our reason in PURSS, and you keep the basket or collection but can't publish it again unless we restore it. Repeated or serious breaches can lead to suspension. Copies that visitors or feed readers fetched before a page was paused, unpublished or taken down can't be recalled.</p>
 
 <h2>8. Sending by email</h2>

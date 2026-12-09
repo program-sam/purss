@@ -93,7 +93,7 @@ export function recordUsage(app: App, accountId: string, inputTokens: number, re
 
 export function aiSettings(app: App, p: Owner): AiSettingsDTO {
   return {
-    pro: app.config.mode === "hosted" ? { included: planIncludes(app, p.accountId) } : null,
+    evenMore: app.config.mode === "hosted" ? { included: planIncludes(app, p.accountId) } : null,
     serverKey: serverKeyReady(app),
     ready: keyFor(app, p) !== null,
     allowanceUsedUp: allowanceUsedUp(app, p.accountId),

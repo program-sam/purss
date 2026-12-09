@@ -23,7 +23,7 @@ import { planUsage, storedPlan } from "./services/plans.ts";
  *   node apps/api/src/cli.ts create-invite <address> [--note "text"] [--allowance <bytes>] [--days <n>]
  *   node apps/api/src/cli.ts set-email <account> <address>
  *   node apps/api/src/cli.ts set-allowance <account> <bytes|none>
- *   node apps/api/src/cli.ts set-plan <account> <free|plus|pro|unlimited>
+ *   node apps/api/src/cli.ts set-plan <account> <free|more|even_more|unlimited>
  *   node apps/api/src/cli.ts password-reset-link <account>
  *   node apps/api/src/cli.ts reconcile-usage
  *   node apps/api/src/cli.ts test-email <address>
@@ -208,7 +208,7 @@ export async function runCommand(app: App, args: string[], io: Io): Promise<numb
       return 0;
     }
     default:
-      io.err("Usage: node apps/api/src/cli.ts <status | create-invite <address> | set-email <account> <address> | set-allowance <account> <bytes|none> | set-plan <account> <free|plus|pro|unlimited> | password-reset-link <account> | reconcile-usage | test-email <address>>");
+      io.err("Usage: node apps/api/src/cli.ts <status | create-invite <address> | set-email <account> <address> | set-allowance <account> <bytes|none> | set-plan <account> <free|more|even_more|unlimited> | password-reset-link <account> | reconcile-usage | test-email <address>>");
       return 2;
   }
 }

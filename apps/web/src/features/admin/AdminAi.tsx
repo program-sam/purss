@@ -34,7 +34,7 @@ export function AdminAiPanel() {
     <div className="fx-stack">
       {stepUp.dialog}
       <p>{t.intro(hosted
-        ? t.usedByPro((SMART_FILTER_WEEKLY_TOKENS / 1_000_000).toLocaleString("en"))
+        ? t.usedByEvenMore((SMART_FILTER_WEEKLY_TOKENS / 1_000_000).toLocaleString("en"))
         : t.usedByEveryAccount, d.keySource)}</p>
       {error ? <Note>{error}</Note> : null}
       {d.key ? (

@@ -44,7 +44,7 @@ export const REVOCATION_NOTICE = server.api.publications.revocationNotice;
 const takenDownBlocker = (app: App) => app.config.mode === "hosted"
   ? server.api.publications.takenDownHosted
   : server.api.publications.takenDownAdministrator;
-const PLUS_ONLY = server.api.publications.plusOnly;
+const MORE_ONLY = server.api.publications.moreOnly;
 
 type PublicationRow = {
   id: string; account_id: string; target_kind: PublicationTarget; target_id: string; slug: string; curator_name: string; description: string | null;
@@ -191,7 +191,7 @@ export function publicationFor(app: App, p: Principal, kind: PublicationTarget, 
   const t = target(app, kind, id, p.accountId);
   if (!t) throw notFound(kind === "basket" ? server.api.shared.thatBasket : server.api.shared.thatCollection);
   const r = app.db.get<PublicationRow>("SELECT * FROM publications WHERE target_kind = ? AND target_id = ? AND account_id = ?", kind, id, p.accountId);
-  return { publication: r ? toDTO(app, r) : null, blocked: !canPublish(app, p.accountId) ? PLUS_ONLY : unpublishable(t) };
+  return { publication: r ? toDTO(app, r) : null, blocked: !canPublish(app, p.accountId) ? MORE_ONLY : unpublishable(t) };
 }
 
 /** Set up or change a basket's or collection's publication settings. A new one starts as a draft: nothing is public until published. */
@@ -201,7 +201,7 @@ export function savePublication(app: App, p: Principal, kind: PublicationTarget,
   const cur = app.db.get<PublicationRow>("SELECT * FROM publications WHERE target_kind = ? AND target_id = ? AND account_id = ?", kind, id, p.accountId);
   const now = nowIso();
   if (!cur) {
-    if (!canPublish(app, p.accountId)) throw new HttpError(403, "plan_publishing", PLUS_ONLY);
+    if (!canPublish(app, p.accountId)) throw new HttpError(403, "plan_publishing", MORE_ONLY);
     const sid = newId("shr");
     // The name shown is whatever the person typed; it is never defaulted from account data.
     app.db.run("INSERT INTO publications (id, account_id, target_kind, target_id, slug, curator_name, description, listed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -262,7 +262,7 @@ export function previewPublication(app: App, p: Principal, id: string): Publicat
     const why = unpublishable(t);
     if (why) blockers.push(why);
   }
-  if (!canPublish(app, p.accountId)) blockers.push(PLUS_ONLY);
+  if (!canPublish(app, p.accountId)) blockers.push(MORE_ONLY);
   if (r.taken_down_at) blockers.push(takenDownBlocker(app));
   let confirmation: PublicationPreview["confirmation"] = null;
   if (!blockers.length && r.status !== "published") {
@@ -286,7 +286,7 @@ export function publish(app: App, p: Principal, id: string, confirmToken: string
   return app.db.tx(() => {
     const r = own(app, p, id);
     if (r.taken_down_at) throw new HttpError(403, "taken_down", takenDownBlocker(app));
-    if (!canPublish(app, p.accountId)) throw new HttpError(403, "plan_publishing", PLUS_ONLY);
+    if (!canPublish(app, p.accountId)) throw new HttpError(403, "plan_publishing", MORE_ONLY);
     const t = target(app, r.target_kind, r.target_id, r.account_id);
     const why = t ? unpublishable(t) : server.api.publications.noLongerExists;
     if (why) throw badRequest(why, "unpublishable");

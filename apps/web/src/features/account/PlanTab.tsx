@@ -14,11 +14,11 @@ import { planUsageLine } from "../../shell/PlanUsage.tsx";
 const copy = app.account.planTab;
 
 type Period = "year" | "month";
-type Intent = "plus_month" | "plus_year" | "pro_month" | "pro_year" | "manage";
+type Intent = "more_month" | "more_year" | "even_more_month" | "even_more_year" | "manage";
 
 const PAID = [
-  { plan: "plus", lede: copy.plusLede, has: copy.plusHas },
-  { plan: "pro", lede: copy.proLede, has: copy.proHas },
+  { plan: "more", lede: copy.moreLede, has: copy.moreHas },
+  { plan: "even_more", lede: copy.evenMoreLede, has: copy.evenMoreHas },
 ] as const;
 
 
@@ -57,7 +57,7 @@ export function PlanTab() {
   if (!planUsage?.plan) return <p className="fine">{installation?.mode === "self" ? copy.noLimitsSelf : copy.planUnavailable}</p>;
   const plan = planUsage.plan;
   const limits = PLAN_LIMITS[plan];
-  const save = Math.round(100 - (100 * PLAN_PRICES_EUR.plus.year) / (12 * PLAN_PRICES_EUR.plus.month));
+  const save = Math.round(100 - (100 * PLAN_PRICES_EUR.more.year) / (12 * PLAN_PRICES_EUR.more.month));
   return (
     <div style={{ display: "grid", gap: 18 }}>
       <div className="field">

@@ -246,12 +246,12 @@ test("on hosted installations publishing is part of More: Free can't publish, an
   const lib = seedLibrary(b.app, member);
   b.app.db.run("UPDATE accounts SET plan = 'free' WHERE id = ?", member.accountId);
   const free = (await b.api("GET", `/api/publications/for/basket/${lib.baskets.later}`, undefined, s)).json;
-  assert.equal(free.blocked, publications.plusOnly);
+  assert.equal(free.blocked, publications.moreOnly);
   const refused = await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { curatorName: "Kim" }, s);
   assert.equal(refused.status, 403);
   assert.equal(refused.json.error.code, "plan_publishing");
 
-  b.app.db.run("UPDATE accounts SET plan = 'plus' WHERE id = ?", member.accountId);
+  b.app.db.run("UPDATE accounts SET plan = 'more' WHERE id = ?", member.accountId);
   const published = await publishPage(b, "basket", lib.baskets.later, {}, s);
   const page = await b.anon(`/p/${published.slug}`);
   assert.equal(page.status, 200);
@@ -367,7 +367,7 @@ test("anyone can report a public page; administrators review it, take it down wi
   const member = makeOwner(b.app, { admin: false });
   const memberSession = signIn(b.app, member.accountId);
   const lib = seedLibrary(b.app, member);
-  b.app.db.run("UPDATE accounts SET plan = 'plus' WHERE id = ?", member.accountId);
+  b.app.db.run("UPDATE accounts SET plan = 'more' WHERE id = ?", member.accountId);
   const asMember = (method: string, path: string, body?: unknown) => b.api(method, path, body, memberSession);
   b.app.db.run("UPDATE baskets SET name = 'Dubious picks' WHERE id = ?", lib.baskets.later);
   const pub = await publishPage(b, "basket", lib.baskets.later, { curatorName: "Kim" }, memberSession);

@@ -39,7 +39,7 @@ test("the hand-off is a signed ticket for the signed-in account that expires", a
   app.db.run("UPDATE accounts SET plan = 'free', email = 'me@example.org', email_verified_at = '2026-01-01T00:00:00Z' WHERE id = ?", me.accountId);
   const session = await call(app, base, "GET", "/api/session", signIn(app, me.accountId));
   assert.equal(session.json.installation.billing, true);
-  const r = await call(app, base, "POST", "/api/billing/handoff", signIn(app, me.accountId), { intent: "plus_year" });
+  const r = await call(app, base, "POST", "/api/billing/handoff", signIn(app, me.accountId), { intent: "more_year" });
   assert.equal(r.status, 200);
   const url = new URL(r.json.url);
   assert.equal(`${url.origin}${url.pathname}`, "https://pay.example/billing/go");
@@ -47,13 +47,13 @@ test("the hand-off is a signed ticket for the signed-in account that expires", a
   assert.equal(sig, createHmac("sha256", SECRET).update(`purss-billing:ticket\n${payload}`).digest("base64url"));
   const ticket = JSON.parse(Buffer.from(payload!, "base64url").toString());
   assert.equal(ticket.a, me.accountId);
-  assert.equal(ticket.i, "plus_year");
+  assert.equal(ticket.i, "more_year");
   assert.equal(ticket.p, "free");
   assert.equal(ticket.e, "me@example.org");
   assert.equal(ticket.r, "https://purss.example/app/?dialog=plan");
   assert.ok(ticket.x > now() && ticket.x <= now() + 600);
 
-  assert.equal((await call(app, base, "POST", "/api/billing/handoff", null, { intent: "plus_year" })).status, 401);
+  assert.equal((await call(app, base, "POST", "/api/billing/handoff", null, { intent: "more_year" })).status, 401);
   assert.equal((await call(app, base, "POST", "/api/billing/handoff", signIn(app, me.accountId), { intent: "gold" })).status, 400);
   const admin = makeOwner(app, { admin: true });
   assert.equal((await call(app, base, "POST", "/api/billing/handoff", signIn(app, admin.accountId), { intent: "manage" })).status, 409, "administrators have no plan to pay for");
@@ -64,11 +64,11 @@ test("the billing service sets Free, More or Even More with a fresh signature, o
   const me = makeOwner(app, { admin: false });
   app.db.run("UPDATE accounts SET plan = 'free' WHERE id = ?", me.accountId);
 
-  const body = { accountId: me.accountId, plan: "pro", at: now() };
+  const body = { accountId: me.accountId, plan: "even_more", at: now() };
   const ok = await planRequest(app, base, body);
   assert.equal(ok.status, 200);
-  assert.deepEqual(await ok.json(), { plan: "pro", changed: true });
-  assert.equal(planOfRow(app, me.accountId), "pro");
+  assert.deepEqual(await ok.json(), { plan: "even_more", changed: true });
+  assert.equal(planOfRow(app, me.accountId), "even_more");
   assert.equal((await planRequest(app, base, body)).status, 409, "the same request again is refused");
 
   assert.equal((await planRequest(app, base, { ...body, plan: "free", at: now() + 1 }, signPlan("x".repeat(40), { ...body, plan: "free", at: now() + 1 }))).status, 401, "wrong secret");
@@ -77,9 +77,9 @@ test("the billing service sets Free, More or Even More with a fresh signature, o
   const old = { ...body, plan: "free", at: now() - 400 };
   assert.equal((await planRequest(app, base, old)).status, 401, "too old");
   assert.equal((await planRequest(app, base, { ...body, plan: "unlimited", at: now() + 3 })).status, 400, "only Free, More and Even More");
-  assert.equal(planOfRow(app, me.accountId), "pro");
+  assert.equal(planOfRow(app, me.accountId), "even_more");
 
-  assert.equal((await planRequest(app, base, { accountId: "acct_gone", plan: "plus", at: now() + 4 })).status, 404, "unknown account: stop charging");
+  assert.equal((await planRequest(app, base, { accountId: "acct_gone", plan: "more", at: now() + 4 })).status, 404, "unknown account: stop charging");
 
   app.db.run("UPDATE accounts SET plan = 'unlimited' WHERE id = ?", me.accountId);
   const kept = await planRequest(app, base, { accountId: me.accountId, plan: "free", at: now() + 5 });
@@ -91,6 +91,6 @@ test("without billing configured there is no hand-off and no plan route", async 
   const { app, base } = await boot(t, { PURSS_MODE: "hosted" });
   const me = makeOwner(app, { admin: false });
   assert.equal((await call(app, base, "GET", "/api/session", signIn(app, me.accountId))).json.installation.billing, false);
-  assert.equal((await call(app, base, "POST", "/api/billing/handoff", signIn(app, me.accountId), { intent: "plus_year" })).status, 404);
-  assert.equal((await planRequest(app, base, { accountId: me.accountId, plan: "pro", at: now() })).status, 404);
+  assert.equal((await call(app, base, "POST", "/api/billing/handoff", signIn(app, me.accountId), { intent: "more_year" })).status, 404);
+  assert.equal((await planRequest(app, base, { accountId: me.accountId, plan: "even_more", at: now() })).status, 404);
 });

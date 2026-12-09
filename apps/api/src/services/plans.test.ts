@@ -73,12 +73,12 @@ test("Free allows 5 collections, also when made while following; More 25 and Eve
   assert.equal(planUsage(app, p.accountId).sources.used, 0, "the refused follow added no source either");
 
   const admin = makeOwner(app);
-  updateAccount(app, admin, p.accountId, { plan: "plus" });
+  updateAccount(app, admin, p.accountId, { plan: "more" });
   for (let i = 5; i < 25; i++) collection(app, p, `C${i}`);
   assert.deepEqual(planUsage(app, p.accountId).collections, { used: 25, limit: 25 });
-  assert.throws(() => collection(app, p, "C25"), { message: server.api.plans.collectionsLimit("25", server.api.plans.proAllowsMore) });
+  assert.throws(() => collection(app, p, "C25"), { message: server.api.plans.collectionsLimit("25", server.api.plans.toEvenMore) });
 
-  updateAccount(app, admin, p.accountId, { plan: "pro" });
+  updateAccount(app, admin, p.accountId, { plan: "even_more" });
   for (let i = 25; i < 50; i++) collection(app, p, `C${i}`);
   assert.deepEqual(planUsage(app, p.accountId).collections, { used: 50, limit: 50 });
   assert.throws(() => collection(app, p, "C50"), { message: server.api.plans.collectionsLimit("50", "") });
@@ -89,7 +89,7 @@ test("a smaller plan keeps what the account has and only stops new follows", (t)
   t.after(cleanup);
   const admin = makeOwner(app);
   const p = makeOwner(app, { admin: false });
-  updateAccount(app, admin, p.accountId, { plan: "plus" });
+  updateAccount(app, admin, p.accountId, { plan: "more" });
   fill(app, p, 120);
   updateAccount(app, admin, p.accountId, { plan: "free" });
   assert.deepEqual(planUsage(app, p.accountId).sources, { used: 120, limit: 100 });
@@ -137,7 +137,7 @@ test("an import that would follow more sources or add more collections than the 
   const p = makeOwner(app, { admin: false });
   fill(app, p, 80);
   const preview = stageImport(app, p, doc);
-  assert.equal(preview.overPlan, plans.sourcesLimit("100", plans.plusAllowsMore));
+  assert.equal(preview.overPlan, plans.sourcesLimit("100", plans.toMore));
   assert.throws(() => applyImport(app, p, preview.token), refused("plan_limit"));
   assert.equal(planUsage(app, p.accountId).sources.used, 80, "nothing was imported");
 
@@ -145,7 +145,7 @@ test("an import that would follow more sources or add more collections than the 
   collection(app, p, "Mine too");
   app.db.run("DELETE FROM sources WHERE account_id = ? AND title LIKE 'Source 1%'", p.accountId);
   const again = stageImport(app, p, doc);
-  assert.equal(again.overPlan, plans.collectionsLimit("5", plans.plusAllowsMore), "now the sources fit, but 2 + 4 collections don't");
+  assert.equal(again.overPlan, plans.collectionsLimit("5", plans.toMore), "now the sources fit, but 2 + 4 collections don't");
 });
 
 test("an administrator is unlimited while they are one, whatever plan they keep for afterwards", (t) => {

@@ -1,6 +1,6 @@
 import * as copy from "@purss/translations/site";
 import { home } from "./home.ts";
-import { PLANS, PLUS, PRO, SELF_HOSTED } from "./kit.ts";
+import { PLANS, MORE, EVEN_MORE, SELF_HOSTED } from "./kit.ts";
 import { docPage, legalPage } from "./legal.ts";
 import { links, type Site } from "./site.ts";
 
@@ -36,7 +36,7 @@ export const PAGES = {
       offers: [
         { "@type": "Offer", name: SELF_HOSTED.name, price: SELF_HOSTED.price, priceCurrency: "EUR", url: links(site).install },
         { "@type": "Offer", name: PLANS.free.name, price: "0", priceCurrency: "EUR", url: abs(site, links(site).signUp) },
-        ...([[PLANS.plus.name, PLUS], [PLANS.pro.name, PRO]] as const).flatMap(([name, eur]) => ([["P1Y", eur.year, copy.pages.structuredData.yearly], ["P1M", eur.month, copy.pages.structuredData.monthly]] as const).map(([d, price, period]) => ({
+        ...([[PLANS.more.name, MORE], [PLANS.even_more.name, EVEN_MORE]] as const).flatMap(([name, eur]) => ([["P1Y", eur.year, copy.pages.structuredData.yearly], ["P1M", eur.month, copy.pages.structuredData.monthly]] as const).map(([d, price, period]) => ({
           "@type": "Offer", name: copy.pages.structuredData.offer(name, period), price: String(price), priceCurrency: "EUR", url: abs(site, links(site).signUp),
           priceSpecification: { "@type": "UnitPriceSpecification", price: String(price), priceCurrency: "EUR", valueAddedTaxIncluded: true, billingDuration: d },
         }))),

@@ -45,7 +45,7 @@ export type AiFilterDTO = AiFilterRule & {
 
 export type AiSettingsDTO = {
   /** Hosted installs only: whether the account's plan (Even More) includes Smart filters. Null when self-hosted. */
-  pro: { included: boolean } | null;
+  evenMore: { included: boolean } | null;
   /** Whether an administrator has set a server key that Jev accepts. */
   serverKey: boolean;
   /**

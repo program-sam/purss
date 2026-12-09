@@ -434,9 +434,9 @@ The two sides meet in two places, both signed with HMAC-SHA256 under the shared 
 
 - **Hand-off.** When someone picks a plan or chooses to manage the one they pay for in *Settings → Plan*,
   PURSS answers with the service's address and a ticket valid for 10 minutes. The ticket names the account,
-  the plan it is on, the chosen offer, its confirmed email address (to fill in the payment page), and where
+  the plan it is on, the chosen offer (`more_month`, `more_year`, `even_more_month`, `even_more_year` or `manage`), its confirmed email address (to fill in the payment page), and where
   to send the person back. The payment pages belong to the service.
-- **Plan.** The service sets Free, More or Even More with `POST /api/billing/plan` (`{accountId, plan, at}`,
+- **Plan.** The service sets Free, More or Even More (`free`, `more`, `even_more`) with `POST /api/billing/plan` (`{accountId, plan, at}`,
   signature in the `X-PURSS-Billing-Signature` header, no cookies). A request more than 5 minutes
   off the server's clock, or one already used, is refused. The service can't change an administrator or an
   account an administrator made Unlimited (answered `200` with no change), and an account that no longer exists
@@ -674,7 +674,7 @@ node apps/api/src/cli.ts status
 node apps/api/src/cli.ts create-invite <address> [--note "text"] [--allowance <bytes>] [--days <n>]
 node apps/api/src/cli.ts set-email <account> <address>
 node apps/api/src/cli.ts set-allowance <account> <bytes|none>
-node apps/api/src/cli.ts set-plan <account> <free|plus|pro|unlimited>
+node apps/api/src/cli.ts set-plan <account> <free|more|even_more|unlimited>
 node apps/api/src/cli.ts password-reset-link <account>
 node apps/api/src/cli.ts reconcile-usage
 node apps/api/src/cli.ts test-email <address>

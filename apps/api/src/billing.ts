@@ -22,9 +22,9 @@ import { server } from "@purss/translations/server";
  * Both signatures are HMAC-SHA256 of a purpose-labelled message, so one can never pass as the other.
  */
 
-export const BILLING_INTENTS = ["plus_month", "plus_year", "pro_month", "pro_year", "manage"] as const;
+export const BILLING_INTENTS = ["more_month", "more_year", "even_more_month", "even_more_year", "manage"] as const;
 export type BillingIntent = (typeof BILLING_INTENTS)[number];
-const SETTABLE = ["free", "plus", "pro"] as const;
+const SETTABLE = ["free", "more", "even_more"] as const;
 
 const TICKET_SECONDS = 600;
 const PLAN_SKEW_SECONDS = 300;

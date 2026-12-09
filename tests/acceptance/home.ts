@@ -895,13 +895,13 @@ async function checkPlanLimit(browser: Browser, seed: Seed): Promise<void> {
   const settingsTitle = copy.words.settings;
   const yourPlanFree = copy.account.planTab.yourPlan(common.plans.free);
   /** What the Free plan says at 5 of 5 collections: before the form, and under Add source's choice. */
-  const NOTE = copy.lib.planLimits.collectionLimit(common.plans.free, plural(5, copy.words.collectionLower), 5, copy.lib.planLimits.plusAllowsMore);
+  const NOTE = copy.lib.planLimits.collectionLimit(common.plans.free, plural(5, copy.words.collectionLower), 5, copy.lib.planLimits.toMore);
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   await signIn(page, { email: seed.limitedEmail });
 
   // ---------- the server refuses after all: the reason is shown and has focus ----------
-  const refused = server.api.plans.collectionsLimit("5", server.api.plans.plusAllowsMore);
+  const refused = server.api.plans.collectionsLimit("5", server.api.plans.toMore);
   await page.route("**/api/collections", (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 403, json: { error: { code: "plan_limit", message: refused } } })
     : route.continue());

@@ -232,7 +232,7 @@ export async function previewFilter(app: App, p: Principal, scope: AiFilterScope
       ? hosted ? server.api.aiFilters.unavailableHosted : server.api.aiFilters.notSetUp
       : aiSettings(app, p).allowanceUsedUp
         ? hosted ? server.api.aiFilters.allowanceUsedHosted : server.api.aiFilters.allowanceUsedSelfHosted
-        : server.api.aiFilters.includedInPro);
+        : server.api.aiFilters.includedInEvenMore);
   }
   const posts = latestPosts(app, p, scope, AI_FILTER_PREVIEW_POSTS);
   const question = questionFor(rule);
