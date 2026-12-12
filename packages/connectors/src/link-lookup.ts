@@ -13,6 +13,7 @@ import { JSTOR_TITLES_MAX_BYTES, JSTOR_TITLES_URL, jstorJournalCode, jstorTitles
 import type { JstorJournal } from "./jstor.ts";
 import { crossrefJournalQueryUrl, crossrefWorkUrl, doiFromArticleUrl, doiFromInput, DUKE_MESSAGE, isPublisherHost, journalFeedsFor, journalFromUrl, journalTitle, normalIssn, planFromIssns, planJournal, planJournalRef, readCrossrefJournalSearch, readCrossrefWork, resolverUrl, scienceJournalFromDoi } from "./journals.ts";
 import type { CrossrefJournal, Platform } from "./journals.ts";
+import { accountLinks, LINKED_CHECKS, LINKED_OFFERED, namedLikeSite, siteKeys, siteNames } from "./linked-accounts.ts";
 import { journalNameFromDoi, planKnownFeeds, resolveKnown } from "./known-feeds.ts";
 import type { KnownDeps, KnownFeed, KnownPlan } from "./known-feeds.ts";
 import { bridgeDescriptor, bridgeService, bridgeTargetForPage, parseBridgeDescriptor } from "./bridges.ts";
@@ -1518,8 +1519,8 @@ async function siblingLists(ctx: Ctx, bridge: BridgeClient, service: BridgeServi
  * entries. The step has an allowance of requests of its own and a time of its own, which leaves the lists that come after it theirs. Also gives
  * back the pages of the site the scripts name, for the lists found on them.
  */
-async function readScripts(ctx: Ctx, page: ListSource): Promise<{ feeds: DraftCandidate[]; pages: ScriptAddress[] }> {
-  const nothing = { feeds: [], pages: [] };
+async function readScripts(ctx: Ctx, page: ListSource): Promise<{ feeds: DraftCandidate[]; pages: ScriptAddress[]; texts: string[] }> {
+  const nothing = { feeds: [], pages: [], texts: [] };
   const budgetMs = Math.min(SCRIPT_SCAN_MAX_MS, ctx.remainingMs() - PAGE_PREVIEW_MIN_MS - SCRIPT_SCAN_MARGIN_MS);
   if (budgetMs < SCRIPT_SCAN_MIN_MS) return nothing;
   const deadline = Date.now() + budgetMs;
@@ -1583,7 +1584,7 @@ async function readScripts(ctx: Ctx, page: ListSource): Promise<{ feeds: DraftCa
     // A feed of comments is not what a page is followed for.
     if (c.via !== feedLabels.commentsFeed) feeds.push({ c: { ...c, matchesPage: false, fromScripts: true }, parsed: probe.parsed });
   }
-  return { feeds: feeds.slice(0, MAX_SCRIPT_FEEDS).map((f) => f.c), pages: named.pages };
+  return { feeds: feeds.slice(0, MAX_SCRIPT_FEEDS).map((f) => f.c), pages: named.pages, texts };
 }
 
 /**
@@ -1610,7 +1611,7 @@ async function withScriptsAndLists(ctx: Ctx, opts: DiscoverOptions, draft: Disco
   if (scripts.feeds.length) return { ok: true, url: draft.url, candidates: scripts.feeds.slice(0, max) };
   const service = bridgeService(PAGE_SERVICE);
   const bridge = opts.bridge;
-  if (!service || !bridge || !(opts.bridgeServes?.(service) ?? true) || ctx.remainingMs() < PAGE_PREVIEW_MIN_MS) return draft;
+  if (!service || !bridge || !(opts.bridgeServes?.(service) ?? true) || ctx.remainingMs() < PAGE_PREVIEW_MIN_MS) return await linkedAccounts(ctx, opts, page, scripts.texts, draft, max);
   const own = await ownLists(ctx, bridge, service, page, max);
   if (ctx.signal.aborted) return fail(draft.url, "timeout", TIMEOUT_MESSAGE);
   if (own.lists.length) return { ok: true, url: draft.url, candidates: own.lists };
@@ -1618,7 +1619,50 @@ async function withScriptsAndLists(ctx: Ctx, opts: DiscoverOptions, draft: Disco
   const siblings = ctx.remainingMs() < PAGE_PREVIEW_MIN_MS + SIBLING_REQUEST_MS ? [] : await siblingLists(ctx, bridge, service, page, scripts.pages, max);
   if (ctx.signal.aborted) return fail(draft.url, "timeout", TIMEOUT_MESSAGE);
   if (siblings.length) return { ok: true, url: draft.url, candidates: siblings };
-  return own.shell ? fail(draft.url, "nofeed", pageLists.scriptPage) : draft;
+  return await linkedAccounts(ctx, opts, page, scripts.texts, own.shell ? fail(draft.url, "nofeed", pageLists.scriptPage) : draft, max);
+}
+
+/** Time a linked account's lookup needs at least; with less left, none is looked up. */
+const LINKED_MIN_MS = 3000;
+
+/**
+ * 4. The accounts a page with no feed links to that are the site's own (linked-accounts.ts): a channel, a profile, a publication, each looked up
+ * through the route its service has (never by reading a page) and offered only with posts to show. They are another source than the page, so
+ * none is chosen for the person.
+ */
+async function linkedAccounts(ctx: Ctx, opts: DiscoverOptions, page: ListSource, scriptTexts: readonly string[], draft: DiscoveryDraft, max: number): Promise<DiscoveryDraft> {
+  if (ctx.signal.aborted || ctx.remainingMs() < LINKED_MIN_MS) return draft;
+  const links = accountLinks(page.html, scriptTexts, page.url);
+  if (!links.length) return draft;
+  const keys = siteKeys(page.url, siteNames(page.html));
+  // The accounts the page vouches for, then those whose handle names the site, then the rest in the page's order.
+  const byHandle = links.filter((l) => !l.vouched && namedLikeSite(l.url, "", keys));
+  const ranked = [...links.filter((l) => l.vouched), ...byHandle, ...links.filter((l) => !l.vouched && !byHandle.includes(l))].slice(0, LINKED_CHECKS);
+  ctx.allow(LINKED_CHECKS * 2);
+  const found = await mapLimit(ranked, 4, async (link) => {
+    if (ctx.signal.aborted || ctx.remainingMs() < LINKED_MIN_MS) return null;
+    const d = await lookupAccount(ctx, opts, link.url).catch(() => null);
+    const c = d?.ok ? d.candidates.find((x) => x.samples.length > 0) : undefined;
+    if (!c || !(link.vouched || namedLikeSite(link.url, c.title, keys))) return null;
+    const { alternative: _alternative, ...rest } = c;
+    return { ...rest, route: "linked-account" as const, matchesPage: false, linkedAccount: true };
+  });
+  const offered: DraftCandidate[] = [];
+  for (const c of found) if (c && !offered.some((o) => o.feedUrl === c.feedUrl)) offered.push(c);
+  return offered.length ? { ok: true, url: draft.url, candidates: offered.slice(0, Math.min(max, LINKED_OFFERED)) } : draft;
+}
+
+/** One account's own source, through its service's route alone: YouTube, a bridged service, a social profile or a known feed pattern. */
+async function lookupAccount(ctx: Ctx, opts: DiscoverOptions, url: string): Promise<DiscoveryDraft> {
+  const entry = new URL(url);
+  if (isYoutubeHost(entry.hostname)) return await discoverYoutube({ url }, ctx, 1);
+  const bridged = opts.bridge ? bridgeTargetForPage(entry) : null;
+  if (bridged && opts.bridge && (opts.bridgeServes?.(bridged.service) ?? true)) return await discoverBridged(bridged, opts.bridge, ctx, url);
+  const social = classifySocialInput(url);
+  if (social) return await discoverSocial(social, ctx, 1, opts, url);
+  const plan = planKnownFeeds(entry);
+  const known = plan ? await resolveKnown(plan, knownDeps(ctx), url) : null;
+  return known && "candidates" in known ? { ok: true, url, candidates: known.candidates.slice(0, 1) } : fail(url, "nofeed", NO_FEED_MESSAGE);
 }
 
 // ---------- bridged services ----------

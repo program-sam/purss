@@ -62,3 +62,10 @@ test("the category boxes are shuffled without losing or doubling one", () => {
   assert.deepEqual([...out].sort(), [...boxes].sort());
   assert.deepEqual(boxes, ["news", "technology", "science", "food", "sports"], "the list given is left as it was");
 });
+
+test("an account the page links to is another source than the page: offered, never chosen, even when it is the only one", () => {
+  const account = { matchesPage: false, linkedAccount: true };
+  assert.equal(preselect([account]), -1);
+  assert.equal(preselect([account, account]), -1);
+  assert.equal(preselect([{ ...account, matchesPage: true }]), -1, "whatever the page's flag says");
+});
