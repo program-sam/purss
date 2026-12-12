@@ -7,9 +7,10 @@ import { registrableDomain } from "./hosts.ts";
  * an embedded clip doesn't make its channel a suggestion.
  *
  * A site also links to accounts that aren't its own (a friend's channel, a sponsor, a label), and offering those as the site's
- * would mislead. An account is offered only when the page vouches for it (`rel="me"`, or the `sameAs` of its structured data)
- * or its name is the site's: the account's handle or title and the site's domain, name or title, written without spaces and
- * signs, the one containing the other (`hankgreen.com` and "Hank Green", `bbnomula.com` and "bbno$").
+ * would mislead. An account is offered only when the page vouches for it (`rel="me"`, or the `sameAs` of the structured data
+ * about the site itself) or its name is the site's: the account's handle or title and the site's domain or name, written without
+ * spaces and signs, the same, or the one the other's first words (`hankgreen.com` and "Hank Green", `bbnomula.com` and "bbno$",
+ * `kurzgesagt.org` and "Kurzgesagt – In a Nutshell"). A front page's title stands for the site's name when it gives none.
  */
 
 export type AccountLink = { url: string; vouched: boolean };
@@ -82,11 +83,17 @@ const attr = (tag: string, name: string): string | null => {
 };
 
 /**
- * The `sameAs` addresses of the page's structured data (JSON-LD) about itself: its top-level entities and those of its
- * `@graph`. A nested entity (an article's author, an event's performer) is someone else, and its accounts aren't vouched for.
+ * The `sameAs` addresses of the structured data (JSON-LD) about the site itself: a top-level entity, and in a `@graph` the
+ * website and the entities it names as its publisher, author or owner. Any other entity (an article's author, an event's
+ * performer, inline or as a node of the graph) is someone else, and its accounts aren't vouched for.
  */
 function sameAs(html: string): string[] {
   const out: string[] = [];
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+  const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  const take = (node: Record<string, unknown> | null) => {
+    for (const a of list(node?.sameAs)) if (typeof a === "string" && out.length < 50) out.push(a);
+  };
   for (const m of html.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi)) {
     let data: unknown;
     try {
@@ -94,14 +101,23 @@ function sameAs(html: string): string[] {
     } catch {
       continue;
     }
-    const tops = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
-    for (const top of tops(data)) {
-      if (!top || typeof top !== "object") continue;
-      const graph = (top as Record<string, unknown>)["@graph"];
-      for (const node of [top, ...(graph ? tops(graph) : [])]) {
-        const x = node && typeof node === "object" ? (node as Record<string, unknown>).sameAs : undefined;
-        for (const a of tops(x)) if (typeof a === "string" && out.length < 50) out.push(a);
+    for (const top of list(data).map(obj)) {
+      if (!top) continue;
+      take(top);
+      const graph = list(top["@graph"]).map(obj).filter((n) => n !== null);
+      const sites = graph.filter((n) => list(n["@type"]).includes("WebSite"));
+      const owners = new Set<string>();
+      for (const site of sites) {
+        take(site);
+        for (const key of ["publisher", "author", "creator", "copyrightHolder", "about"]) {
+          for (const ref of list(site[key])) {
+            const id = typeof ref === "string" ? ref : obj(ref)?.["@id"];
+            if (typeof id === "string") owners.add(id);
+            else take(obj(ref));
+          }
+        }
       }
+      for (const n of graph) if (typeof n["@id"] === "string" && owners.has(n["@id"]) && !sites.includes(n)) take(n);
     }
   }
   return out;
@@ -134,16 +150,25 @@ export function accountLinks(html: string, scriptTexts: readonly string[], pageU
   return [...all.filter((a) => a.vouched), ...all.filter((a) => !a.vouched)];
 }
 
-/** What a page says it is called: its site name and the parts of its title. */
-export function siteNames(html: string): string[] {
+/**
+ * What a site says it is called: the site name its page gives (`og:site_name`, `application-name`), or, when it gives none and
+ * the page is the front page, the parts of its title. A title deeper in a site names that page (an event, a guest), not the site.
+ */
+export function siteNames(html: string, pageUrl: string): string[] {
   const names: string[] = [];
-  const title = /<title\b[^>]*>([^<]{1,300})<\/title>/i.exec(html)?.[1];
-  if (title) names.push(...decode(title).split(/\s+[|·•–—:-]\s+/));
   for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
     const key = (attr(m[0], "property") ?? attr(m[0], "name") ?? "").toLowerCase();
     if (key === "og:site_name" || key === "application-name") names.push(decode(attr(m[0], "content") ?? ""));
   }
-  return names;
+  if (names.some((n) => n.trim())) return names;
+  let front = false;
+  try {
+    front = /^\/(?:index\.\w+)?$/.test(new URL(pageUrl).pathname);
+  } catch {
+    // An address that isn't one has no front page.
+  }
+  const title = /<title\b[^>]*>([^<]{1,300})<\/title>/i.exec(html)?.[1];
+  return front && title ? decode(title).split(/\s+[|·•–—:-]\s+/) : [];
 }
 
 const decode = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#0*36;|&dollar;/g, "$").replace(/&#x?[0-9a-f]+;|&[a-z]+;/gi, " ");
@@ -173,8 +198,20 @@ function handleOf(url: string): string | null {
   return (s[s.length - 1] ?? "").replace(/^@/, "") || null;
 }
 
-/** Whether an account is the site's own by name: its handle or title and one of the site's keys, the one containing the other. */
-export function namedLikeSite(accountUrl: string, accountTitle: string, keys: readonly string[]): boolean {
-  const names = [compact(accountTitle), compact(handleOf(accountUrl) ?? "")].filter((n) => n.length >= 4 && !GENERIC.has(n));
-  return names.some((n) => keys.some((k) => n.includes(k) || k.includes(n)));
+/** A name written without spaces and signs, and its first words likewise ("Kurzgesagt – In a Nutshell": `kurzgesagt`, `kurzgesagtin`, …). */
+function leadingForms(name: string): string[] {
+  const words = name.split(/\s+/).map(compact).filter(Boolean);
+  return words.map((_, i) => words.slice(0, i + 1).join(""));
+}
+
+/**
+ * Whether an account is the site's own by name: its handle or title is one of the site's keys, or its title's first words are, or
+ * a site name's first words are its handle or title. Never a part of a word: "Time" isn't "The New York Times".
+ */
+export function namedLikeSite(accountUrl: string, accountTitle: string, keys: readonly string[], names: readonly string[] = []): boolean {
+  const ok = (n: string) => n.length >= 4 && !GENERIC.has(n);
+  const account = [compact(accountTitle), compact(handleOf(accountUrl) ?? "")].filter(ok);
+  const accountLeads = leadingForms(accountTitle).filter(ok);
+  const siteLeads = names.flatMap(leadingForms).filter(ok);
+  return accountLeads.some((n) => keys.includes(n)) || account.some((n) => keys.includes(n) || siteLeads.includes(n));
 }

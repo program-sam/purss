@@ -1634,16 +1634,17 @@ async function linkedAccounts(ctx: Ctx, opts: DiscoverOptions, page: ListSource,
   if (ctx.signal.aborted || ctx.remainingMs() < LINKED_MIN_MS) return draft;
   const links = accountLinks(page.html, scriptTexts, page.url);
   if (!links.length) return draft;
-  const keys = siteKeys(page.url, siteNames(page.html));
+  const names = siteNames(page.html, page.url);
+  const keys = siteKeys(page.url, names);
   // The accounts the page vouches for, then those whose handle names the site, then the rest in the page's order.
-  const byHandle = links.filter((l) => !l.vouched && namedLikeSite(l.url, "", keys));
+  const byHandle = links.filter((l) => !l.vouched && namedLikeSite(l.url, "", keys, names));
   const ranked = [...links.filter((l) => l.vouched), ...byHandle, ...links.filter((l) => !l.vouched && !byHandle.includes(l))].slice(0, LINKED_CHECKS);
   ctx.allow(LINKED_CHECKS * 2);
   const found = await mapLimit(ranked, 4, async (link) => {
     if (ctx.signal.aborted || ctx.remainingMs() < LINKED_MIN_MS) return null;
     const d = await lookupAccount(ctx, opts, link.url).catch(() => null);
     const c = d?.ok ? d.candidates.find((x) => x.samples.length > 0) : undefined;
-    if (!c || !(link.vouched || namedLikeSite(link.url, c.title, keys))) return null;
+    if (!c || !(link.vouched || namedLikeSite(link.url, c.title, keys, names))) return null;
     const { alternative: _alternative, ...rest } = c;
     return { ...rest, route: "linked-account" as const, matchesPage: false, linkedAccount: true };
   });
@@ -1658,10 +1659,12 @@ async function lookupAccount(ctx: Ctx, opts: DiscoverOptions, url: string): Prom
   if (isYoutubeHost(entry.hostname)) return await discoverYoutube({ url }, ctx, 1);
   const bridged = opts.bridge ? bridgeTargetForPage(entry) : null;
   if (bridged && opts.bridge && (opts.bridgeServes?.(bridged.service) ?? true)) return await discoverBridged(bridged, opts.bridge, ctx, url);
-  const social = classifySocialInput(url);
-  if (social) return await discoverSocial(social, ctx, 1, opts, url);
   const plan = planKnownFeeds(entry);
-  const known = plan ? await resolveKnown(plan, knownDeps(ctx), url) : null;
+  // A fediverse profile a page vouches for (`https://server/@name`) is looked up as its handle.
+  const fedi = plan ? null : /^\/@(\w{1,30})$/.exec(entry.pathname);
+  const social = classifySocialInput(url) ?? (fedi ? classifySocialInput(`@${fedi[1]}@${entry.hostname}`) : null);
+  if (social) return await discoverSocial(social, ctx, 1, opts, url);
+  const known = plan ? await resolveKnown(plan, knownDeps(ctx), url, true) : null;
   return known && "candidates" in known ? { ok: true, url, candidates: known.candidates.slice(0, 1) } : fail(url, "nofeed", NO_FEED_MESSAGE);
 }
 

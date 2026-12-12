@@ -504,14 +504,20 @@ structured data and the addresses written out in its markup and in the scripts i
   Tumblr or Bandcamp account, an Instagram, Telegram, SoundCloud or Twitch account, an Apple Podcasts show; and a fediverse profile
   the page marks `rel="me"`. A single video, post or episode never counts, so an embedded clip doesn't make its channel a suggestion,
   and neither does a page of the service itself.
-- **Only the site's own.** A site also links to accounts that aren't its own (a friend, a sponsor, a label). An account is offered
-  only when the page vouches for it, with `rel="me"` or the `sameAs` of its own top-level structured data (not that of an author or a
-  performer inside it), or when its name is the site's: the account's handle or title and the site's domain, title or site name,
-  written without spaces and signs, the one containing the other, four letters at least (`hankgreen.com` and *Hank Green*,
-  `bbnomula.com` and *bbno$*). Words such as *home*, *official*, *music* or *shop* don't count as a name.
+- **Only the site's own.** A site also links to accounts that aren't its own (a friend, a sponsor, a label, a guest). An account is
+  offered only when the page vouches for it, with `rel="me"` or the `sameAs` of the structured data about the site itself (a top-level
+  entity, and in a `@graph` the website and the publisher, author or owner it names; not an article's author or an event's performer),
+  or when its name is the site's. The site's name is its domain's own label and the site name its page gives (`og:site_name`,
+  `application-name`); only a front page that gives none lends its title, since a deeper page's title names that page (an event, a
+  guest). Written without spaces and signs, four letters at least, the account's handle or title must be one of those names, or its
+  title's first words must be, or a site name's first words must be its handle or title: `hankgreen.com` and *Hank Green*,
+  `bbnomula.com` and *bbno$*, `kurzgesagt.org` and *Kurzgesagt – In a Nutshell*; never a part of a word (*Time* isn't *The New York
+  Times*). Words such as *home*, *official*, *music* or *shop* don't count as a name. A Substack profile gives only the person's own
+  publication, never one they only write for.
 - **How it is looked up.** Each account through the route its service already has (YouTube, the bridge, the fediverse and Bluesky,
-  the known feed patterns), never by reading another page. At most eight are looked up, the vouched ones first, then those whose handle
-  names the site, four at a time, with an allowance of 16 requests of their own and only while 3 s of the lookup are left. An account is
+  the known feed patterns; a fediverse profile as its handle), never by reading another page. At most eight are looked up, the vouched
+  ones first, then those whose handle names the site, four at a time, only while 3 s of the lookup are left; the step adds 16 requests to
+  the lookup's allowance. An account is
   offered only with posts to show, each feed once, at most four.
 - **Choice and wording.** The accounts are other sources than the page, so **none is ever chosen for the person** (`linkedAccount`,
   left unchosen by the dialog's `preselect`, and never followed by an import without asking). When every candidate is one, the dialog

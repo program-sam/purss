@@ -270,9 +270,10 @@ function counted(feed: KnownFeed, probe: KnownProbe): KnownProbe {
  * Fetch the planned feeds. Returns the candidates that answered; a failure worth showing (a service that
  * lists no feed, a blocked address); the trouble the feeds were in, when they did not answer; or null when
  * nothing came of it, so ordinary discovery carries on. `pageUrl` is the address that was pasted: a feed for the
- * whole site, found from a page inside the site, says so, and a page's own section feed comes before it.
+ * whole site, found from a page inside the site, says so, and a page's own section feed comes before it. `ownOnly` asks a
+ * Substack profile for its own publication alone (the primary one, or one it runs), never one the person only writes for.
  */
-export async function resolveKnown(plan: KnownPlan, deps: KnownDeps, pageUrl: string): Promise<KnownOutcome> {
+export async function resolveKnown(plan: KnownPlan, deps: KnownDeps, pageUrl: string, ownOnly = false): Promise<KnownOutcome> {
   if ("lookup" in plan) {
     const { id, country } = plan.lookup;
     const found = await deps.json(`https://itunes.apple.com/lookup?id=${id}&entity=podcast${country ? `&country=${country}` : ""}`);
@@ -289,8 +290,9 @@ export async function resolveKnown(plan: KnownPlan, deps: KnownDeps, pageUrl: st
     if (!found.ok) return { failure: found.status === 404 ? { reason: "nofeed", message: SUBSTACK_NO_PROFILE } : { reason: found.reason, message: found.message } };
     const publications = readSubstackProfile(found.data);
     if (!publications) return { failure: { reason: "unsupported", message: server.sources.connectors.discover.serviceUnreadable } };
-    if (!publications.length) return { failure: { reason: "nofeed", message: SUBSTACK_NO_PUBLICATION } };
-    return await resolveKnown({ service: "Substack", route: plan.route, feeds: profileFeeds(publications) }, deps, pageUrl);
+    const own = ownOnly ? publications.filter((p) => p.primary || p.admin).slice(0, 1) : publications;
+    if (!own.length) return { failure: { reason: "nofeed", message: SUBSTACK_NO_PUBLICATION } };
+    return await resolveKnown({ service: "Substack", route: plan.route, feeds: profileFeeds(own) }, deps, pageUrl);
   }
   const probes = (await Promise.all(plan.feeds.map((f) => deps.probe(f.feedUrl)))).map((probe, i) => counted(plan.feeds[i]!, probe));
   const doiNames = await Promise.all(plan.feeds.map((f, i) => {

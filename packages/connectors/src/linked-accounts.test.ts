@@ -47,7 +47,7 @@ test("Hank Green's site: the accounts its script names, and only those named lik
 });
 
 test("names: a generic title word or a short name never makes an account the site's", () => {
-  const keys = siteKeys("https://www.example.com/", siteNames("<title>Home | News</title>"));
+  const keys = siteKeys("https://www.example.com/", siteNames("<title>Home | News</title>", "https://www.example.com/"));
   assert.deepEqual(keys, ["example"]);
   assert.ok(!namedLikeSite("https://www.youtube.com/@homenews", "Home News", keys));
   assert.ok(!namedLikeSite("https://www.youtube.com/@abc", "ABC", siteKeys("https://abc.example/", [])), "three letters are too few to tell");
@@ -95,4 +95,64 @@ test("structured data vouches for the accounts of the page's own entities, not o
     { url: "https://bsky.app/profile/venue.example", vouched: true },
     { url: "https://www.instagram.com/someband/", vouched: false },
   ]);
+});
+
+test("names: whole names or their first words, never part of a word; a deeper page's title is not the site's name", () => {
+  const front = (html: string, url = "https://time.example/") => {
+    const names = siteNames(html, url);
+    return { names, keys: siteKeys(url, names) };
+  };
+  const time = front("<title>Time</title>");
+  assert.ok(!namedLikeSite("https://bsky.app/profile/nytimes.com", "The New York Times", time.keys, time.names), "Time isn't The New York Times");
+  const kurz = front("<title>Kurzgesagt</title>", "https://kurzgesagt.org/");
+  assert.ok(namedLikeSite("https://www.youtube.com/@kurzgesagt", "Kurzgesagt – In a Nutshell", kurz.keys, kurz.names), "the channel's first word is the site's name");
+  const mkbhd = front(`<meta property="og:site_name" content="Marques Brownlee Official">`, "https://mkbhd.com/");
+  assert.ok(namedLikeSite("https://www.youtube.com/@mkbhd", "Marques Brownlee", mkbhd.keys, mkbhd.names), "the site name's first words are the channel's");
+  const venue = "https://quietvenue.example/events/hank-green";
+  const guest = { names: siteNames(`<title>Hank Green | Quiet Venue</title><meta property="og:site_name" content="Quiet Venue">`, venue), url: venue };
+  assert.deepEqual(guest.names, ["Quiet Venue"]);
+  assert.ok(!namedLikeSite("https://bsky.app/profile/hankgreen.bsky.social", "Hank Green", siteKeys(venue, guest.names), guest.names), "the guest's name is the event page's title, not the venue's");
+  assert.deepEqual(siteNames("<title>Hank Green | Quiet Venue</title>", venue), [], "a deeper page's title names that page");
+});
+
+test("structured data: a graph's website and the publisher it names vouch; a performer in the graph doesn't", () => {
+  const graph = { "@context": "https://schema.org", "@graph": [
+    { "@type": "WebSite", "@id": "#site", publisher: { "@id": "#org" } },
+    { "@type": "Organization", "@id": "#org", sameAs: ["https://www.youtube.com/@venue"] },
+    { "@type": "Event", performer: { "@id": "#guest" } },
+    { "@type": "Person", "@id": "#guest", sameAs: ["https://bsky.app/profile/guest.example"] },
+  ] };
+  const links = accountLinks(`<script type="application/ld+json">${JSON.stringify(graph)}</script>`, [], "https://venue.example/");
+  assert.deepEqual(links, [{ url: "https://www.youtube.com/@venue", vouched: true }, { url: "https://bsky.app/profile/guest.example", vouched: false }]);
+});
+
+test("a linked Substack profile gives only the person's own publication, never one they only write for", async () => {
+  const page = "https://janedoe.example/";
+  const api = "https://substack.com/api/v1/user/janedoe/public_profile";
+  const record = { id: 1, handle: "janedoe", name: "Jane Doe", primaryPublication: { id: 10, subdomain: "janesnotes", custom_domain: null }, publicationUsers: [
+    { role: "admin", is_primary: true, public: true, publication: { subdomain: "janesnotes", custom_domain: null } },
+    { role: "contributor", is_primary: false, public: true, publication: { subdomain: "sponsorweekly", custom_domain: null } },
+  ] };
+  const rss = (u: string) => fakeResponse(u, `<?xml version="1.0"?><rss version="2.0"><channel><title>Sponsor Weekly</title><link>https://sponsorweekly.substack.com/</link><description>x</description><item><title>Post</title><link>https://sponsorweekly.substack.com/p/1</link><guid>s1</guid><pubDate>Mon, 01 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>`, "application/rss+xml");
+  const { fetch } = stub({
+    [page]: fakeResponse(page, `<html><head><title>Jane Doe</title></head><body><a href="https://substack.com/@janedoe">Substack</a></body></html>`, "text/html"),
+    [api]: fakeResponse(api, JSON.stringify(record), "application/json"),
+    "https://sponsorweekly.substack.com/feed": rss("https://sponsorweekly.substack.com/feed"),
+  });
+  const d = await lookupLink(page, { fetch, now: NOW });
+  assert.ok(!d.ok && d.reason === "nofeed", "her own publication didn't answer, and the one she writes for isn't hers");
+});
+
+test("a fediverse profile the page vouches for is looked up as its handle", async () => {
+  const page = "https://writer.example/";
+  const wf = "https://mastodon.social/.well-known/webfinger?resource=acct%3AMastodon%40mastodon.social";
+  const social = (name: string) => readFileSync(new URL(`./fixtures/social/${name}`, import.meta.url), "utf8");
+  const { fetch } = stub({
+    [page]: fakeResponse(page, `<html><head><title>A writer</title></head><body><a rel="me" href="https://mastodon.social/@Mastodon">Mastodon</a></body></html>`, "text/html"),
+    [wf]: fakeResponse(wf, social("mastodon-webfinger.json"), "application/jrd+json"),
+    "https://mastodon.social/@Mastodon": fakeResponse("https://mastodon.social/@Mastodon", social("mastodon-profile.html"), "text/html"),
+    "https://mastodon.social/@Mastodon.rss": fakeResponse("https://mastodon.social/@Mastodon.rss", social("mastodon.rss"), "application/rss+xml"),
+  });
+  const d = ok(await lookupLink(page, { fetch, now: NOW }));
+  assert.deepEqual(d.candidates.map((c) => [c.feedUrl, c.route, c.linkedAccount]), [["https://mastodon.social/@Mastodon.rss", "linked-account", true]]);
 });
