@@ -473,6 +473,13 @@ time, an opened episode's first. `GET /api/items/:id/cover?v=<digest>[&size=larg
 source's episodes' as well. They are re-derivable: not exported, not counted, forgotten after 90 days unless the episode
 is kept, To listen or In progress.
 
+**Episode lengths.** FreshRSS reads how long an attachment plays but drops it, so the same extension keeps it: it notes each
+file's length as the feed is parsed and stores it as the entry's `purss_duration` attribute, after FreshRSS has taken the entry's
+hash, so an unchanged entry stays unchanged. Entries FreshRSS already had get none, since it never processes them again. The
+API hands it out as `<data class="purss-duration" value="N">` at the end of the entry's text; the adapter takes it as
+`durationSeconds` (at most a day) and out of the text, and the API stores it as the item's `duration_seconds`. A length that
+comes or changes by itself makes no new version, and an update that gives none keeps the stored one.
+
 **Storage ledger.** Usage is the sum of measured, live stored objects (item versions, readable copies,
 kept pictures, small records). Admission happens inside the
 writing transaction against the allowance plus reservations; small state writes get a bounded

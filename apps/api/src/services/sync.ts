@@ -258,7 +258,7 @@ function createFromEntry(app: App, eu: EngineUser, source: { id: string; kind: s
     summaryHtml: entry.summaryHtml,
     contentHtml: entry.contentHtml,
     imageUrl: entry.imageUrl,
-    durationSeconds: null,
+    durationSeconds: entry.durationSeconds ?? null,
     doi,
     curatorNote: null,
     publishedAt: entry.publishedAt,

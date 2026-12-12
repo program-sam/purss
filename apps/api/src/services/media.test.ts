@@ -177,3 +177,22 @@ test("a kept private episode never shows an older file address, even after the f
   assert.equal(d.url, null, "the kept link that can't be told apart from the file is withheld");
   assert.equal(d.linkIsMedia, true, "and treated as the file, so the show's website is offered instead");
 });
+
+test("an episode has the length its feed gives, and one that comes or changes later is no new version", (t) => {
+  const { app, p, cleanup } = setup();
+  t.after(cleanup);
+  const e = entry("feed/1", { enclosures: [{ url: MP3, type: "audio/mpeg", length: 3000 }], durationSeconds: 1830 });
+  applySyncBatch(app, p.engineUserId, batch([e]));
+  const id = app.db.get<{ id: string }>("SELECT item_id AS id FROM external_ids WHERE external_id = ?", e.externalId)!.id;
+  assert.equal(getItemDetail(app, p, id).durationSeconds, 1830);
+  const versionId = () => app.db.get<{ v: string }>("SELECT current_version_id AS v FROM items WHERE id = ?", id)!.v;
+  const before = versionId();
+  applySyncBatch(app, p.engineUserId, batch([{ ...e, durationSeconds: 1900 }]));
+  assert.equal(getItemDetail(app, p, id).durationSeconds, 1900);
+  assert.equal(versionId(), before);
+  applySyncBatch(app, p.engineUserId, batch([{ ...e, durationSeconds: null }]));
+  assert.equal(getItemDetail(app, p, id).durationSeconds, 1900, "a fetch that doesn't say keeps the length the episode has");
+  const older = entry("feed/1", { enclosures: [{ url: "https://cdn.example.org/episodes/ep0.mp3", type: "audio/mpeg", length: 3000 }] });
+  applySyncBatch(app, p.engineUserId, batch([older]));
+  assert.equal(listItems(app, p, { scope: "all" } as never).items.find((i) => i.title === older.title)!.durationSeconds, null);
+});

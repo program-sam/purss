@@ -567,6 +567,32 @@ describe("entries: shape, paging, incremental sync", () => {
     }
   });
 
+  test("an episode's length arrives from the feed, outside its text, and an unchanged episode stays unchanged", async () => {
+    const u = await engine.newUser("length");
+    const audio = (n: number) => ({ url: `https://cdn.example.invalid/len${n}.mp3`, type: "audio/mpeg", length: 1000 });
+    const list: FeedItem[] = items(3, "ln").map((it, n) => ({ ...it, enclosure: audio(n), duration: ["1:02:03", "45:00", ""][n] }));
+    list[2] = { ...list[2]!, duration: undefined };
+    const store = productStore();
+    const opts = { client: u.client, engineUserId: "eu_ln", engineIdentity: await engine.admin.engineIdentity(), submit: store.submit, overlapSeconds: 0 };
+    const by = (title: string) => [...store.byExternalId.values()].find((e) => e.title === title)!;
+    const feed = newFeed("Lengths", list);
+    const sid = await subscribeAndFetch(u, feed.url);
+    await runSync({ ...opts, checkpoint: null });
+    assert.equal(by("Title ln 0").durationSeconds, 3723);
+    assert.equal(by("Title ln 1").durationSeconds, 2700);
+    assert.equal(by("Title ln 2").durationSeconds, null, "a feed that gives no length");
+    assert.ok(!by("Title ln 0").contentHtml!.includes("purss-duration"));
+    // The engine's own record of each entry: the length is kept beside it, and the episodes it already has stay unchanged when the feed changes.
+    const rows = async () => engine.php('$d = new PDO("sqlite:/var/www/FreshRSS/data/users/" . $argv[1] . "/db.sqlite"); echo json_encode($d->query("SELECT title, hex(hash) AS hash, lastModified, attributes FROM entry WHERE title LIKE \'Title ln %\' ORDER BY title")->fetchAll(PDO::FETCH_ASSOC));', u.username);
+    const before = await rows();
+    assert.equal((JSON.parse(before) as { attributes: string }[]).map((r) => JSON.parse(r.attributes).purss_duration ?? null).join(), "3723,2700,");
+    engine.feeds.setFeed({ path: feed.path, title: "Lengths", items: [...list, { ...items(1, "nw", 3)[0]!, enclosure: audio(3), duration: "10:00" }] });
+    await engine.refresh(u.username, sid);
+    await runSync({ ...opts, checkpoint: store.checkpoint });
+    assert.equal(by("Title nw 3").durationSeconds, 600);
+    assert.equal(await rows(), before, "keeping the length does not make the engine take an episode for changed");
+  });
+
   test("upstream removal of an article does not remove it from the engine", async () => {
     const u = await engine.newUser("gone");
     const feed = newFeed("Shrinking", items(5, "gn"));

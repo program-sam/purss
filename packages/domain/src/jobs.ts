@@ -98,6 +98,8 @@ export const syncEntrySchema = z.object({
   contentHtml: z.string().max(2_000_000).nullable(),
   imageUrl: z.string().max(4000).nullable(),
   enclosures: z.array(z.object({ url: z.string().max(4000), type: z.string().max(200).nullable(), length: z.number().nullable() })).max(10),
+  /** How long the entry's audio or video plays, as the feed says; left out by a worker that doesn't send it. */
+  durationSeconds: z.number().int().positive().max(86_400).nullable().optional(),
   /** The categories the feed gave the entry, as it wrote them; left out by a worker that doesn't send them. */
   categories: z.array(z.string().max(200)).max(100).optional(),
   /** The feed's full text was too large to send, so it was left out; the summary stands in for it. */

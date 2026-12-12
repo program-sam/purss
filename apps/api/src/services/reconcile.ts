@@ -110,7 +110,7 @@ export function resolveEntry(app: App, p: Principal, id: string, action: Reconci
       kind: detectKind({ sourceKind: source.kind, url: entry.url, doi, enclosures: entry.enclosures }),
       title: entry.title,
       url: entry.url, author: entry.author, summaryHtml: entry.summaryHtml, contentHtml: entry.contentHtml, imageUrl: entry.imageUrl,
-      durationSeconds: null, doi, curatorNote: null, publishedAt: entry.publishedAt, discoveredAt: entry.crawledAt, enclosures: entry.enclosures, categories: entry.categories,
+      durationSeconds: entry.durationSeconds ?? null, doi, curatorNote: null, publishedAt: entry.publishedAt, discoveredAt: entry.crawledAt, enclosures: entry.enclosures, categories: entry.categories,
       isNew: false, // history coming back from a restored engine is not "new since you last looked"
       reason: "reconciled feed item",
     });

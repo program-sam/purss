@@ -301,6 +301,9 @@ and the previous button skips back 15. In the mobile app, unplugging headphones 
   arrives or, for an older one, when it is first shown, which takes a few seconds; until then, and for an episode without a
   cover or whose cover is only the show's art again, the show's art stands in its place, in lists and beside the title alike.
   A private source's episodes show theirs the same way.
+- **Length:** an episode shows how long it plays under its title in its panel, and in lists, on cards and in the table, as
+  its feed gives it (`itunes:duration` or `media:content`). An episode that arrived before PURSS read lengths, or whose feed
+  gives none, shows the length the player found once it has played.
 - **Listen or Watch comes first** in the item's panel, above State and Keep, and is the item's main button. A podcast's episode
   has no **Open original**: it offers **Open the show's website** when the feed names one (a feed that names only itself doesn't
   count), and nothing otherwise. The row's **…** menu follows the same rule. **Share → Copy original link** still copies the
