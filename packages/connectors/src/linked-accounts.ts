@@ -105,7 +105,7 @@ function sameAs(html: string): string[] {
       if (!top) continue;
       take(top);
       const graph = list(top["@graph"]).map(obj).filter((n) => n !== null);
-      const sites = graph.filter((n) => list(n["@type"]).includes("WebSite"));
+      const sites = graph.filter((n) => list(n["@type"]).some((t) => typeof t === "string" && /^(?:https?:\/\/schema\.org\/)?WebSite$/.test(t)));
       const owners = new Set<string>();
       for (const site of sites) {
         take(site);
@@ -152,7 +152,7 @@ export function accountLinks(html: string, scriptTexts: readonly string[], pageU
 
 /**
  * What a site says it is called: the site name its page gives (`og:site_name`, `application-name`), or, when it gives none and
- * the page is the front page, the parts of its title. A title deeper in a site names that page (an event, a guest), not the site.
+ * the page is the front page (no query but tracking parameters), the parts of its title. A title deeper in a site names that page (an event, a guest), not the site.
  */
 export function siteNames(html: string, pageUrl: string): string[] {
   const names: string[] = [];
@@ -163,7 +163,9 @@ export function siteNames(html: string, pageUrl: string): string[] {
   if (names.some((n) => n.trim())) return names;
   let front = false;
   try {
-    front = /^\/(?:index\.\w+)?$/.test(new URL(pageUrl).pathname);
+    // A front page chosen by a query (`/?p=123`) is another page; only tracking parameters leave it the front page.
+    const u = new URL(pageUrl);
+    front = /^\/(?:index\.\w+)?$/.test(u.pathname) && [...u.searchParams.keys()].every((k) => /^(?:utm_\w+|fbclid|gclid|ref)$/i.test(k));
   } catch {
     // An address that isn't one has no front page.
   }

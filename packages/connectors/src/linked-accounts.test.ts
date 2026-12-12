@@ -156,3 +156,19 @@ test("a fediverse profile the page vouches for is looked up as its handle", asyn
   const d = ok(await lookupLink(page, { fetch, now: NOW }));
   assert.deepEqual(d.candidates.map((c) => [c.feedUrl, c.route, c.linkedAccount]), [["https://mastodon.social/@Mastodon.rss", "linked-account", true]]);
 });
+
+test("a page chosen by a query is not the front page: its title doesn't name the site", async () => {
+  assert.deepEqual(siteNames("<title>Hank Green | Quiet Venue</title>", "https://quietvenue.example/?p=123"), []);
+  assert.deepEqual(siteNames("<title>Quiet Venue</title>", "https://quietvenue.example/?utm_source=x"), ["Quiet Venue"]);
+  const page = "https://quietvenue.example/?p=123";
+  const html = `<html><head><title>Hank Green | Quiet Venue</title></head><body><a href="https://bsky.app/profile/hankgreen.bsky.social">Our guest</a></body></html>`;
+  const rss = "https://bsky.app/profile/hankgreen.bsky.social/rss";
+  const { fetch } = stub({ [page]: fakeResponse(page, html, "text/html"), [rss]: fakeResponse(rss, `<?xml version="1.0"?><rss version="2.0"><channel><title>Hank Green</title><link>https://bsky.app/</link><description>x</description><item><title>Post</title><link>${rss}/1</link><guid>h1</guid><pubDate>Mon, 01 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>`, "application/rss+xml") });
+  const d = await lookupLink(page, { fetch, now: NOW });
+  assert.ok(!d.ok && d.reason === "nofeed");
+});
+
+test("structured data: a website typed with schema.org's full address vouches like one typed WebSite", () => {
+  const graph = { "@graph": [{ "@type": "https://schema.org/WebSite", sameAs: ["https://www.youtube.com/@venue"] }] };
+  assert.deepEqual(accountLinks(`<script type="application/ld+json">${JSON.stringify(graph)}</script>`, [], "https://venue.example/"), [{ url: "https://www.youtube.com/@venue", vouched: true }]);
+});

@@ -508,7 +508,7 @@ structured data and the addresses written out in its markup and in the scripts i
   offered only when the page vouches for it, with `rel="me"` or the `sameAs` of the structured data about the site itself (a top-level
   entity, and in a `@graph` the website and the publisher, author or owner it names; not an article's author or an event's performer),
   or when its name is the site's. The site's name is its domain's own label and the site name its page gives (`og:site_name`,
-  `application-name`); only a front page that gives none lends its title, since a deeper page's title names that page (an event, a
+  `application-name`); only a front page that gives none (and no query but tracking parameters) lends its title, since a deeper page's title names that page (an event, a
   guest). Written without spaces and signs, four letters at least, the account's handle or title must be one of those names, or its
   title's first words must be, or a site name's first words must be its handle or title: `hankgreen.com` and *Hank Green*,
   `bbnomula.com` and *bbno$*, `kurzgesagt.org` and *Kurzgesagt – In a Nutshell*; never a part of a word (*Time* isn't *The New York
