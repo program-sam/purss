@@ -52,6 +52,7 @@ export const DISCOVERY_ROUTES = [
   "known:bbc",
   "known:presscorner",
   "known:rijksoverheid",
+  "known:science",
   // Journals.
   /** A journal on its publisher's platform, whose feed is made from the journal's address or code (Wiley, Taylor & Francis, SAGE…). */
   "journal-platform",

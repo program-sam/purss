@@ -91,6 +91,7 @@ const CASES: Record<Produced, () => Promise<DiscoveryDraft>> = {
   "known:bbc": known("https://www.bbc.com/news/technology"),
   "known:presscorner": known("https://ec.europa.eu/commission/presscorner/home/en"),
   "known:rijksoverheid": known("https://www.rijksoverheid.nl/actueel/nieuws"),
+  "known:science": known("https://www.science.org/news"),
   "journal-platform": () => lookupLink("https://muse.jhu.edu/journal/10", { fetch: everywhereAFeed, now: NOW }),
   // The publisher's feed made from the ISSNs Crossref gave for a DOI; the same lookup offers Crossref's own list next to it.
   "journal-issn": () => doi(),

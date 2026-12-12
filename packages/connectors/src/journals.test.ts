@@ -136,6 +136,16 @@ const WALLED_JOURNALS: WalledJournal[] = [
     feed: "https://journals.plos.org/plosbiology/feed/atom", feedTitle: "PLOS Biology", title: "PLOS Biology", publisher: "PLOS",
   },
   {
+    platform: "Science (AAAS): a journal's pages, its former host, an article and its DOI",
+    pages: ["https://www.science.org/journal/sciadv", "https://www.science.org/toc/sciadv/current", "https://www.science.org/loi/sciadv", "https://advances.sciencemag.org/content/6/12/eaaz1234", "https://www.science.org/doi/10.1126/sciadv.adw8641", "https://www.science.org/doi/full/10.1126/sciadv.adw8641", "10.1126/sciadv.adw8641"],
+    feed: "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=sciadv", feedTitle: "AAAS: Science Advances: Table of Contents", rdf: true, title: "Science Advances", publisher: "AAAS",
+  },
+  {
+    platform: "Science Translational Medicine, whose DOIs and feed name it differently",
+    pages: ["https://stm.sciencemag.org/content/12/530/eaay1234", "https://www.science.org/doi/abs/10.1126/scitranslmed.adx1234", "https://www.science.org/journal/stm"],
+    feed: "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=stm", feedTitle: "AAAS: Science Translational Medicine: Table of Contents", rdf: true, title: "Science Translational Medicine", publisher: "AAAS",
+  },
+  {
     platform: "Frontiers",
     pages: ["https://www.frontiersin.org/journals/psychology", "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2026.1950288/full"],
     feed: "https://www.frontiersin.org/journals/psychology/rss", feedTitle: "Frontiers in Psychology | New and Recent Articles", title: "Frontiers in Psychology", publisher: "Frontiers",
@@ -168,6 +178,33 @@ test("a walled publisher page or DOI: the journal's own feed, named after the jo
     assert.deepEqual(asked, [`crossref/${j.crossref.issn}`], `${j.platform}: an alternative that cannot fit the caller's limit is not fetched`);
     assert.ok(!searches.calls.some((u) => u.startsWith("https://api.crossref.org/journals?")), `${j.platform}: nor is the journal searched for`);
   }
+});
+
+test("Science: First Release is the Science journal's second feed; news pages get Science's news feed, its front page the news and the journal", async () => {
+  const toc = "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=science";
+  const first = "https://www.science.org/action/showFeed?type=axatoc&feed=rss&jc=science";
+  const news = "https://www.science.org/rss/news_current.xml";
+  assert.deepEqual(feedUrls("https://www.science.org/journal/science"), [toc, first]);
+  assert.deepEqual(feedUrls("https://science.sciencemag.org/content/370/6512/49"), [toc, first]);
+  for (const u of ["https://www.science.org/news", "https://www.science.org/news/all-news", "https://www.science.org/content/article/some-story", "https://www.sciencemag.org/news/2020/03/some-story"]) assert.deepEqual(feedUrls(u), [news], u);
+  assert.deepEqual(feedUrls("https://www.sciencemag.org/"), [news, toc]);
+  assert.deepEqual(feedUrls("https://science.org"), [news, toc]);
+  for (const u of ["https://www.science.org/journal/notajournal", "https://www.science.org/about", "https://www.science.org/doi/10.1126/science.ael6226", "https://unknown.sciencemag.org/content/1", "https://www.science.org/rss/news_current.xml"]) assert.equal(feedUrls(u), null, u);
+
+  const { fetch } = stub({
+    "https://www.science.org/journal/science": forbidden("https://www.science.org/journal/science"),
+    [toc]: rdfFeed(toc, "AAAS: Science: Table of Contents"),
+    [first]: rdfFeed(first, "AAAS: Table of Contents"),
+  });
+  const d = ok(await lookupLink("https://www.science.org/journal/science", { fetch, now: NOW }));
+  assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.via]), [["Science", toc, copy.labels.articlesFeed], ["Science", first, copy.labels.earlyArticlesFeed]]);
+
+  // The front page is Science's news first, chosen, with the journal after it; where one choice fits, the news.
+  const front = stub({ "https://www.science.org/": forbidden("https://www.science.org/"), [news]: feed(news, "Latest News from Science Magazine"), [toc]: rdfFeed(toc, "AAAS: Science: Table of Contents") });
+  const home = ok(await lookupLink("https://www.science.org/", { fetch: front.fetch, now: NOW }));
+  assert.deepEqual(home.candidates.map((c) => [c.feedUrl, c.matchesPage ?? false]), [[news, true], [toc, false]]);
+  const one = ok(await lookupLink("https://www.science.org/", { fetch: front.fetch, now: NOW, maxCandidates: 1 }));
+  assert.deepEqual(one.candidates.map((c) => c.feedUrl), [news]);
 });
 
 test("journal pages are told from other pages of a publisher's site", () => {
@@ -275,6 +312,12 @@ test("DOIs: bare, doi:, doi.org and walled article addresses; nothing else", () 
   assert.equal(doiFromArticleUrl(new URL("https://www.tandfonline.com/doi/full/10.1080/00187259.2026.2739223")), "10.1080/00187259.2026.2739223");
   assert.equal(doiFromArticleUrl(new URL("https://anthrosource.onlinelibrary.wiley.com/doi/10.1111/aman.70137")), "10.1111/aman.70137");
   assert.equal(doiFromArticleUrl(new URL("https://example.com/doi/10.1111/aman.70137")), null, "only platforms whose article pages are walled");
+  assert.equal(doiFromArticleUrl(new URL("https://www.science.org/doi/abs/10.1126/science.ael6226?af=R")), "10.1126/science.ael6226");
+  assert.equal(doiFromArticleUrl(new URL("https://www.jstor.org/stable/541471")), "10.2307/541471", "a JSTOR article number is its DOI under JSTOR's prefix");
+  assert.equal(doiFromArticleUrl(new URL("https://www.jstor.org/stable/pdf/541471.pdf")), "10.2307/541471");
+  assert.equal(doiFromArticleUrl(new URL("https://www.jstor.org/stable/10.1086/701234")), "10.1086/701234");
+  assert.equal(doiFromArticleUrl(new URL("https://www.jstor.org/stable/pdf/10.1086/701234.pdf")), "10.1086/701234");
+  for (const u of ["https://www.jstor.org/stable/", "https://www.jstor.org/stable/i123/extra", "https://www.jstor.org/journal/jamerfolk", "https://www.jstor.org/action/doBasicSearch?Query=x"]) assert.equal(doiFromArticleUrl(new URL(u)), null, u);
 });
 
 test("Crossref: a work's journal with the ISSN its publisher's feed takes first; a journal search counts only when exactly one title matches", () => {
