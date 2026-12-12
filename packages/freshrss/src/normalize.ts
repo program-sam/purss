@@ -75,6 +75,9 @@ const COVER_ADDRESS = /<img class="enclosure-thumbnail" src="([^"]+)#purss-cover
 /** The engine's picture of a thumbnail in an entry's text, alone in its figure or among an attachment's. */
 const COVER_PICTURE = /<(figure|p)\b[^>]*>\s*(?:<p class="enclosure-content">\s*)?<img class="enclosure-thumbnail" src="[^"]*#purss-cover"[^>]*>\s*(?:<\/p>\s*)?<\/\1>/g;
 
+/** How long the entry's file plays, as PURSS's engine extension adds it to the end of the text (infra/engine/image/extensions). */
+const DURATION = /<data class="purss-duration" value="(\d{1,6})"><\/data>/g;
+
 const ESCAPED: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#039;": "'", "&#39;": "'", "&lt;": "<", "&gt;": ">" };
 
 /** The engine hands enclosure addresses and thumbnails HTML-escaped (`&amp;` in a query); the address itself has none of that. */
@@ -112,7 +115,9 @@ export function normalizeItem(raw: RawStreamItem): NormalizedItem {
   const given = raw.summary?.content ?? raw.content?.content ?? null;
   // An episode's own cover is its picture, not part of its text: the text stays what the publisher wrote.
   const cover = given ? COVER_ADDRESS.exec(given)?.[1] : undefined;
-  const content = cover ? given!.replace(COVER_PICTURE, "") : given;
+  const covered = cover ? given!.replace(COVER_PICTURE, "") : given;
+  const seconds = covered ? Number([...covered.matchAll(DURATION)].at(-1)?.[1] ?? 0) : 0;
+  const content = covered?.replace(DURATION, "") ?? null;
 
   const enclosures = (raw.enclosure ?? [])
     .map((e) => ({ ...e, href: typeof e.href === "string" ? unescapeHtml(e.href) : e.href }))
@@ -147,11 +152,12 @@ export function normalizeItem(raw: RawStreamItem): NormalizedItem {
     contentHtml: clampOrNull(content, 2_000_000),
     imageUrl,
     enclosures,
+    durationSeconds: seconds > 0 && seconds <= 86_400 ? seconds : null,
     categories: categoriesOf(raw.categories),
   };
   // The contract is authoritative: a mismatch here is a bug in this mapping, never something to forward.
   const parsed = syncEntrySchema.safeParse(entry);
   if (!parsed.success) throw new EngineError("protocol", "A normalised entry did not satisfy the sync contract.");
-  const contentDigest = JSON.stringify([entry.title, entry.url, entry.author, entry.contentHtml, entry.imageUrl, entry.enclosures, entry.categories]);
+  const contentDigest = JSON.stringify([entry.title, entry.url, entry.author, entry.contentHtml, entry.imageUrl, entry.enclosures, entry.durationSeconds, entry.categories]);
   return { entry: parsed.data, crawlUsec: raw.timestampUsec, contentDigest };
 }

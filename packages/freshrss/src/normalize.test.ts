@@ -128,6 +128,21 @@ test("an episode's own cover is its picture, and its text is the same with and w
   assert.equal(normalizeItem({ ...base, summary: { content: text + other } }).entry.contentHtml, text + other, "the publisher's own thumbnail stays as the engine wrote it");
 });
 
+test("an episode's length comes from the engine extension's mark, which leaves its text", () => {
+  const audio = '<figure class="enclosure"><p class="enclosure-content"><audio preload="none" src="https://x.example/a.mp3" controls="controls" title=""></audio></p></figure>\n';
+  const text = "<p>Notes</p>";
+  const marked = normalizeItem({ ...base, summary: { content: `${text}<data class="purss-duration" value="3723"></data>${audio}` } });
+  const plain = normalizeItem({ ...base, summary: { content: `${text}${audio}` } });
+  assert.equal(marked.entry.durationSeconds, 3723);
+  assert.equal(marked.entry.contentHtml, plain.entry.contentHtml);
+  assert.equal(plain.entry.durationSeconds, null);
+  assert.equal(syncEntrySchema.safeParse(marked.entry).success, true);
+  assert.notEqual(marked.contentDigest, plain.contentDigest, "a length that came by itself is not taken for a batch already sent");
+  assert.equal(normalizeItem({ ...base, summary: { content: `${text}<data class="purss-duration" value="0"></data>` } }).entry.durationSeconds, null);
+  assert.equal(normalizeItem({ ...base, summary: { content: `${text}<data class="purss-duration" value="999999"></data>` } }).entry.durationSeconds, null, "longer than a day is no episode's length");
+  assert.equal(normalizeItem({ ...base, summary: { content: `${text}<data class="purss-duration" value="0"></data>` } }).entry.contentHtml, text);
+});
+
 test("an entry's categories are the publisher's, without the engine's states and labels, decoded and whole", () => {
   const categories = (given: string[]) => normalizeItem({ ...base, categories: given }).entry.categories;
   assert.deepEqual(categories(["user/-/state/com.google/reading-list", "user/-/label/My folder", "Climate", "Hazards &amp; Disasters", "  two   words ", "Climate", ""]), ["Climate", "Hazards & Disasters", "two words"]);

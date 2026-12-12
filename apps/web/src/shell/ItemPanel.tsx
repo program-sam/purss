@@ -31,6 +31,7 @@ import type { MenuEntry } from "@purss/ui";
 import { usePurss } from "../state/purss.tsx";
 import { useCachedItem } from "../api/use-item.ts";
 import { MediaSection } from "../player/MediaSection.tsx";
+import { clock } from "../player/logic.ts";
 import { DownloadSection } from "../downloads/DownloadSection.tsx";
 import { useDeviceArticle } from "../downloads/hooks.ts";
 import { NotesSection, ReaderHighlights, useHighlightedHtml } from "../annotations/Annotations.tsx";
@@ -175,7 +176,9 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   useReadingProgress(bodyRef, { itemId, ready: !!html && !media, contentKey: html, saved: item.progress, save: (id, progress) => void actions.saveProgress(id, progress) });
   const collections = detail?.collections ?? [];
   const tz = ws.prefs.timezone;
-  const lenTxt = lengthText(item);
+  // An episode whose feed gave no length shows the one its player found, once it has played.
+  const heard = media ? detail?.playback?.durationSeconds : null;
+  const lenTxt = lengthText(item) || (heard ? clock(heard) : "");
   const published = publishedApart(item);
   const kept = item.basketIds.length > 0;
   const keptName = item.basketIds.length === 1 ? ws.basketById.get(item.basketIds[0]!)?.name ?? "" : t.baskets(item.basketIds.length);

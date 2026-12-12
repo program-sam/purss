@@ -55,6 +55,8 @@ export type ItemRevision = {
   enclosures: { url: string; type: string | null; length?: number | null }[]; publishedAt: string | null; contentOmitted?: boolean;
   /** Left out when what delivered the edit doesn't know them. */
   categories?: string[];
+  /** How long its file plays; left out, or null, when the feed doesn't say, and then the length the item has stays. */
+  durationSeconds?: number | null;
 };
 
 /** A version an archive import brings back, its text already sanitised and hashed (see `prepareVersion`). */
@@ -320,6 +322,9 @@ export function updateItem(app: App, accountId: string, itemId: string, entry: I
     "SELECT i.seq, i.current_version_id, v.content_hash, i.source_id, i.kind FROM items i JOIN item_versions v ON v.id = i.current_version_id WHERE i.id = ?", itemId);
   if (!cur) return false;
   if (entry.categories) setCategories(app, itemId, entry.categories);
+  // A file's length is no part of the text: one that came or changed by itself makes no new version.
+  const lengthChanged = !!entry.durationSeconds
+    && app.db.run("UPDATE items SET duration_seconds = ?, updated_at = ? WHERE id = ? AND duration_seconds IS NOT ?", entry.durationSeconds, nowIso(), itemId, entry.durationSeconds).changes > 0;
   // An update whose text was too large to send must not replace text the item already has: that stays as it is.
   const held = entry.contentOmitted
     ? app.db.get<{ summary_html: string | null; content_html: string | null; content_omitted: number }>("SELECT summary_html, content_html, content_omitted FROM item_versions WHERE id = ?", cur.current_version_id)
@@ -332,7 +337,7 @@ export function updateItem(app: App, accountId: string, itemId: string, entry: I
   const hash = contentHash(title, entry.url, summaryHtml, contentHtml);
   if (hash === cur.content_hash) {
     // An episode's cover is no part of its text: one that came or changed by itself makes no new version.
-    if (cur.kind !== "podcast" || !entry.imageUrl || app.db.run("UPDATE items SET image_url = ?, updated_at = ? WHERE id = ? AND image_url IS NOT ?", entry.imageUrl, nowIso(), itemId, entry.imageUrl).changes === 0) return false;
+    if (cur.kind !== "podcast" || !entry.imageUrl || app.db.run("UPDATE items SET image_url = ?, updated_at = ? WHERE id = ? AND image_url IS NOT ?", entry.imageUrl, nowIso(), itemId, entry.imageUrl).changes === 0) return lengthChanged;
     queueCovers(app, [itemId], { arrived: true });
     return true;
   }

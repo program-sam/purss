@@ -12,6 +12,8 @@ export type FeedItem = {
   enclosure?: { url: string; type: string; length: number };
   /** The episode's own cover (itunes:image). */
   cover?: string;
+  /** How long the episode plays (itunes:duration), as the feed writes it. */
+  duration?: string;
   categories?: string[];
 };
 
@@ -33,6 +35,7 @@ export function renderRss(feed: Feed, base: string): string {
   ${i.enclosure ? `<enclosure url="${esc(i.enclosure.url)}" type="${esc(i.enclosure.type)}" length="${i.enclosure.length}"/>` : ""}
   ${(i.categories ?? []).map((c) => `<category>${esc(c)}</category>`).join("")}
   ${i.cover ? `<itunes:image href="${esc(i.cover)}"/>` : ""}
+  ${i.duration ? `<itunes:duration>${esc(i.duration)}</itunes:duration>` : ""}
 </item>`,
     )
     .join("\n");

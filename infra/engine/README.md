@@ -52,8 +52,8 @@ The admin password is passed to `podman run` through the process environment (`-
 ## The extension
 
 `image/extensions/xExtension-PurssCovers` is the only extension: it passes an episode's own cover (`itunes:image`) on as the
-entry's thumbnail (see [architecture](../../docs/architecture.md)). The Compose image has it built in; `up` mounts the directory
-read-only. It makes no requests and writes nothing.
+entry's thumbnail and keeps how long its file plays (see [architecture](../../docs/architecture.md)). The Compose image has it built in; `up` mounts the directory
+read-only. It makes no requests and stores nothing beyond the length on the entry.
 
 ## All feed fetches go through the egress proxy
 
