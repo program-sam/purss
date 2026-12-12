@@ -94,6 +94,8 @@ export const DISCOVERY_ROUTES = [
   "markup-feed",
   /** A list of posts on a page of the same site that the page itself links to (a breadcrumb, a menu), read with its scripts. */
   "linked-page",
+  /** An account the page links to, for a page with no feed: a channel, a profile, a publication that is the site's own. */
+  "linked-account",
   // This installation.
   /** This installation's own news (its address or its feed). */
   "installation-news",

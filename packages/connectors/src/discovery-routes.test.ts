@@ -150,6 +150,11 @@ const CASES: Record<Produced, () => Promise<DiscoveryDraft>> = {
     const sibling = "https://www.rijksoverheid.nl/actueel";
     return lookupLink(page, { fetch: stub({ [page]: page_(page, fixture("page-lists/rijksoverheid-nieuws.html").replace("<body>", `<body><nav><a href="/actueel">Actueel</a></nav>`)), [sibling]: page_(sibling, fixture("page-lists/anthropic-news.html")) }).fetch, now: NOW, bridge: router });
   },
+  "linked-account": () => {
+    const page = "https://janedoe.example/";
+    const feed = "https://bsky.app/profile/janedoe.bsky.social/rss";
+    return lookupLink(page, { fetch: stub({ [page]: page_(page, `<html><head><title>Jane Doe</title></head><body><a href="https://bsky.app/profile/janedoe.bsky.social">Bluesky</a></body></html>`), [feed]: feedRes(feed, "Jane Doe") }).fetch, now: NOW });
+  },
   "page-list": () => {
     const url = "https://www.anthropic.com/news";
     const html = fixture("page-lists/anthropic-news.html");

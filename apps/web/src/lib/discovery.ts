@@ -1,12 +1,12 @@
 import type { DiscoveryCandidate } from "@purss/domain";
 
-type Choice = Pick<DiscoveryCandidate, "matchesPage" | "alternative" | "pageList" | "fromScripts">;
+type Choice = Pick<DiscoveryCandidate, "matchesPage" | "alternative" | "pageList" | "fromScripts" | "linkedAccount">;
 
 /**
- * A candidate PURSS can't confirm is the pasted page's own: a list of posts read from the page's layout that it isn't confident of, or anything found
- * through the page's scripts (a feed they name, a list on a page they point to). Offered, never chosen for the person.
+ * A candidate PURSS can't confirm is the pasted page's own: a list of posts read from the page's layout that it isn't confident of, anything found
+ * through the page's scripts (a feed they name, a list on a page they point to), or an account the page links to. Offered, never chosen for the person.
  */
-const doubtful = (c: Choice): boolean => c.fromScripts === true || (c.pageList !== undefined && c.pageList.confidence !== "high");
+const doubtful = (c: Choice): boolean => c.fromScripts === true || c.linkedAccount === true || (c.pageList !== undefined && c.pageList.confidence !== "high");
 
 /**
  * Which found feed starts out chosen: the page's own feed when one is; the only one when there is one; the first when

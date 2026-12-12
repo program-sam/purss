@@ -152,6 +152,8 @@ export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialE
 
   const candidates = result?.ok ? result.candidates : [];
   const cand = candidates[pick];
+  /** The page had no feed: what was found are accounts it links to. */
+  const linkedOnly = candidates.length > 0 && candidates.every((c) => c.linkedAccount === true);
   /** Said before "New collection…" is chosen, when the plan has no room for one. */
   const collectionFull = collectionLimitNote(planUsageOf(ws.data));
   // A bridged source has no link of its own to keep private.
@@ -377,12 +379,12 @@ export function AddSourceDialog({ collectionId, url: initialUrl, entry: initialE
         {phase === "found" && (candidates.length || offer) ? (
           <>
             {fromSearch && (sites.length || shows.length) ? <div><button type="button" className="link" onClick={() => setPhase("results")}>{t.backToResults}</button></div> : null}
-            <div className="field"><div className="lbl" id="fnd">{offer ? (candidates.length ? t.keepOrFollow : t.singleVideoLink) : candidates.length === 1 ? t.oneSourceFound : t.sourcesFound(candidates.length)}</div>
+            <div className="field"><div className="lbl" id="fnd">{offer ? (candidates.length ? t.keepOrFollow : t.singleVideoLink) : linkedOnly ? t.linkedAccounts : candidates.length === 1 ? t.oneSourceFound : t.sourcesFound(candidates.length)}</div>
               <div className="cands" role="radiogroup" aria-labelledby="fnd">
                 {offer ? <KeepOfferCard offer={offer} checked={mode === "keep"} onPick={() => setMode("keep")} /> : null}
                 {candidates.map((c, i) => <CandidateCard key={c.token} c={c} checked={mode === "follow" && pick === i} own={candidates.length > 1 && c.matchesPage === true && !c.pageList} onPick={() => { setMode("follow"); setPick(i); setFullTextChoice(null); setMarkPrivate(null); }} />)}
               </div>
-              {pick < 0 && mode === "follow" && candidates.length ? <p className="fine">{t.noneMatches}</p> : null}
+              {pick < 0 && mode === "follow" && candidates.length && !linkedOnly ? <p className="fine">{t.noneMatches}</p> : null}
             </div>
             {keeping ? (
               <>

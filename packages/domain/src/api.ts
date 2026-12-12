@@ -442,6 +442,8 @@ export type DiscoveryCandidate = {
    * point to. PURSS can't tell from the page that it is the pasted page's own, so it is never chosen for the person, even when it is the only one.
    */
   fromScripts?: boolean;
+  /** an account the page links to (a channel, a profile) that is the site's own by name or by the page's word, offered because the page has no feed. Another source than the page, so never chosen for the person. */
+  linkedAccount?: boolean;
 };
 /** A page worth keeping as it is rather than following (a single video), with what could be learned about it. */
 export type KeepOffer = { url: string; kind: "video" | "link"; title: string; siteName: string | null; author: string | null; imageUrl: string | null };

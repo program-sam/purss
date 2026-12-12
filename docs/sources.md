@@ -204,7 +204,9 @@ Crossref](#journals-and-crossref)), and, last of all and only when none of them 
 scripts name ([The page's scripts](#the-pages-scripts)) and the lists of posts the page itself shows
 ([Page lists](#page-lists)). Within that last stage the first that finds something ends the search: a feed a script
 names beats any list, and the page's own list beats a list on another page the scripts name. When all of them
-find nothing, a page that is only a shell for its script says so, and any other page gets the usual "no feed" answer.
+find nothing, the accounts the page links to that are the site's own are offered instead ([Accounts a page links
+to](#accounts-a-page-links-to)); with none, a page that is only a shell for its script says so, and any other page gets the usual
+"no feed" answer.
 Failed lookups are counted per site and reason for the administrator, with the site's registrable domain only and kept 180
 days (`discovery_misses`); which route found each source, and how the person got there, is counted too
 ([Discovery routes](#discovery-routes)).
@@ -396,6 +398,7 @@ which could go; they are never shown to anyone else.
 | `page-list` | a list of posts the page itself shows |
 | `script-feed` · `script-page` | a feed a script names, a list on a page a script names |
 | `markup-feed` · `linked-page` | a feed address written in the page's own markup (not as a feed link), a list on a page the page itself links to, read along with its scripts |
+| `linked-account` | an account of the site's own that a page with no feed links to |
 | `installation-news` | this installation's own news |
 
 | Entry point | The person got to the lookup by… |
@@ -468,7 +471,7 @@ breadcrumb or a menu names the parent and sibling pages that its scripts do not)
 the privacy rules, a secret in the path) is never asked for and never offered, and neither is one outside what the rules above allow. At most six feed
 addresses and two pages are asked for in all (eight addresses).
 
-**Order and choice.** Last of all ([Where link lookup ends](#where-link-lookup-ends)), after Wikidata and Crossref, and only when they found
+**Order and choice.** Near the end ([Where link lookup ends](#where-link-lookup-ends)), after Wikidata and Crossref, and only when they found
 nothing, the page opened as a web page and its address doesn't look to carry a key. The scripts are read first and a feed they name ends the
 search; then the page's own lists; then the lists on the pages the scripts name, which are asked for only when the page showed none. PURSS can't
 tell from the page that something found this way is the pasted page's own, so **none of it is ever chosen for the person**, even when it is the only
@@ -489,6 +492,37 @@ had none of PURSS's other ways found these to add nothing of what PURSS can foll
 a script can name an address it never uses, and a page it names can show a list of something else; that is what "never chosen" and the plain notes
 are for.
 
+## Accounts a page links to
+
+A page with no feed often links to where its author does publish: a creator's site to their YouTube channel, a band's site to its
+Instagram, a writer's site to their Bluesky profile. When nothing else found a feed or a list (the last step of [Where link lookup
+ends](#where-link-lookup-ends)), PURSS reads those links from the page it already has, as text: its links, the `sameAs` of its
+structured data and the addresses written out in its markup and in the scripts it read ([The page's scripts](#the-pages-scripts))
+(`linked-accounts.ts`, `link-lookup.ts`).
+
+- **What counts as an account.** A YouTube channel or handle, a Bluesky profile, a Substack publication or profile, a Medium,
+  Tumblr or Bandcamp account, an Instagram, Telegram, SoundCloud or Twitch account, an Apple Podcasts show; and a fediverse profile
+  the page marks `rel="me"`. A single video, post or episode never counts, so an embedded clip doesn't make its channel a suggestion,
+  and neither does a page of the service itself.
+- **Only the site's own.** A site also links to accounts that aren't its own (a friend, a sponsor, a label, a guest). An account is
+  offered only when the page vouches for it, with `rel="me"` or the `sameAs` of the structured data about the site itself (a top-level
+  entity, and in a `@graph` the website and the publisher, author or owner it names; not an article's author or an event's performer),
+  or when its name is the site's. The site's name is its domain's own label and the site name its page gives (`og:site_name`,
+  `application-name`); only a front page that gives none (and no query but tracking parameters) lends its title, since a deeper page's title names that page (an event, a
+  guest). Written without spaces and signs, four letters at least, the account's handle or title must be one of those names, or its
+  title's first words must be, or a site name's first words must be its handle or title: `hankgreen.com` and *Hank Green*,
+  `bbnomula.com` and *bbno$*, `kurzgesagt.org` and *Kurzgesagt – In a Nutshell*; never a part of a word (*Time* isn't *The New York
+  Times*). Words such as *home*, *official*, *music* or *shop* don't count as a name. A Substack profile gives only the person's own
+  publication, never one they only write for.
+- **How it is looked up.** Each account through the route its service already has (YouTube, the bridge, the fediverse and Bluesky,
+  the known feed patterns; a fediverse profile as its handle), never by reading another page. At most eight are looked up, the vouched
+  ones first, then those whose handle names the site, four at a time, only while 3 s of the lookup are left; the step adds 16 requests to
+  the lookup's allowance. An account is
+  offered only with posts to show, each feed once, at most four.
+- **Choice and wording.** The accounts are other sources than the page, so **none is ever chosen for the person** (`linkedAccount`,
+  left unchosen by the dialog's `preselect`, and never followed by an import without asking). When every candidate is one, the dialog
+  says *This page has no feed. Accounts it links to* above them. When none qualifies, the answer stays what it was.
+
 ## Page lists
 
 Many pages have no feed but show a list of posts: a news index, a blog's archive, a changelog, a
@@ -496,7 +530,7 @@ job board. When a pasted page has none, PURSS looks at the page it already read 
 and offers up to three as sources. FreshRSS fetches each through the signed bridge router, and
 RSS-Bridge's XPathBridge reads the page. No script of the page ever runs.
 
-- **When it runs.** Last of all ([Where link lookup ends](#where-link-lookup-ends)), and only when
+- **When it runs.** Near the end ([Where link lookup ends](#where-link-lookup-ends)), before only the accounts a page links to, and only when
   the installation's router serves page lists (the router and RSS-Bridge both run), the address
   opened as a web page, and nothing found a feed: not the page's own feeds, not the usual addresses,
   not Wikidata, not Crossref, not a script ([The page's scripts](#the-pages-scripts)). It also runs when the cap on requests

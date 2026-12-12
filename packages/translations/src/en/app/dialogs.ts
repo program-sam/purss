@@ -58,6 +58,7 @@ export default {
       singleVideoLink: "This link is a single video",
       oneSourceFound: "1 source found",
       sourcesFound: (count: number) => `${count} sources found`,
+      linkedAccounts: "This page has no feed. Accounts it links to",
       noneMatches: "None of these clearly matches your link. Choose the one to follow.",
       videoNote: "The original video may change or disappear. Your basket keeps the link, title and picture.",
       noCollection: "No collection",

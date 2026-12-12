@@ -1,0 +1,503 @@
+/**
+ * content.js — Site content for the Hank Green footnote website.
+ *
+ * FORMAT DOCUMENTATION:
+ * =====================
+ *
+ * This file defines ALL content for the website. The HTML file never changes;
+ * updating the site means uploading a new version of this file.
+ *
+ * STRUCTURE:
+ *   siteContent.paragraphs  — Array of paragraph objects.
+ *   siteContent.footnotes   — Object mapping footnote IDs to footnote data.
+ *
+ * PARAGRAPH FORMAT:
+ *   Each paragraph has a `text` field containing plain text with optional
+ *   inline footnote markers using this syntax:
+ *
+ *     {{fn:footnote-id}}display text{{/fn}}
+ *
+ *   The display text is what appears on the page. The footnote-id links to
+ *   an entry in the footnotes object. Clicking the superscript number that
+ *   appears after the display text expands the footnote inline.
+ *
+ * FOOTNOTE FORMAT:
+ *   Each footnote is keyed by its ID and has a `content` field containing
+ *   an HTML string. This content can include:
+ *     - Standard HTML (links, emphasis, images, etc.)
+ *     - Nested footnote markers using the same {{fn:id}}text{{/fn}} syntax
+ *
+ *   Nesting is implicit: if footnote A's content contains {{fn:B}}text{{/fn}},
+ *   then B is a child of A. No explicit children array is needed.
+ *
+ * EXAMPLE:
+ *   paragraphs: [{ text: "I like {{fn:cats}}cats{{/fn}}." }],
+ *   footnotes: {
+ *     "cats": {
+ *       content: "Specifically {{fn:orange-cats}}orange ones{{/fn}}."
+ *     },
+ *     "orange-cats": {
+ *       content: "They share one brain cell and I respect that."
+ *     }
+ *   }
+ */
+
+const siteContent = {
+  paragraphs: [
+    {
+      text: "Hello, I'm {{fn:name}}Hank{{/fn}}. {{fn:internet-guy}}Internet guy{{/fn}}, {{fn:science-communicator}}science communicator{{/fn}}, {{fn:brother}}John Green's brother{{/fn}}. Big fan of {{fn:humans2}}humans{{/fn}}. I started making {{fn:things}}things{{/fn}} on the internet {{fn:nineties}}in the 90s{{/fn}}, but the things you {{fn:might-have}}might have{{/fn}} heard of are more recent than that. With my {{fn:brother3}}brother{{/fn}}, I founded {{fn:complexly}}Complexly{{/fn}} which makes {{fn:shows}}shows{{/fn}} like {{fn:crashcourse}}Crash Course{{/fn}} and {{fn:scishow}}SciShow{{/fn}}. We also have a {{fn:very}}very{{/fn}} long-running video blog together at {{fn:vlogbrothers}}Vlogbrothers{{/fn}}. I also have {{fn:hankschannel}}my own YouTube channel{{/fn}} , {{fn:podcasts}}at least one podcast{{/fn}}, and a cute bean-based {{fn:focus-timer}}focus timer{{/fn}} that was briefly the {{fn:1}}#1{{/fn}} {{fn:app}}app{{/fn}} in the App Store."
+    },
+    {
+      text: "I've also written {{fn:novels}}a couple novels{{/fn}} and been a {{fn:musician}}touring musician{{/fn}} and {{fn:car-blogger}}car blogger{{/fn}} and done some {{fn:standup}}stand up comedy{{/fn}}. My brother and I do a variety of {{fn:philanthropy}}philanthropic things{{/fn}} that have been impactful and rewarding, including a {{fn:store}}store{{/fn}} that gives all of its profit to charity. I do some very limited {{fn:angel-investing}}angel investing{{/fn}} and a couple of the {{fn:companies}}companies{{/fn}} I've started have been acquired."
+    },
+    {
+      text: "I like to do {{fn:speaking}}speaking gigs{{/fn}} when I get the chance!"
+    }
+  ],
+
+  footnotes: {
+    "1": {
+      content: "This was VERY weird. I was in LA filming Ask Hank Anything when we launched it. During AHA shoots I'm always extremely scattered and stressed because I'm meeting fancy people while also trying to remember just stupid amounts of weird, esoteric stuff that {{fn:deboki}}Deboki{{/fn}} and I have researched.&nbsp;"
+    },
+    "95": {
+      content: "{{fn:991}}99%{{/fn}}"
+    },
+    "991": {
+      content: "You really can make another choice right now, but you're still going and whatever happens next is {{fn:game1}}100%{{/fn}} on you.&nbsp;"
+    },
+    "2007": {
+      content: "That first P4A was amazing because we basically hacked YouTube's very simple recommendation systems to only show people charity-based videos.&nbsp;"
+    },
+    "2009": {
+      content: "Otherwise known as \"the golden era of YouTube.\""
+    },
+    "name": {
+      content: "{{fn:hank}}Hank{{/fn}} Green.&nbsp;"
+    },
+    "internet-guy": {
+      content: "This is the closest&nbsp;{{fn:internet-guy-title}}job title{{/fn}}&nbsp;I've figured out so far. People at parties will ask me what I do and I usually just say \"I made educational video\" but I was recently applying for a travel visa and I listed my occupation as \"YouTuber\" and they didn't stop me from entering their country, which seems like some kind of inflection point has been reached.&nbsp;"
+    },
+    "internet-guy-title": {
+      content: "The longest-held {{fn:job2}}job{{/fn}} on my <a href=\"https://www.linkedin.com/in/hankgreen/\" target=\"_blank\">LinkedIn</a> is \"Younger Brother <a href=\"https://www.youtube.com/vlogbrothers\" target=\"_blank\">at Vlogbrothers</a><a href=\"http://www.vlogbrothers.com\" target=\"_blank\"></a>\" which I think is cute. Note: I do not often update my LinkedIn."
+    },
+    "brother": {
+      content: "John Green from Crash Course and John Green from \"The Fault in Our Stars\" and John Green from \"Hank Green's {{fn:brother2}}Brother{{/fn}}\" are all the same John Green. He is my brother.&nbsp;"
+    },
+    "nineties": {
+      content: "My first website of note was {{fn:hank-green-s-mars-exploration-page}}Hank Green's Mars Exploration page{{/fn}}, which got indexed by Yahoo back when that was a manual process. This was a very big deal for me. I also managed the Mars Webring. But I had some {{fn:others1}}others.{{/fn}}&nbsp;"
+    },
+    "complexly": {
+      content: "A media {{fn:company}}company{{/fn}} my brother and I founded. Complexly makes educational and entertaining content because we genuinely believe that increasing access to knowledge is one of the most important things humans can do. Also it's fun. Check it out at Complexly.org.&nbsp;"
+    },
+    "crashcourse": {
+      content: "An educational {{fn:youtube-channel}}YouTube channel{{/fn}} focused on people currently in school ({{fn:mostly}}mostly{{/fn}} high school and early college). We have {{fn:courses}}courses{{/fn}} on everything from biology to philosophy to computer science to film history.&nbsp;"
+    },
+    "scishow": {
+      content: "A science YouTube channel I started because I wanted to talk about cool science things and nobody could stop me. We've been running since 2012 and have covered everything from quantum entanglement to why your cat knocks things off tables. It turns out the answer to most science questions is 'it's complicated,' which is both frustrating and beautiful. <a href=\"https://youtube.com/@scishow\" target=\"_blank\">youtube.com/@scishow</a>"
+    },
+    "vlogbrothers": {
+      content: "Since {{fn:january-1-2007}}January 1, 2007{{/fn}}, my brother and I have been making alternating videos to each other. Every Tuesday and Friday. We're still doing it. That's over eighteen years of talking to a camera.&nbsp;&nbsp;<a href=\"https://youtube.com/@vlogbrothers\" target=\"_blank\">youtube.com/@vlogbrothers</a>"
+    },
+    "hankschannel": {
+      content: "In 2025, as TikTok started to {{fn:lose-some-of-its-sparkle}}lose some of its sparkle{{/fn}}, I decided to make more videos on my {{fn:old}}old{{/fn}} second channel \"<a href=\"https://www.youtube.com/@hankschannel\" target=\"_blank\">Hankschannel</a>.\" Turns out I really liked that and so did other people! I've had some {{fn:real-hits}}real hits{{/fn}} over there!"
+    },
+    "podcasts": {
+      content: "It depends on how you count. The big one is \"<a href=\"https://podcasts.apple.com/us/podcast/dear-hank-john/id1002937870\" target=\"_blank\">Dear Hank and John</a>\" which is a&nbsp;{{fn:dubious-advice}}dubious advice{{/fn}} podcast. \"Delete This\" a podcast with my {{fn:wife}}wife{{/fn}} about my bad behavior on social media is technically still ongoing, but we do not upload often! SciShow Tangents is a frankly {{fn:delightful}}DELIGHTFUL{{/fn}} science fact trivia gameshow podcast that you can still {{fn:listen-to}}listen to{{/fn}}, but we aren't making new episodes anymore. I also have a podcast called \"Humans\" which is a podcast from humans {{fn:about2}}about{{/fn}} humans for humans.&nbsp;"
+    },
+    "novels": {
+      content: "<em>An Absolutely Remarkable Thing</em> (2018) and <em>A Beautifully Foolish Endeavor</em> (2020). They're about a young woman who discovers a giant robot sculpture in New York City and then things get… complicated. They're also about fame, social media, and what it means to be a person on the internet — things I think about constantly. <a href=\"https://www.penguinrandomhouse.com/authors/2106627/hank-green/\" target=\"_blank\">Buy them here!</a>"
+    },
+    "musician": {
+      content: "I have played actual concerts with an {{fn:actual-band}}actual band{{/fn}} in front of actual humans who paid actual money to be there. This remains deeply weird to me.&nbsp;"
+    },
+    "car-blogger": {
+      content: "This is a real thing that happened. There was a time when 'Hank Green, car blogger' was a real sentence that {{fn:described}}described{{/fn}} my actual life."
+    },
+    "standup": {
+      content: "While I was going through cancer treatment, I watched and listened to so much stand up comedy that I started writing in my journal as if everything was jokes. More than a year later, my first (and so far, only) stand-up comedy special \"Pissing Out Cancer\" was released on {{fn:dropout-tv}}Dropout.tv{{/fn}}. It has since been released <a href=\"https://www.youtube.com/watch?v=xh5GUtNa9bI\" target=\"_blank\">on YouTube</a>!"
+    },
+    "philanthropy": {
+      content: "There's the&nbsp;{{fn:philanthropy-p4a}}Project for Awesome{{/fn}}, an annual online charity event where our community raises money for organizations they care about. We've raised tens of millions of dollars total, which is bananas. But then of course there's also all of <a href=\"http://www.Good.Store\" target=\"_blank\">Good.Store</a>, an internet store where you can buy tea, coffee, soap, cleaning supplies, socks, underwear, and more, and all of the profit goes to {{fn:charity}}charity{{/fn}}.&nbsp;"
+    },
+    "philanthropy-p4a": {
+      content: "The Project for Awesome started in {{fn:2007}}2007{{/fn}} as a simple idea: 'what if we got charity videos trending on YouTube?' It has since evolved into a 48-hour charity livestream where we raise money while increasingly devolving into {{fn:absolute}}absolute{{/fn}} chaos.&nbsp;"
+    },
+    "companies": {
+      content: "John and I started VidCon, the world's largest convention and conference for online video creators. It was acquired by Viacom in 2018. We also started a crowdfunding platform, Subbable, which was acquired by Patreon in 2015.&nbsp;"
+    },
+    "speaking": {
+      content: "I genuinely enjoy giving talks about science communication, online community, education, media, and the future of the internet. I'm told I'm 'engaging' and 'surprisingly tall in person.' If you're interested in {{fn:speaking-topics}}booking me for an event{{/fn}}, I am <a href=\"https://www.utaspeakers.com/speaker/hank-green?utm_term=hank%20green%20speaking%20fee&amp;utm_campaign=Nonbrand+-+Speaker+Names&amp;utm_source=adwords&amp;utm_medium=ppc&amp;hsa_acc=2305564964&amp;hsa_cam=21665868894&amp;hsa_grp=167657850685&amp;hsa_ad=718088216313&amp;hsa_src=g&amp;hsa_tgt=kwd-2375879004920&amp;hsa_kw=hank%20green%20speaking%20fee&amp;hsa_mt=p&amp;hsa_net=adwords&amp;hsa_ver=3&amp;gad_source=1&amp;gad_campaignid=21665868894&amp;gbraid=0AAAAA-By52R9sTaz5guRLoWVtvEMo916l&amp;gclid=Cj0KCQiAy6vMBhDCARIsAK8rOgkpagfeEiZbMKUNVxO9TNyOwBnX-Dac8N-eVv8ErdP8QXm-fqelJnEaAql9EALw_wcB\" target=\"_blank\">represented by UTA</a>.&nbsp;"
+    },
+    "speaking-topics": {
+      content: "Things I can talk about: the future of online community, science communication in the age of misinformation, building media companies, how to be a person on the internet without losing your mind, what we owe each other, and occasionally whatever I'm completely obsessed with that particular week. I'm flexible."
+    },
+    "hank": {
+      content: "Hank is short for {{fn:henry}}Henry{{/fn}}"
+    },
+    "henry": {
+      content: "And I know this is messed up but Henry is actually my middle name. My parents called me {{fn:hank2}}Hank{{/fn}} from birth, though. This whole situation has made my relationships with banks somewhat unstable, but otherwise it's been fine.&nbsp;"
+    },
+    "hank2": {
+      content: "One of the most delightful things I ever discovered while diving down a rabbit hole is that the name Hank comes from the name Hankin, which is a diminutive of the dutch name {{fn:hanne}}Hanne{{/fn}}, which is a form of the Germanic name Jan, which comes from the same name as John. So our parents kinda named me and my brother the same thing.&nbsp;"
+    },
+    "hank-green-s-mars-exploration-page": {
+      content: "The <a href=\"mars/index.html\">website</a> contained original art (by me), a calculator that told you how much you'd weigh on Mars, and some essays. One of them was my first ever essay published in print. {{fn:my-dad}}My dad{{/fn}} had it framed!"
+    },
+    "my-dad": {
+      content: "Mike Green is a real unheralded lynchpin in the whole Hank and John story. For many years he handled the {{fn:finances}}finances{{/fn}} for all of our businesses and (before things really blew up in the late twenty teens) he was one of the world's leading experts in the business of online video.&nbsp;"
+    },
+    "finances": {
+      content: "He has only recently retired from doing the books for the {{fn:project-for-awesome}}Project for Awesome!{{/fn}}"
+    },
+    "project-for-awesome": {
+      content: "Good try, you can find out about the P4A in another footnote. But perhaps there is more to learn in {{fn:this-one}}this one{{/fn}}?"
+    },
+    "others1": {
+      content: "After I graduated from college I launched a website at {{fn:ihatei4-com}}IHateI4.com{{/fn}}, which was about how everyone in Central Florida hates the same road. I tried to make it into a website advocating for better urban planning but people mostly wanted to use it as a way to yell at other drivers. This was an early lesson in how most {{fn:internet-communities}}internet communities{{/fn}} quickly devolve into chaos and rage. But I had still {{fn:others2}}others{{/fn}}.&nbsp;"
+    },
+    "internet-communities": {
+      content: "I had had a little experience in internet communities before this helping manage an anime {{fn:fan-subbing}}fan-subbing{{/fn}} community based on IRC. I miss those dorks, I have no idea where {{fn:any}}any of them{{/fn}} are now.&nbsp;"
+    },
+    "fan-subbing": {
+      content: "Fan subbing was the process of illicitly acquiring anime from japan and then translating them and adding english subtitles. I think the most well-known title we subtitled was Serial Experiments Lain.&nbsp;"
+    },
+    "any": {
+      content: "Elladine? Are you out there??"
+    },
+    "ihatei4-com": {
+      content: "The Orlando Sentinel did a whole story on it!! They even did a photo shoot with me. I have no idea how to find it."
+    },
+    "hanne": {
+      content: "Han Solo is also kinda named John. He's named \"ALONE JOHN\" which is very on-brand for George Lucas. He also named Darth Vader \"DARK {{fn:dad2}}DAD{{/fn}}.\""
+    },
+    "dad2": {
+      content: "Whose dad?? {{fn:you-ll-never-guess}}You'll never guess{{/fn}}.&nbsp;"
+    },
+    "you-ll-never-guess": {
+      content: "I wonder if they could hypnotize me into watching the Star Wars movies again for the first time, and, if so, if I would still like them. I would pay good money for this. Also, honestly, kickass {{fn:youtube-video}}YouTube video{{/fn}} idea.&nbsp;"
+    },
+    "youtube-video": {
+      content: "If you want to steal it, please go ahead and do that...you got eight footnotes deep on this one so you deserve it.&nbsp;"
+    },
+    "job2": {
+      content: "My first paying job was stockboy at Walmart. Mostly this meant bringing {{fn:carts}}carts{{/fn}} in from the parking lot in the blazing Florida heat.&nbsp;"
+    },
+    "carts": {
+      content: "To this day I consider myself a far {{fn:above-average}}above-average{{/fn}} shopping cart driver.&nbsp;"
+    },
+    "above-average": {
+      content: "It sounds like I'm making this up but I really am not.&nbsp;"
+    },
+    "brother2": {
+      content: "I am 100% fine with being \"John Green's brother.\" Our success has always felt quite {{fn:unified}}unified{{/fn}}, which I think is very healthy.&nbsp; Though, when I was diagnosed with cancer, and a solid 50% of the news outlets referred to me as \"John Green's brother\" I did make a video mocking them."
+    },
+    "unified": {
+      content: "We were not always this way. I have a scar on my hand from where I punched him in the braces.&nbsp;"
+    },
+    "others2": {
+      content: "Another of my internet projects was the first one that became my job. It was called \"{{fn:ecogeek}}EcoGeek{{/fn}}\" and it was a blog covering environmental technology. For quite a long time, everything I did was under this one LLC, including Complexly.&nbsp;"
+    },
+    "ecogeek": {
+      content: "We recently re-launched EcoGeek as a sustainable cleaning products brand inside of our \"{{fn:all-profit-to-charity}}All Profit to Charity{{/fn}}\" store at <a href=\"https://www.good.store\" target=\"_blank\">Good.Store</a>.&nbsp;"
+    },
+    "all-profit-to-charity": {
+      content: "We stole this idea from Newman's Own, but they're totally down with us having stolen it. Wonderfully enough, we are now in touch with the Newman's Own people and they are lovely!!"
+    },
+    "humans2": {
+      content: "I made a podcast about this! It's called Humans and you can find it at <a href=\"https://humanswithhank.com\" target=\"_blank\">humanswithhank.com</a>.&nbsp;"
+    },
+    "brother3": {
+      content: "Again, John Green. There's only {{fn:two}}two{{/fn}} of us.&nbsp;"
+    },
+    "two": {
+      content: "OR ARE THERE?!?"
+    },
+    "things": {
+      content: "It's crazy that I call them \"things\" when they are pretty much entirely non-physical. The only physical things {{fn:i-actually-make}}I actually make{{/fn}} are a bunch of Anglerfish paintings every year for our charity livestream.&nbsp;"
+    },
+    "science-communicator": {
+      content: "I think about {{fn:this-job}}this job{{/fn}} as being much less about explaining science and much more about giving people reasons to care about it. It's not that hard to explain things to people if they actually want to learn.&nbsp;"
+    },
+    "this-job": {
+      content: "Science Communicator is among the best possible jobs, from what I can tell. Sometimes people will call me \"{{fn:gen-z-s-bill-nye}}Gen Z's Bill Nye{{/fn}}\" which is quite a compliment! Except, for me...I was born a little too soon to catch Bill Nye as a kid, so I like to think of myself as \"Gen Z's {{fn:beakman}}Beakman{{/fn}}\""
+    },
+    "beakman": {
+      content: "Beakman's World was an educational kids TV show starring Paul Zaloom as \"Beakman\" a crazy science guy. It ran for four seasons and 92 episodes when I was a pre-teen. Good times.&nbsp;"
+    },
+    "gen-z-s-bill-nye": {
+      content: "One of the great things about the way the internet is structured now is that there are so many people who share this job that there isn't any one monolithic science guy now. There are scores of people all over the place with all kinds of different expertises! It's a good time for SciComm!!"
+    },
+    "i-actually-make": {
+      content: "I find this process deeply satisfying and it makes me wish I made more actual real things...that is, until my back starts hurting..."
+    },
+    "might-have": {
+      content: "I never know!!&nbsp;"
+    },
+    "company": {
+      content: "Complexly is actually no longer a \"{{fn:company2}}company{{/fn}},\" In 2026 it turned itself into a non-profit {{fn:organization}}organization{{/fn}}!"
+    },
+    "company2": {
+      content: "I actually don't 100% know what this word means and I think that non-profits can technically be companies but you catch my drift.&nbsp;"
+    },
+    "organization": {
+      content: "Which means you can support us in a wide variety of ways! Check out <a href=\"https://www.complexly.org\" target=\"_blank\">Complexly.org</a>!"
+    },
+    "shows": {
+      content: "Complexly makes a ton of other shows, though Crash Course and SciShow are still the biggest. There's Eons and Bizarre Beasts and Endlings and Study Hall and Ask Hank Anything and The History Show...and {{fn:we-re}}we're{{/fn}} always working on something new!"
+    },
+    "real-hits": {
+      content: "I think the video I'm most proud of is <a href=\"https://www.youtube.com/watch?v=sZYSjqr6mIc\" target=\"_blank\">this one</a> on why we keep thinking there might be aliens but there never actually are. But I'm also a real big fan of <a href=\"https://www.youtube.com/watch?v=On2V_L9jwS4\" target=\"_blank\">this one</a> on the evolution of tetrapods.&nbsp;"
+    },
+    "january-1-2007": {
+      content: "Actually back then we didn't call it \"Vlogbrothers.\" The original project was called Brotherhood 2.0. It was a full year of only communicating through video blogs and we had to upload every day of the week or we'd be {{fn:punished}}punished{{/fn}} (which was never nice!) But it was {{fn:always}}always{{/fn}} on the Vlogbrothers YouTube channel.&nbsp;"
+    },
+    "punished": {
+      content: "Some of the more memorable punishments were John waxing his chin and me having to spend 18 hours in Target.&nbsp;"
+    },
+    "always": {
+      content: "This isn't quite true. Before we understood how YouTube worked John actually uploaded his first video on his own YouTube channel rather than on the shared channel. Which is why it's very hard to find {{fn:the-second-episode}}the second episode{{/fn}} of Brotherhood 2.0&nbsp;"
+    },
+    "the-second-episode": {
+      content: "{{fn:too-bad-too}}Too bad too{{/fn}} because it's a banger!!"
+    },
+    "too-bad-too": {
+      content: "Actually not really, god they are so cringey to watch. But you made it this far, so here's a <a href=\"https://www.youtube.com/watch?v=Tqi9QrNLxcE&amp;list=PLMs_JcuNozJavHPJul81lF127gQ7_sZJG&amp;index=2\" target=\"_blank\">link</a>.&nbsp;"
+    },
+    "we-re": {
+      content: "I say \"we\" here but I am not as involved as I once was! After my cancer diagnosis I stepped down as CEO, promoting {{fn:julie-walsh}}Julie Walsh Smith{{/fn}} into the role. After the transition to a non-profit, I'm also no longer an owner! I have stayed on as a member of our new board of directors and as a {{fn:content-strategist}}content strategist{{/fn}} (and, of course, host.)"
+    },
+    "content-strategist": {
+      content: "If you're wondering what this is, just imagine you've got a guy who has managed to stay relevant in a rapidly changing information landscape for 20 years and then think \"what's the thing he's probably pretty good at.\" That's what I do as a content strategist. Basically, I'm always trying to figure out what people (and content platforms) are into these days.&nbsp;"
+    },
+    "julie-walsh": {
+      content: "Julie kicks butt. We've been working together very closely for over 12 years now! She's better at <a href=\"https://www.linkedin.com/in/juliewalshsmith/\" target=\"_blank\">LinkedIn</a> than me..."
+    },
+    "youtube-channel": {
+      content: "You don't know what a YouTube channel is?? Weird..."
+    },
+    "mostly": {
+      content: "Of course, all kinds of people use Crash Course. I've heard of 9 year olds watching it! And a sizable chunk of viewership is just {{fn:people-who-want-to-learn-stuff}}people who want to learn stuff{{/fn}}!"
+    },
+    "people-who-want-to-learn-stuff": {
+      content: "And {{fn:isn-t}}isn't{{/fn}} that <i>everyone?</i>&nbsp;"
+    },
+    "isn-t": {
+      content: "It isn't...BUT IT SHOULD BE!!!"
+    },
+    "courses": {
+      content: "Our strategy for deciding what courses we make on Crash Course is very human. There are a lot of inputs! The main things we're weighing are how much impact do we think the course will have and do we have a clear path to the necessary expertise to produce it.&nbsp;"
+    },
+    "old": {
+      content: "I started this channel back in {{fn:2009}}2009{{/fn}}, but it was mostly for promo and long rambly unedited videos.&nbsp;"
+    },
+    "lose-some-of-its-sparkle": {
+      content: "This happens with a lot of social media platforms. Eventually the value of success on a platform rises so high, and the platform gets so crowded, that people really start to fight hard to capture attention. This leads to a lot of competition, much less collaboration, and an increase in behavioral policing and all of that shuts down a lot of creativity. Still lots of interesting things going on there, but they never took the necessary steps to actually build a {{fn:sustainable-creative-ecosystem}}sustainable creative ecosystem{{/fn}} the way YouTube has.&nbsp;"
+    },
+    "sustainable-creative-ecosystem": {
+      content: "This should be read almost entirely as \"sharing most {{fn:revenue}}revenue{{/fn}} with creators.\""
+    },
+    "revenue": {
+      content: "And yes, I said \"revenue\" not \"profit.\" YouTube {{fn:shares}}shares{{/fn}} more than half of all of the ad <i>revenue</i> from the platform with creators."
+    },
+    "shares": {
+      content: "\"shares\" is a weird word here, but you catch my drift. A lot of people consider this YouTube's biggest blunder. I think it's one of the biggest reasons they have {{fn:won}}won{{/fn}} the content war.&nbsp;"
+    },
+    "won": {
+      content: "People don't really think about this, but YouTube is actually the world's biggest streaming platform. The&nbsp;{{fn:plurality}}plurality{{/fn}}&nbsp;of time people spend looking at televisions is spent watching YouTube videos.&nbsp;"
+    },
+    "plurality": {
+      content: "A lot of people assume this word means \"most\" but it actually means \"largest piece of the pie chart.\""
+    },
+    "dubious-advice": {
+      content: "The McElroy Brothers dubious advice podcast had been going for years when we launched Dear Hank and John but I SWEAR WE {{fn:did-not-know}}DID NOT KNOW{{/fn}} ABOUT THEM!!&nbsp;"
+    },
+    "did-not-know": {
+      content: "I'm glad we didn't because I think we wouldn't have done it if we did, and it turns out there's enough space in the world for {{fn:two2}}two{{/fn}} brothers-based dubious advice podcasts.&nbsp;"
+    },
+    "two2": {
+      content: "AT LEAST! There are probably more.&nbsp;"
+    },
+    "about2": {
+      content: "It's about humans! Check it out at <a href=\"https://humanswithhank.com\" target=\"_blank\">humanswithhank.com</a>.&nbsp;"
+    },
+    "wife": {
+      content: "Katherine and I got married in 2006 which, for those counting, is before I uploaded my first YouTube video. It's been a real {{fn:roller-coaster}}roller coaster{{/fn}} for her.&nbsp;"
+    },
+    "roller-coaster": {
+      content: "A roller coaster that {{fn:only}}only{{/fn}} goes up!?"
+    },
+    "only": {
+      content: "No, it has also gone down some!"
+    },
+    "delightful": {
+      content: "With my delightful co-hosts Sam Schultz and Ceri Riley"
+    },
+    "listen-to": {
+      content: "Or <a href=\"https://www.youtube.com/c/scishowtangents\" target=\"_blank\">watch</a>!!&nbsp;"
+    },
+    "actual-band": {
+      content: "Hank Green and the Perfect Strangers produced one studio album together. The band included {{fn:joe-degeorge}}Joe DeGeorge{{/fn}}, {{fn:andrew-huang}}Andrew Huang{{/fn}}, and {{fn:rob-scallon}}Rob Scallon{{/fn}}.&nbsp;"
+    },
+    "andrew-huang": {
+      content: "Andrew is a successful <a href=\"https://www.youtube.com/channel/UCdcemy56JtVTrsFIOoqvV8g\" target=\"_blank\">YouTuber</a> and <a href=\"https://andrewhuang.com/book\" target=\"_blank\">author</a>.&nbsp;"
+    },
+    "rob-scallon": {
+      content: "Rob Scallon is a successful <a href=\"https://www.youtube.com/@robscallon\" target=\"_blank\">YouTuber</a> and <a href=\"https://www.youtube.com/watch?v=Blk4nbbSrf4\" target=\"_blank\">in-line skater</a>.&nbsp;"
+    },
+    "joe-degeorge": {
+      content: "Joe {{fn:degeorge}}DeGeorge{{/fn}} is a successful <a href=\"https://joedegeorge.com/audio-portfolio/index.html\" target=\"_blank\">artist</a> and <a href=\"https://joedegeorge.bandcamp.com/merch/clammer-magazine-issue-2\" target=\"_blank\">clammer</a>.&nbsp;"
+    },
+    "degeorge": {
+      content: "Joe and his brother Paul DeGeorge might sound familiar to some of you as the duo behind <a href=\"https://en.wikipedia.org/wiki/Harry_and_the_Potters\" target=\"_blank\">Harry and the Potters</a>.&nbsp;"
+    },
+    "described": {
+      content: "I thought of myself mostly as a green-tech blogger, but so much of the interest and opportunity at the time was in car stuff that I got pulled in that direction and ended up covering a lot of {{fn:pretty-cool}}pretty cool{{/fn}} car news.&nbsp;"
+    },
+    "pretty-cool": {
+      content: "The biggest story I had early access to was the launch of the Chevy Volt, which is what we would now call an \"extended range electric vehicle\" or EREV. EREVs are actually making a bit of a comeback right now.&nbsp;"
+    },
+    "dropout-tv": {
+      content: "Dropout.tv is a comedy streaming platform for (mostly) nerds. It's a really delightful place in a world of not-so-delightful things. I have done a few things on Dropout including a guest spot on their show \"Dimension 20\" where I played a menacing, fact-wielding manifestation of a human's tendency to {{fn:hyperfixate}}hyperfixate{{/fn}} and a {{fn:presentation}}presentation{{/fn}}&nbsp;for their show \"SmartyPants\" on how we need to <a href=\"https://www.youtube.com/watch?v=RxMR1TMec04\" target=\"_blank\">Standardize the Grocery Stores</a>.&nbsp;"
+    },
+    "presentation": {
+      content: "I don't actually think we should standardize the grocery stores. People think that I do, but the entire idea of SmartyPants is that they're fake presentations with jokes!!&nbsp;"
+    },
+    "hyperfixate": {
+      content: "The character was called \"<a href=\"https://www.youtube.com/watch?v=T_Ung-iKeT0\" target=\"_blank\">The Fix</a>.\""
+    },
+    "absolute": {
+      content: "It's spelled J-A-R-R-O-D"
+    },
+    "charity": {
+      content: "Depending on the product, the money might go to fight against tuberculosis, to help build and staff a maternal health hospital in Sierra Leone, or to protect and do research on coral reefs in Hawaii.&nbsp;"
+    },
+    "angel-investing": {
+      content: "\"Angel\" investing is, I am aware, the most pretentious possible term for what this is, but it's the term we've got. But yeah, occasionally when I {{fn:hear-about}}hear about{{/fn}} something that I think is either really good or really cool AND I think there might be a sustainable {{fn:business-model}}business model{{/fn}} that will drive that idea forward into the world, I don't hate to be involved.&nbsp;"
+    },
+    "business-model": {
+      content: "That's right, I think business can be <i>good. </i>I feel like this shouldn't be a shock considering my career, but still sometimes people think it is!"
+    },
+    "hear-about": {
+      content: "But how do I hear about things? A lot of different ways, but sometimes just because people {{fn:email-me}}email me{{/fn}} with their ideas."
+    },
+    "email-me": {
+      content: "Remember, if it's a well-understood business, that's usually better funded by business loans than by investment. But you clicked on that footnote because you wanted my email. {{fn:so}}So...{{/fn}}"
+    },
+    "so": {
+      content: "OK, it's my first name plus the abbreviation of the state where I live at the most popular email site for guys like me. Sorry for being cryptic but there are always bots rummaging around in these things.&nbsp;"
+    },
+    "very": {
+      content: "As far as YouTube-based video blogs go...if we don't have the record, it's close.&nbsp;"
+    },
+    "game1": {
+      content: "OK WELL THIS IS WHAT YOU GET"
+    },
+    "this-one": {
+      content: "No, turns out there's not. Just {{fn:another-level-deeper}}another level deeper{{/fn}}."
+    },
+    "another-level-deeper": {
+      content: "You've got to stop {{fn:doing-this}}doing this{{/fn}}.&nbsp;"
+    },
+    "doing-this": {
+      content: "Seriously, {{fn:stop}}stop{{/fn}}.&nbsp;"
+    },
+    "stop": {
+      content: "Look, if you keep clicking I'm like {{fn:90-sure}}90% sure{{/fn}} you're going to regret it.&nbsp;"
+    },
+    "90-sure": {
+      content: "{{fn:95}}95%{{/fn}}"
+    },
+    "store": {
+      content: "It's called Good.Store and you can find it at <a href=\"https://www.good.store\" target=\"_blank\">Good.Store</a>.&nbsp;"
+    },
+    "focus-timer": {
+      content: "It's called Focus Friend and you can get it in the Play Store or the App Store. I made it with my friend {{fn:bria}}Bria{{/fn}}, who I met at one of my stand up comedy shows.&nbsp;"
+    },
+    "bria": {
+      content: "Bria Sullivan is a developer whose company, Honey B Games, has basically {{fn:never}}never{{/fn}} had a miss.&nbsp;"
+    },
+    "never": {
+      content: "Their other big app is called Boba Story and, in it, you run a boba tea shop. It's extremely cute.&nbsp;"
+    },
+    "deboki": {
+      content: "<a href=\"https://www.debokic.com/\" target=\"_blank\">Deboki Chakravarti</a> is, I guess, my research assistant. Whenever I have a weird question that is getting hard to get to the bottom of, I send it over to Deboki. She also fields a lot of sciencey questions for Dear Hank and John. We have a weekly meeting which, honestly, would be a fantastic {{fn:podcast2}}podcast{{/fn}}.&nbsp;"
+    },
+    "podcast2": {
+      content: "If you'd like to hear Deboki on a podcast though, you can!! She has a podcast about small things called <a href=\"https://www.acs.org/pressroom/tiny-matters.html\" target=\"_blank\">Tiny Matters</a>.&nbsp;"
+    },
+    "app": {
+      content: "Focus Friend also won Google's <a href=\"https://play.google.com/store/apps/editorial?id=mc_apps_cmp_bestof2025_fcp&amp;hl=en_US\" target=\"_blank\">APP OF THE YEAR</a>. It seems very weird that I'm burying this news in a footnote, but I'm really trying to keep the number of words on the front of the page to a minimum ."
+    }
+  },
+
+  newsletter: {"text":"Subscribe to the We’re Here newsletter","url":"https://werehere.beehiiv.com/subscribe"},
+
+  museum: [{"label":"Subbable","url":"https://en.wikipedia.org/wiki/Subbable"},{"label":"VidCon","url":"https://www.vidcon.com"},{"label":"2D-Glasses","url":"https://www.2d-glasses.com"},{"label":"EcoGeek.org","url":"https://en.wikipedia.org/wiki/Hank_Green#Early_life_and_career"},{"label":"Lizzie Bennet Diaries","url":"https://www.youtube.com/@LizzieBennet"},{"label":"Holy F*cking Science","url":"http://youtube.com/holyfuckingscience"},{"label":"How to Vote in Every State","url":"https://www.youtube.com/c/howtovoteineverystate/featured"},{"label":"PodCon","url":"https://medium.com/@hankgreen/hey-thanks-a2b28f85a7b7"},{"label":"NerdCon Stories","url":"https://www.youtube.com/c/nerdcon"},{"label":"Crabulo.us","url":"https://crabulo.us"},{"label":"Zonderia","url":"https://www.youtube.com/channel/UCxbL--XRHebbR--PEdCHlkQ"}],
+
+  photo: "hank-bw.png",
+
+  socials: [{"platform":"youtube","sublinks":[{"label":"Vlogbrothers","url":"https://youtube.com/@vlogbrothers"},{"label":"Hankschannel","url":"https://youtube.com/@hankschannel"},{"label":"SciShow","url":"https://youtube.com/@SciShow"},{"label":"Crash Course","url":"https://youtube.com/@crashcourse"},{"label":"Bizarre Beasts","url":"https://youtube.com/@BizarreBeasts"},{"label":"Microcosmos","url":"https://youtube.com/@JourneytoMicro"},{"label":"Ask Hank Anything","url":"https://www.youtube.com/playlist?list=PLrrb6Kww-RX0Uk1ODpLsnMkzsyLqHsWbw"}]},{"platform":"instagram","url":"https://instagram.com/hankgreen"},{"platform":"tiktok","url":"https://tiktok.com/@hankgreen1"},{"platform":"bluesky","url":"https://bsky.app/profile/hankgreen.bsky.social"},{"platform":"threads","url":"https://threads.net/@hankgreen"},{"platform":"podcasts","sublinks":[{"label":"Dear Hank & John","url":"https://open.spotify.com/show/6e4HNBdPvjDOHKVf82oMEk"},{"label":"Delete This","url":"https://open.spotify.com/show/1A7wvMTEEBmR2rbLxSYSnZ"},{"label":"Humans","url":"https://humanswithhank.com"},{"label":"SciShow Tangents","url":"https://open.spotify.com/show/22OJWsluntwDB1siMFIA9V"}]},{"platform":"companies","sublinks":[{"label":"Complexly","url":"https://www.complexly.org"},{"label":"DFTBA.com","url":"https://dftba.com"},{"label":"Good.Store","url":"https://www.good.store"},{"label":"Focus Friend","url":"https://www.yourfocusfriend.com/"}]},{"platform":"books","sublinks":[{"label":"An Absolutely Remarkable Thing","url":"https://www.amazon.com/An-Absolutely-Remarkable-Thing-audiobook/dp/B079J4CY2N/ref=sr_1_1?dib=eyJ2IjoiMSJ9.MPO4qfGWGeb8Irbcfe8jaO7QYjX4FRVbk42_N9Lvq2987q-FxV47IR3VRJC-65MBf3GapQlDEa-EoQijrOPjrb7D24WDGtcwWNceGLicm2HoIM7xyRygM2bhjNSEhMURuLgN1EsHws1uRdn-8B8r17gxtQd2c3sO0JOc-VRGNIBszazgkvu8VD-R8HI5sqdsbNC1_A3oEs5ytN8eDVJWJsQJrMzD6jFp0K7zAI8txNs.1UXd6grP14dBU2NxTRD86rQjMGpDKYkQeicm9z3TiRI&dib_tag=se&keywords=absolutely+remarkable+thing&qid=1777231468&sbo=9EeXlXSTwwThVH%2B13bAGHA%3D%3D&sr=8-1"},{"label":"A Beautifully Foolish Endeavor","url":"https://www.amazon.com/Beautifully-Foolish-Endeavor-Novel-Carls/dp/1524743496/ref=tmm_pap_swatch_0?_encoding=UTF8&dib_tag=se&dib=eyJ2IjoiMSJ9.8nXQAdphNhQA9IsC8ueEM0GyJ05ijz7_b9aWcGl1XHaNY3J0FAQALjEuF3Q7V8L3DSHilgZ46Jh-ye9RqVWu7M2sDJV2zAlBf52xJdotlLDbaFzhkyiUzCBZo3Ws9UsRVyTZ3pSJZ1XxEZ6Hei1U_C1mHkhCYaGlgkJGIvmEv8Q.Z7XQdh8QxDWaIxoqsscsoaJC7xRBan3hJ-bm0pyt5tA&qid=1777231723&sr=1-1"},{"label":"The Book of Good Times","url":"https://store.dftba.com/products/book-of-good-times-hardcover-1"}]}],
+
+  featured: [{"title":"Good.Store","text":"All profit goes to charity. Tea, coffee, soap, socks, and more.","cta":"Shop Now","link":"https://www.good.store","image":null},{"title":"Pissing Out Cancer","text":"My stand-up comedy special is now on YouTube!","cta":"Watch Free","link":"https://www.youtube.com/watch?v=xh5GUtNa9bI","image":null}],
+
+  accolades: [{"title":"Author","detail":"#1 NYT Bestselling novelist (An Absolutely Remarkable Thing, A Beautifully Foolish Endeavor)."},{"title":"Science Communicator","detail":"Created SciShow and Crash Course. MIT commencement speaker. Decades of making science interesting to people who didn't know they were interested."},{"title":"YouTuber","detail":"18+ years of Vlogbrothers with John. Multiple channels with billions of combined views. Primetime Emmy for The Lizzie Bennet Diaries."},{"title":"Comedian","detail":"Stand-up special (Pissing Out Cancer) on Dropout and YouTube. Billboard-charting comedy musician. Guest on Dimension 20."},{"title":"Entrepreneur","detail":"Founded Complexly, VidCon (acquired by Viacom), Subbable (acquired by Patreon), and Good.Store. Co-created Focus Friend (#1 app, Google App of the Year)."},{"title":"Weirdo","detail":"Former car blogger. Managed a Mars webring in the 90s. Once spent 18 hours in a Target as a punishment. Ran a fan-subbing community for anime. Painted anglerfish for charity."}],
+
+  projects: [
+    { title: "Humans", tagline: "A podcast from humans, about humans, for humans.", color: "#D94B3A", link: "https://humanswithhank.com", art: "project-art/humans.webp" },
+    { title: "Vlogbrothers", tagline: "18+ years of videos with my brother. Still going.", color: "#3D8F47", link: "https://youtube.com/@vlogbrothers", art: "project-art/vlogbrothers.webp" },
+    { title: "We're Here", tagline: "A newsletter about being a person right now.", color: "#CC8B1D", link: "https://werehere.beehiiv.com/subscribe", art: "project-art/werehere.webp" },
+    { title: "SciShow", tagline: "Cool science, explained. Since 2012.", color: "#2979E5", link: "https://youtube.com/@scishow", art: "project-art/scishow.webp" },
+    { title: "Crash Course", tagline: "Free education for the curious.", color: "#1E3D8F", link: "https://youtube.com/@crashcourse", art: "project-art/crashcourse.webp" },
+    { title: "Dear Hank & John", tagline: "Dubious advice from two brothers.", color: "#7B57C2", link: "https://open.spotify.com/show/6e4HNBdPvjDOHKVf82oMEk", art: "project-art/dearhankjohn.webp" },
+    { title: "Good.Store", tagline: "All profit to charity. Yes, really.", color: "#2D7D32", link: "https://www.good.store", art: "project-art/goodstore.webp" },
+    { title: "Ask Hank Anything", tagline: "You ask weird questions. I try my best.", color: "#E06A1F", link: "https://www.youtube.com/playlist?list=PLrrb6Kww-RX0Uk1ODpLsnMkzsyLqHsWbw", art: "project-art/askhank.webp" },
+    { title: "Complexly", tagline: "The media org behind the educational stuff.", color: "#3647AB", link: "https://www.complexly.org", art: "project-art/complexly.webp" },
+    { title: "Focus Friend", tagline: "A cute bean helps you focus. #1 app, somehow.", color: "#3B9B8F", link: "https://www.yourfocusfriend.com/", art: "project-art/focusfriend.webp" },
+    { title: "2D Glasses", tagline: "Turn 3D movies into 2D. The site, improbably, still works.", color: "#C62878", link: "https://www.2d-glasses.com/index.html", art: "project-art/2dglasses.webp" },
+    { title: "Mars Exploration Page", tagline: "My first website. Circa 1999.", color: "#BF360C", link: "mars/index.html", art: "project-art/mars.webp" },
+    { title: "Pissing Out Cancer", tagline: "A stand-up special about having cancer.", color: "#7B1F3A", link: "https://www.youtube.com/watch?v=xh5GUtNa9bI", art: "project-art/poc.webp" }
+  ],
+
+  /* ── Top menu bar ──
+   * Categories across the top of the page. Clicking a tab slides down a
+   * carousel of that category's cards. `fit: "contain"` letterboxes the
+   * thumbnail instead of cropping it. Art is optional (cards get a tinted
+   * block if it's missing or fails to load).
+   */
+  topMenu: [
+    { label: "Web Things", color: "#5b8def", items: [
+      { title: "4×3", tagline: "a daily word game", color: "#5b8def", link: "fourbythree/", art: "menuimages/fourbythree.png", fit: "contain" },
+      { title: "Smush", tagline: "a daily word game, smushier", color: "#CC8B1D", link: "smush/", art: "menuimages/smush.png" },
+      { title: "Something Is Going On with Colorectal Cancer", tagline: "an interactive explainer", color: "#3f9a5c", link: "crc/", art: "crc/preview.png" },
+      { title: "Artemis II Photo Timeline", tagline: "the whole mission, scrubbable", color: "#8f5fd6", link: "https://artemistimeline.com", art: "https://artemistimeline.com/web/9608627.jpg" },
+      { title: "Hush Mixer", tagline: "noise to sleep to", color: "#c39310", link: "https://hushmixer.com", art: "https://hushmixer.com/og-image.png" }
+    ]},
+    { label: "Video", color: "#3f9a5c", items: [
+      { title: "Vlogbrothers", tagline: "18+ years of videos with my brother", color: "#3D8F47", link: "https://youtube.com/@vlogbrothers", art: "menuimages/vlogbrothers.png" },
+      { title: "SciShow", tagline: "cool science, explained", color: "#2979E5", link: "https://youtube.com/@scishow", art: "menuimages/scishow.png" },
+      { title: "Crash Course", tagline: "free education for the curious", color: "#1E3D8F", link: "https://youtube.com/@crashcourse", art: "menuimages/crashcourse.png" },
+      { title: "Hankschannel", tagline: "my old second channel, now a main hang", color: "#d05b5b", link: "https://youtube.com/@hankschannel", art: "menuimages/hankschannel.png" },
+      { title: "Ask Hank Anything", tagline: "weird questions, best attempts", color: "#E06A1F", link: "https://www.youtube.com/playlist?list=PLrrb6Kww-RX0Uk1ODpLsnMkzsyLqHsWbw", art: "menuimages/askhankanything.png" }
+    ]},
+    { label: "Podcasts", color: "#8f5fd6", items: [
+      { title: "Dear Hank & John", tagline: "dubious advice from two brothers", color: "#7B57C2", link: "https://open.spotify.com/show/6e4HNBdPvjDOHKVf82oMEk", art: "menuimages/dearhankandjohn.png" },
+      { title: "Humans", tagline: "from humans, about humans, for humans", color: "#D94B3A", link: "https://humanswithhank.com", art: "menuimages/humanslogo.png" },
+      { title: "SciShow Tangents", tagline: "a delightful science trivia gameshow", color: "#2979E5", link: "https://open.spotify.com/show/22OJWsluntwDB1siMFIA9V", art: "menuimages/scishowtangents.png" },
+      { title: "Delete This", tagline: "my wife reviews my bad posts", color: "#C62878", link: "https://open.spotify.com/show/1A7wvMTEEBmR2rbLxSYSnZ", art: "menuimages/deletethis.png" }
+    ]},
+    { label: "Business", color: "#c39310", items: [
+      { title: "Complexly", tagline: "the media org behind the educational stuff", color: "#3647AB", link: "https://www.complexly.org", art: "menuimages/complexly.png" },
+      { title: "Good.Store", tagline: "all profit to charity, yes really", color: "#2D7D32", link: "https://www.good.store", art: "menuimages/goodstore.png" },
+      { title: "Focus Friend", tagline: "a cute bean helps you focus", color: "#3B9B8F", link: "https://www.yourfocusfriend.com/", art: "project-art/focusfriend.webp" },
+      { title: "DFTBA.com", tagline: "merch from creators, mostly ones I like", color: "#c39310", link: "https://dftba.com", art: "menuimages/dftba.png" }
+    ]},
+    { label: "Misc.", color: "#d05b5b", items: [
+      { title: "Pissing Out Cancer", tagline: "a stand-up special about having cancer", color: "#7B1F3A", link: "https://www.youtube.com/watch?v=xh5GUtNa9bI", art: "menuimages/pissingoutcancer.png" },
+      { title: "We're Here", tagline: "a newsletter about being a person right now", color: "#CC8B1D", link: "https://werehere.beehiiv.com/subscribe", art: "menuimages/werehere.png" },
+      { title: "An Absolutely Remarkable Thing", tagline: "my first novel", color: "#2979E5", link: "https://www.amazon.com/An-Absolutely-Remarkable-Thing-audiobook/dp/B079J4CY2N", art: "menuimages/absolutelyremarkablething.png" },
+      { title: "A Beautifully Foolish Endeavor", tagline: "its beautifully foolish sequel", color: "#E06A1F", link: "https://www.amazon.com/Beautifully-Foolish-Endeavor-Novel-Carls/dp/1524743496", art: "menuimages/beautifullyfoolish.png" },
+      { title: "Mars Exploration Page", tagline: "my first website, circa 1999", color: "#BF360C", link: "mars/index.html", art: "menuimages/mars.png" },
+      { title: "2D Glasses", tagline: "turn 3D movies into 2D", color: "#C62878", link: "https://www.2d-glasses.com/index.html", art: "menuimages/2dglasses.png" }
+    ]}
+  ]
+};
