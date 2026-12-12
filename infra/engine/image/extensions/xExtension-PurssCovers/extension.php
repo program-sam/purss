@@ -16,7 +16,9 @@ final class PurssCoversExtension extends Minz_Extension {
 	/** A day: longer is not an episode's length. */
 	private const DURATION_MAX = 86400;
 
-	/** @var array<string,int> The current feed's files and how long they play, by address. FreshRSS reads one feed at a time. */
+	/** The feed last parsed, and its files and how long they play, by address. FreshRSS reads one feed at a time. */
+	private static ?FreshRSS_Feed $feed = null;
+	/** @var array<string,int> */
 	private static array $durations = [];
 
 	#[\Override]
@@ -59,6 +61,7 @@ final class PurssCoversExtension extends Minz_Extension {
 
 	/** Runs after passCovers: reading the attachments fixes them, the thumbnail included. */
 	public static function noteDurations(FreshRSS_SimplePieCustom $simplePie, FreshRSS_Feed $feed, bool $result): void {
+		self::$feed = $feed;
 		self::$durations = [];
 		if (!$result) {
 			return;
@@ -76,16 +79,18 @@ final class PurssCoversExtension extends Minz_Extension {
 	}
 
 	public static function keepDuration(FreshRSS_Entry $entry): FreshRSS_Entry {
+		// Only an entry of the feed just parsed: others (another kind of feed, an import) have no lengths here.
+		if (self::$feed === null || $entry->feed() !== self::$feed) {
+			return $entry;
+		}
 		$entry->hash();	// taken first, so the attribute is no part of it
-		$seconds = null;
 		foreach ($entry->attributeArray('enclosures') ?? [] as $enclosure) {
 			$url = is_array($enclosure) ? ($enclosure['url'] ?? null) : null;
 			if (is_string($url) && isset(self::$durations[$url])) {
-				$seconds = self::$durations[$url];
+				$entry->_attribute(self::DURATION, self::$durations[$url]);
 				break;
 			}
 		}
-		$entry->_attribute(self::DURATION, $seconds);
 		return $entry;
 	}
 
