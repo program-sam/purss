@@ -3,7 +3,7 @@ import type { DiscoveryRoute } from "@purss/domain";
 import type { DraftCandidate } from "./link-lookup.ts";
 import type { ParsedFeed } from "./feed.ts";
 import { WHOLE_SITE_FALLBACK_NOTE, WHOLE_SITE_NOTE, isSiteWideFeed, sameEntries } from "./feed-choice.ts";
-import { crossrefWorkUrl, planJournal, readCrossrefWork } from "./journals.ts";
+import { crossrefWorkUrl, planJournal, planScienceNews, readCrossrefWork } from "./journals.ts";
 import { hostOf as host, isHostOrSub, planServiceFeeds, segmentsOf as segments } from "./services.ts";
 import { planSubstack, profileFeeds, readSubstackProfile, SUBSTACK_PROFILE_BYTES, substackProfileUrl } from "./substack.ts";
 
@@ -204,7 +204,7 @@ function pinterest(url: URL): KnownPlan | null {
 export function planKnownFeeds(url: URL): KnownPlan | null {
   const h = host(url);
   // Before the feed-address check: a Berghahn journal page ends in .xml without being a feed.
-  const journal = planJournal(url);
+  const journal = planJournal(url) ?? planScienceNews(url);
   if (journal) return journal;
   if (FEED_LIKE_PATH.test(url.pathname)) return null;
   if (h === "theguardian.com" || h === "www.theguardian.com") return guardian(url);

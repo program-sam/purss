@@ -9,7 +9,9 @@ import { isDiscourse, isGenericTitle, isMediaWiki, isSiteWideFeed, isSubscribeEn
 import { extractPageFacts, findDirectoryLinks, isDirectoryAddress } from "./html-links.ts";
 import type { FoundLink } from "./html-links.ts";
 import { cleanPasted, EMAIL_MESSAGE, normalizeInput, withoutCookieBounce, wwwAlternative } from "./input.ts";
-import { crossrefJournalQueryUrl, crossrefWorkUrl, doiFromArticleUrl, doiFromInput, DUKE_MESSAGE, isPublisherHost, journalFeedsFor, journalFromUrl, journalTitle, normalIssn, planFromIssns, planJournal, readCrossrefJournalSearch, readCrossrefWork, resolverUrl } from "./journals.ts";
+import { JSTOR_TITLES_MAX_BYTES, JSTOR_TITLES_URL, jstorJournalCode, jstorTitles, readJstorTitles } from "./jstor.ts";
+import type { JstorJournal } from "./jstor.ts";
+import { crossrefJournalQueryUrl, crossrefWorkUrl, doiFromArticleUrl, doiFromInput, DUKE_MESSAGE, isPublisherHost, journalFeedsFor, journalFromUrl, journalTitle, normalIssn, planFromIssns, planJournal, planJournalRef, readCrossrefJournalSearch, readCrossrefWork, resolverUrl, scienceJournalFromDoi } from "./journals.ts";
 import type { CrossrefJournal, Platform } from "./journals.ts";
 import { journalNameFromDoi, planKnownFeeds, resolveKnown } from "./known-feeds.ts";
 import type { KnownDeps, KnownFeed, KnownPlan } from "./known-feeds.ts";
@@ -1066,6 +1068,7 @@ const PLATFORM_PUBLISHER: Record<Platform, RegExp | undefined> = {
   mdpi: /\bmdpi\b/i,
   plos: /\b(?:plos|public library of science)\b/i,
   frontiers: /\bfrontiers\b/i,
+  science: /\b(?:aaas|american association for the advancement of science)\b/i,
 };
 const DUKE_SLUG = /^[a-z][a-z0-9-]{2,60}$/;
 const DUKE_NOT_JOURNALS = new Set(["books", "journals", "search", "account", "about", "contact", "cart", "series", "authors", "subjects", "news", "sign-in", "my-account", "content", "pb-assets", "rss"]);
@@ -1206,7 +1209,10 @@ async function discoverDoi(ctx: Ctx, doi: string, pageUrl: string, max: number, 
   const journal: CrossrefJournal | null = record.ok ? readCrossrefWork(record.data) : null;
   // Crossref's own records are fullest under the electronic ISSN; the publisher's feed may take the print one.
   if (journal) ctx.journal.issns.push(...(journal.electronic ? [journal.electronic] : []), ...journal.issns);
-  const plan = journal ? planFromIssns(journal.publisher, journal.issns, journal.title) : null;
+  // A Science journal's DOI names the journal itself; others' journals come from Crossref's record.
+  const science = scienceJournalFromDoi(doi);
+  if (science) ctx.journal.platform = science.platform;
+  const plan = science ? planJournalRef(science) : journal ? planFromIssns(journal.publisher, journal.issns, journal.title) : null;
   let trouble: { timeout: boolean; busy: boolean } | undefined;
   if (plan) {
     const known = await resolveKnown(plan, deps, pageUrl);
@@ -1221,6 +1227,14 @@ async function discoverDoi(ctx: Ctx, doi: string, pageUrl: string, max: number, 
   const conclusive = draft.reason === "nofeed" || draft.reason === "unsupported" || [403, 404, 410].some((status) => draft.message === failFromStatus(label, status)!.message);
   if (!conclusive) return draft;
   return fail(label, "nofeed", server.sources.connectors.discover.articleInJournal(`${journal.title}${journal.publisher ? ` (${journal.publisher})` : ""}`));
+}
+
+/** JSTOR's title list, or null when it can't be read. */
+async function readJstorList(ctx: Ctx): Promise<Map<string, JstorJournal> | null> {
+  const res = await ctx.get(JSTOR_TITLES_URL, { maxBytes: JSTOR_TITLES_MAX_BYTES, accept: "text/plain, text/tab-separated-values;q=0.9, */*;q=0.1" });
+  if (!res.ok || res.response.status !== 200) return null;
+  const titles = readJstorTitles(decodeBody(res.response.body, res.response.contentType));
+  return titles.size ? titles : null;
 }
 
 /** The feed plan of a ScienceDirect journal, from Crossref's one Elsevier journal whose title is the address's name. */
@@ -1713,6 +1727,15 @@ async function discoverUrl(ctx: Ctx, opts: DiscoverOptions, norm: Extract<Return
     // An article on a platform whose article pages refuse automated readers: its DOI names the journal.
     const articleDoi = doiFromArticleUrl(entry);
     if (articleDoi) return await discoverDoi(ctx, articleDoi, norm.url, max, norm.url);
+    // A JSTOR journal: JSTOR's title list gives its ISSNs, for its publisher's feed and its Crossref choice.
+    const jstorCode = jstorJournalCode(entry);
+    const jstor = jstorCode ? (await jstorTitles(opts.fetch ?? safeFetch, () => readJstorList(ctx)))?.get(jstorCode) : undefined;
+    if (jstor) {
+      ctx.journal.issns.push(...jstor.issns);
+      const plan = planFromIssns(jstor.publisher, jstor.issns, jstor.title);
+      const known = plan ? await resolveKnown(plan, knownDeps(ctx), norm.url) : null;
+      if (known && "candidates" in known) return { ok: true, url: norm.url, candidates: known.candidates.slice(0, max) };
+    }
     // A ScienceDirect journal: its address carries only the journal's name, and the feed is made from its ISSN.
     const sciencedirect = journalFromUrl(entry);
     if (sciencedirect?.platform === "sciencedirect") {

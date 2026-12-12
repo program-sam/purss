@@ -6,7 +6,7 @@ const feedLabels = server.sources.connectors.labels;
 
 /*
  * Scholarly journals on the large publishing platforms. Their pages refuse automated readers (Wiley, Taylor & Francis,
- * SAGE, the University of Chicago Press, ScienceDirect) or are drawn by script (Berghahn), but each journal's feed answers at an
+ * SAGE, the University of Chicago Press, ScienceDirect, Science) or are drawn by script (Berghahn), but each journal's feed answers at an
  * address made from the journal's code or ISSN. A pasted journal, issue or article page is turned into that address
  * without opening the page, and the feed is then fetched and checked like any other (known-feeds.ts). Where the address
  * needs an ISSN that the page address doesn't carry (ScienceDirect, a DOI), Crossref's public metadata supplies it.
@@ -16,7 +16,7 @@ const feedLabels = server.sources.connectors.labels;
  * issue) is a choice of its own. Copies are dropped after fetching, by their entries (known-feeds.ts).
  */
 
-export type Platform = "wiley" | "tandf" | "sage" | "uchicago" | "berghahn" | "muse" | "sciencedirect" | "ieee" | "iop" | "acm" | "springer" | "mdpi" | "plos" | "frontiers";
+export type Platform = "wiley" | "tandf" | "sage" | "uchicago" | "berghahn" | "muse" | "sciencedirect" | "ieee" | "iop" | "acm" | "springer" | "mdpi" | "plos" | "frontiers" | "science";
 
 /** A journal named by a page address: its platform and the code the feed address is made from. */
 export type JournalRef = { platform: Exclude<Platform, "sciencedirect">; id: string } | { platform: "sciencedirect"; slug: string };
@@ -36,6 +36,7 @@ const PUBLISHER: Record<Platform, string> = {
   mdpi: "MDPI",
   plos: "PLOS",
   frontiers: "Frontiers",
+  science: "AAAS",
 };
 
 /** An ISSN without its hyphen (`15481433`, `0000000X`) when its check digit is right, else null. */
@@ -57,6 +58,26 @@ const ACM_CODE = /^[a-z][a-z0-9]{1,15}$/i;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,60}$/;
 const PLOS_SLUG = /^plos[a-z]{2,20}$/;
 const RESERVED_BERGHAHN = new Set(["www", "api", "static", "assets", "cdn", "mail"]);
+
+/**
+ * The Science family of journals (AAAS): the code its feed addresses take (`jc=`), by the code its addresses use. Each journal's
+ * DOIs start with its own name (`10.1126/sciadv.…`), and each had a host of its own on sciencemag.org before it moved to science.org.
+ */
+const SCIENCE_CODES = new Set(["science", "sciadv", "sciimmunol", "scirobotics", "signaling", "stm"]);
+const SCIENCE_DOI: Record<string, string> = { science: "science", sciadv: "sciadv", sciimmunol: "sciimmunol", scirobotics: "scirobotics", scisignal: "signaling", scitranslmed: "stm" };
+const SCIENCE_OLD_HOSTS: Record<string, string> = { science: "science", advances: "sciadv", immunology: "sciimmunol", robotics: "scirobotics", stke: "signaling", stm: "stm" };
+
+/** True for Science's hosts, the current one and the one it used before. */
+export function isScienceHost(h: string): boolean {
+  return h === "science.org" || h === "www.science.org" || h === "sciencemag.org" || h === "www.sciencemag.org";
+}
+
+/** The Science journal a DOI belongs to (`10.1126/sciadv.adw8641`), or null. */
+export function scienceJournalFromDoi(doi: string): { platform: "science"; id: string } | null {
+  const m = /^10\.1126\/([a-z]+)\./i.exec(doi);
+  const code = m ? SCIENCE_DOI[m[1]!.toLowerCase()] : undefined;
+  return code ? { platform: "science", id: code } : null;
+}
 
 /** The journal code after `/journal/`, `/journals/`, `/toc/` or `/loi/`, the positions these platforms put it in. */
 function codeAfterPrefix(s: string[], prefixes: readonly string[]): string | null {
@@ -136,6 +157,16 @@ export function journalFromUrl(url: URL): JournalRef | null {
     const id = s[at] === "journal" ? (s[at + 1] ?? "") : "";
     return /^\d{1,6}$/.test(id) ? { platform: "muse", id } : null;
   }
+  if (h === "science.org" || h === "www.science.org") {
+    // /journal/<code>, its issues and its issue list. An article (/doi/…) is read from its DOI.
+    const code = (codeAfterPrefix(s, ["journal", "toc", "loi"]) ?? "").toLowerCase();
+    return SCIENCE_CODES.has(code) ? { platform: "science", id: code } : null;
+  }
+  if (h.endsWith(".sciencemag.org")) {
+    // A journal's former host (advances.sciencemag.org): any page of it belongs to that journal.
+    const code = SCIENCE_OLD_HOSTS[h.slice(0, -".sciencemag.org".length)];
+    return code ? { platform: "science", id: code } : null;
+  }
   if (h === "sciencedirect.com" || h === "www.sciencedirect.com") {
     const slug = s[0] === "journal" ? (s[1] ?? "") : "";
     return /^[a-z0-9]+(?:-[a-z0-9]+){0,15}$/.test(slug) ? { platform: "sciencedirect", slug } : null;
@@ -148,7 +179,7 @@ export function journalTitle(feedTitle: string | null | undefined): string | nul
   const t = (feedTitle ?? "")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^(?:Wiley|tandf|Taylor (?:and|&) Francis|Association for Computing Machinery|SAGE Publications(?: (?:Ltd|Inc|India Pvt Ltd)\.?)?|SAGE Journals|The University of Chicago Press|ScienceDirect Publication|Project MUSE\s*®?)\s*:\s*/i, "")
+    .replace(/^(?:AAAS|Wiley|tandf|Taylor (?:and|&) Francis|Association for Computing Machinery|SAGE Publications(?: (?:Ltd|Inc|India Pvt Ltd)\.?)?|SAGE Journals|The University of Chicago Press|ScienceDirect Publication|Project MUSE\s*®?)\s*:\s*/i, "")
     .replace(/\s*:\s*Table of Contents$/i, "")
     .replace(/\s+-\s+(?:Latest (?:Articles|Issues)|latest papers|new TOC)$/i, "")
     .replace(/\s*\|\s*New and Recent Articles$/i, "")
@@ -212,6 +243,11 @@ export function journalFeedsFor(ref: Exclude<JournalRef, { platform: "sciencedir
       return [journalFeed("frontiers", `https://www.frontiersin.org/journals/${ref.id}/rss`)];
     case "berghahn":
       return [journalFeed("berghahn", `https://www.berghahnjournals.com/journalissuetocrss/journals/${ref.id}/${ref.id}-overview.xml`)];
+    case "science": {
+      // Science's First Release (research online before its issue) has its own feed; the other journals' is empty.
+      const main = journalFeed("science", `https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=${ref.id}`);
+      return [main, alsoFeed(main, `https://www.science.org/action/showFeed?type=axatoc&feed=rss&jc=${ref.id}`, feedLabels.earlyArticlesFeed, EARLY_NOTE)];
+    }
     case "muse": {
       const main = journalFeed("muse", `https://muse.jhu.edu/feeds/latest_articles?jid=${ref.id}`);
       return [main, alsoFeed(main, `https://muse.jhu.edu/feeds/latest_issues?jid=${ref.id}`, feedLabels.issuesFeed, ISSUES_NOTE)];
@@ -222,7 +258,24 @@ export function journalFeedsFor(ref: Exclude<JournalRef, { platform: "sciencedir
 /** The plan for a journal page whose address alone gives the feeds; null for others (ScienceDirect needs a lookup). */
 export function planJournal(url: URL): KnownPlan | null {
   const ref = journalFromUrl(url);
-  if (!ref || ref.platform === "sciencedirect") return null;
+  return ref && ref.platform !== "sciencedirect" ? planJournalRef(ref) : null;
+}
+
+/**
+ * Science's news, on its front page, its news page and a news article (`/content/article/…`; before the move, `/news/…` on
+ * sciencemag.org), whose pages refuse automated readers. The front page is the Science journal's too, so its feed comes after.
+ */
+export function planScienceNews(url: URL): KnownPlan | null {
+  if (!isScienceHost(hostOf(url))) return null;
+  const s = segmentsOf(url).map((x) => x.toLowerCase());
+  const front = s.length === 0;
+  if (!front && s[0] !== "news" && !(s[0] === "content" && s[1] === "article")) return null;
+  const news: KnownFeed = { feedUrl: "https://www.science.org/rss/news_current.xml", via: feedLabels.postsFeed, origin: "Science" };
+  return { service: "Science", route: "known:science", feeds: front ? [news, journalFeedsFor({ platform: "science", id: "science" })[0]!] : [news] };
+}
+
+/** The plan for a journal known by its platform and code. */
+export function planJournalRef(ref: Exclude<JournalRef, { platform: "sciencedirect" }>): KnownPlan {
   return { service: PUBLISHER[ref.platform], route: "journal-platform", feeds: journalFeedsFor(ref) };
 }
 
@@ -244,6 +297,8 @@ export function isPublisherHost(h: string): boolean {
     isHostOrSub(h, "berghahnjournals.com") ||
     isHostOrSub(h, "dukeupress.edu") ||
     h === "muse.jhu.edu" ||
+    isScienceHost(h) ||
+    h.endsWith(".sciencemag.org") ||
     h === "www.cambridge.org" ||
     h === "cambridge.org"
   );
@@ -301,7 +356,13 @@ function safeDecode(v: string): string {
 /** The DOI in an article address on a platform whose article pages refuse automated readers (`/doi/full/10.1080/…`). */
 export function doiFromArticleUrl(url: URL): string | null {
   const h = hostOf(url);
-  if (!isHostOrSub(h, "onlinelibrary.wiley.com") && !isHostOrSub(h, "tandfonline.com") && !isHostOrSub(h, "journals.uchicago.edu") && h !== "journals.sagepub.com" && h !== "www.journals.sagepub.com" && h !== "dl.acm.org") return null;
+  if (h === "jstor.org" || h === "www.jstor.org") {
+    // /stable/<number> is the DOI 10.2307/<number>; /stable/10.1086/… carries a DOI of its own. Their PDFs too (/stable/pdf/….pdf).
+    const m = /^\/stable\/(?:pdf\/)?((?:10\.\d{4,9}\/[^?#]+?)|\d{1,12})(?:\.pdf)?$/i.exec(url.pathname);
+    const id = m ? safeDecode(m[1]!) : null;
+    return id ? (/^\d+$/.test(id) ? `10.2307/${id}` : id) : null;
+  }
+  if (!isHostOrSub(h, "onlinelibrary.wiley.com") && !isHostOrSub(h, "tandfonline.com") && !isHostOrSub(h, "journals.uchicago.edu") && h !== "journals.sagepub.com" && h !== "www.journals.sagepub.com" && h !== "dl.acm.org" && h !== "science.org" && h !== "www.science.org") return null;
   const m = /^\/doi\/(?:(?:abs|full|pdf|epdf|pdfdirect|epub|reader|figure|suppl|book)\/)?(10\.\d{4,9}\/[^?#]+)$/i.exec(url.pathname);
   return m ? safeDecode(m[1]!) : null;
 }

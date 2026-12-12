@@ -647,7 +647,8 @@ On the official hosted service (`PURSS_MODE=hosted`):
   phone, within the relay's rate limits. `PURSS_PUSH_RELAY_URL=` turns it off.
 - **Lookups for finding sources.** When no feed is found, a page's address (without query string, and not one
   that looks private) can be asked of Wikidata, an ISSN of Crossref, and a name typed into Add
-  source's search of Wikidata (for websites) and of Apple's podcast directory. Requests to Wikimedia's
+  source's search of Wikidata (for websites) and of Apple's podcast directory. A JSTOR journal page makes the
+  server read JSTOR's public list of its journals, at a fixed address with nothing of the lookup in it. Requests to Wikimedia's
   sites name the project's public site in their User-Agent (`PURSS/0.1 (https://purss.app; feed
   reader)`), as Wikimedia's API rules ask of clients; it names the software, not the installation or a
   person. Every other request sends the generic `PURSS/0.1 (self-hosted feed reader)`.
@@ -692,7 +693,7 @@ Data leaves the server in these cases:
 | What an assistant reads | The assistant's AI provider | The person's switch and grant |
 | Email, Send's included (the sender's name, confirmed address and note, and what was sent) | The administrator's SMTP server, then the recipient's mail provider | The administrator; for Send, the sender |
 | Sign-in | The configured OpenID Connect sign-in provider, which learns that a sign-in happened | The administrator |
-| Lookups when no feed is found, and names typed into Add source's search | Wikidata, Crossref, Apple's podcast directory | Automatic, only as described above; a search only when the person presses *Search* |
+| Lookups when no feed is found, and names typed into Add source's search | Wikidata, Crossref, Apple's podcast directory, JSTOR's journal list | Automatic, only as described above; a search only when the person presses *Search* |
 | Changes to a subscription (hosted) | The billing service | The administrator |
 
 PURSS sends no telemetry. It calls an AI service only when an administrator has set a Smart filter key and someone has turned a filter on.

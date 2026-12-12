@@ -117,8 +117,10 @@ For a web address, the first of these that applies wins:
    the pointer to a YouTube channel, blog or newsletter the person may follow instead. The link
    can still be kept.
 5. **Journal addresses** (and article links, through their DOI) on Wiley, Taylor & Francis,
-   Chicago, Berghahn, Project MUSE and ScienceDirect, whose pages turn automated requests away
-   but whose feeds answer at addresses made from the journal's code or ISSN (`journals.ts`).
+   Chicago, Berghahn, Project MUSE, ScienceDirect and Science, whose pages turn automated requests away
+   but whose feeds answer at addresses made from the journal's code or ISSN (`journals.ts`), and
+   Science's news pages, whose feed is Science's news feed. A JSTOR journal page or article link
+   (`jstor.ts`), whose journal is found through JSTOR's title list or the article's DOI.
 6. **Known feed patterns** (`known-feeds.ts`, `services.ts`): a
    GitHub repository or account, an Apple Podcasts show (through Apple's public lookup), a
    Substack, Medium, Tumblr, Blogger, WordPress.com, Vimeo or Pinterest address, a Steam game,
@@ -583,8 +585,8 @@ accounts that switched off embedding cannot be followed.
 
 ## Journals and Crossref
 
-Wiley, Taylor & Francis, the University of Chicago Press, Berghahn, Project MUSE and
-ScienceDirect turn automated requests away, but each journal's feed answers at an address made
+Wiley, Taylor & Francis, the University of Chicago Press, Berghahn, Project MUSE,
+ScienceDirect and Science turn automated requests away, but each journal's feed answers at an address made
 from the journal's code or ISSN. A pasted journal or issue page is turned into that address
 without opening the page, and the feed is fetched and checked like any other. A DOI or an ISSN is
 looked up in Crossref, which names the journal, its publisher and its ISSNs; for a publisher whose
@@ -594,6 +596,25 @@ feeds are separate choices only when they carry different articles (Wiley's *mos
 University Press refuses automated requests and its feed addresses cannot be made from a page
 address: link lookup finds its journals in Crossref by the name in the address, and says how to copy
 the RSS link from the journal's issue page when Crossref does not know it.
+
+**Science** (AAAS) has six journals (*Science*, *Science Advances*, *Science Immunology*, *Science
+Robotics*, *Science Signaling*, *Science Translational Medicine*). A journal is known from its
+page on science.org (`/journal/<code>`, `/toc/<code>/…`, `/loi/<code>`), from the host it had on
+sciencemag.org (`advances.sciencemag.org`), and from an article's DOI, whose first word names the
+journal (`10.1126/sciadv.…`, also in `science.org/doi/…`); its feed is the journal's table of
+contents, and *Science*'s First Release (research online before its issue) is a choice of its own.
+Science's news pages (`/news`, an article under `/content/article/…`, and `/news/…` on
+sciencemag.org) get Science's news feed; the front page offers the news and the *Science* journal.
+
+**JSTOR** publishes no feeds and answers automated readers with a challenge. A journal page
+(`jstor.org/journal/<code>`) carries only JSTOR's own code for the journal: link lookup reads JSTOR's
+public title list (`/kbart/collections/all-archive-titles`, about 2.5 MB, kept in memory for a day;
+nothing of the lookup is sent with it) for the journal's ISSNs and publisher, offers the publisher's
+ISSN-made feed (Wiley, Elsevier) when there is one and the journal's Crossref choice. An article
+link (`jstor.org/stable/<number>`, its PDF) is the DOI `10.2307/<number>`, and one that carries a
+DOI of its own (`/stable/10.1086/…`) is that DOI; either is looked up like a pasted DOI. Not every
+JSTOR article number is a registered DOI; one Crossref doesn't know leaves the page to be searched
+like any other.
 
 **Crossref** is the open registry where publishers register each article's DOI. It is offered as one
 more choice for a journal, after the journal's own feeds, on every installation (it needs the
