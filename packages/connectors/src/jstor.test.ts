@@ -38,6 +38,7 @@ test("a JSTOR journal page: its articles through Crossref, from the ISSNs JSTOR'
   const d = ok(await lookupLink(page, { fetch, bridge, now: NOW }));
   assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl]), [["The Journal of American Folklore", "bridge:crossref/00218715"]]);
   assert.deepEqual(asked, ["crossref/00218715"]);
+  assert.deepEqual(calls, [JSTOR_TITLES_URL, page], "JSTOR has no feeds: none of its usual addresses is guessed at");
   // The list is read once, and kept for the next lookup.
   await lookupLink("https://www.jstor.org/journal/ameranth", { fetch, bridge, now: NOW });
   assert.equal(calls.filter((u) => u === JSTOR_TITLES_URL).length, 1);

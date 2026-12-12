@@ -270,7 +270,7 @@ export function planScienceNews(url: URL): KnownPlan | null {
   const s = segmentsOf(url).map((x) => x.toLowerCase());
   const front = s.length === 0;
   if (!front && s[0] !== "news" && !(s[0] === "content" && s[1] === "article")) return null;
-  const news: KnownFeed = { feedUrl: "https://www.science.org/rss/news_current.xml", via: feedLabels.postsFeed, origin: "Science" };
+  const news: KnownFeed = { feedUrl: "https://www.science.org/rss/news_current.xml", via: feedLabels.postsFeed, origin: "Science", ...(front ? { lead: true } : {}) };
   return { service: "Science", route: "known:science", feeds: front ? [news, journalFeedsFor({ platform: "science", id: "science" })[0]!] : [news] };
 }
 
@@ -298,6 +298,8 @@ export function isPublisherHost(h: string): boolean {
     isHostOrSub(h, "dukeupress.edu") ||
     h === "muse.jhu.edu" ||
     isScienceHost(h) ||
+    h === "jstor.org" ||
+    h === "www.jstor.org" ||
     h.endsWith(".sciencemag.org") ||
     h === "www.cambridge.org" ||
     h === "cambridge.org"

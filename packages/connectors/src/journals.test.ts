@@ -198,6 +198,13 @@ test("Science: First Release is the Science journal's second feed; news pages ge
   });
   const d = ok(await lookupLink("https://www.science.org/journal/science", { fetch, now: NOW }));
   assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.via]), [["Science", toc, copy.labels.articlesFeed], ["Science", first, copy.labels.earlyArticlesFeed]]);
+
+  // The front page is Science's news first, chosen, with the journal after it; where one choice fits, the news.
+  const front = stub({ "https://www.science.org/": forbidden("https://www.science.org/"), [news]: feed(news, "Latest News from Science Magazine"), [toc]: rdfFeed(toc, "AAAS: Science: Table of Contents") });
+  const home = ok(await lookupLink("https://www.science.org/", { fetch: front.fetch, now: NOW }));
+  assert.deepEqual(home.candidates.map((c) => [c.feedUrl, c.matchesPage ?? false]), [[news, true], [toc, false]]);
+  const one = ok(await lookupLink("https://www.science.org/", { fetch: front.fetch, now: NOW, maxCandidates: 1 }));
+  assert.deepEqual(one.candidates.map((c) => c.feedUrl), [news]);
 });
 
 test("journal pages are told from other pages of a publisher's site", () => {
