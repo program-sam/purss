@@ -76,7 +76,8 @@ type Look = { fontSize: string; color: string; background: string; linkColor: st
 
 /** The bar is in reach and on top, and (against the page without custom CSS) looks as it does there. Returns how it looks. */
 async function barIsWhole(p: Page, what: string, baselines: Look[]): Promise<Look> {
-  await p.evaluate(() => document.querySelector(".purss-bar")!.scrollIntoView({ block: "end" }));
+  // As a reader would: pan as far right as the page goes, then scroll to the bottom.
+  await p.evaluate(() => { scrollTo(1e9, 0); scrollTo(scrollX, 1e9); });
   const bar = await p.evaluate(() => {
     const el = document.querySelector(".purss-bar")!;
     const r = el.getBoundingClientRect();
@@ -147,8 +148,11 @@ await journey("Published page custom CSS", async () => {
   step("and nothing outside it");
   await p.setViewportSize({ width: 390, height: 800 });
   await p.setContent(page(null, 1, () => `https://example.test/${"q".repeat(170)}`));
-  assert.ok(await p.evaluate(() => document.querySelector("h2 a")!.getBoundingClientRect().right <= document.documentElement.scrollWidth + 1), "a long title can be scrolled to its end");
-  step("a title wider than the phone still scrolls into view");
+  assert.ok(await p.evaluate(() => document.querySelector("h2 a")!.getBoundingClientRect().right <= innerWidth), "a long title wraps to fit");
+  await barIsWhole(p, "a long title on a phone", []);
+  await p.setContent(page(":scope{width:4000px}"));
+  await barIsWhole(p, "a page wider than the phone", []);
+  step("on a phone a long title wraps, and a page wider than it doesn't scroll the bar away sideways");
 }, async () => {
   if (process.exitCode) await failureShot(current, "published");
   await browser?.close();
