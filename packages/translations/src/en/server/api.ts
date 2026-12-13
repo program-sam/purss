@@ -626,7 +626,7 @@ export default {
     <h1>${title}</h1>
     <p class="by">Published by ${curator}</p>
     ${description}
-    <div class="acts"><a class="btn primary sm follow" href="${follow}" title="Get what ${curator} adds next, in your PURSS or any feed reader">Follow</a><a class="feed" href="${feed}">Feed</a></div>
+    <div class="acts"><a class="btn primary sm" href="${follow}" title="Get what ${curator} adds next, in your PURSS or any feed reader">Follow</a><a class="feed" href="${feed}">Feed</a></div>
     </header>
     <main id="main">
     ${list}

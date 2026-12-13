@@ -19,6 +19,7 @@ const JOURNEYS = [
   { name: "send", realStack: false, minutes: 20 },
   { name: "google", realStack: false, minutes: 15 },
   { name: "extension", realStack: false, minutes: 15 },
+  { name: "published", realStack: false, minutes: 5 },
 ];
 
 /** Which journeys the arguments ask for; says what is wrong with them when nothing can run. */

@@ -3,7 +3,7 @@ import { server } from "@purss/translations/server";
 
 /*
  * A published page's stylesheet: the page's own rules, the curator's custom CSS, and the locked rules that keep the PURSS bar at
- * the bottom (who published it, where it was made, how to report it) and the Follow button whole, whatever the custom CSS says.
+ * the bottom (who published it, where it was made, how to report it) whole, whatever the custom CSS says.
  *
  * The three sit in cascade layers declared `locked, page, curator`. For ordinary rules a later layer wins, so custom CSS overrides
  * the page's; for !important rules the earliest layer wins, so the locked rules, all !important, beat any custom rule, !important or
@@ -56,7 +56,8 @@ const MARK_PATH = "M9.35 4.7a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM11.65 4.7a1.5 
 export const MARK = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#1260ba"/><path transform="translate(12 12) scale(.78) translate(-12 -12)" d="${MARK_PATH}" fill="#fff"/></svg>`;
 
 // Fixed colours, not the page's variables: custom CSS can redefine those.
-const LOCKED = `html,body{display:block!important;visibility:visible!important;opacity:1!important;filter:none!important;transform:none!important;clip-path:none!important;mask:none!important;zoom:1!important;height:auto!important;max-height:none!important;overflow:visible!important;content-visibility:visible!important}
+// The page's root boxes keep their place, size and shape, so the bar after the page's content is always where the page ends.
+const LOCKED = `html,body{display:block!important;visibility:visible!important;opacity:1!important;filter:none!important;transform:none!important;scale:none!important;rotate:none!important;translate:none!important;perspective:none!important;clip-path:none!important;mask:none!important;zoom:1!important;position:static!important;float:none!important;margin:0!important;padding:0!important;border:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;content-visibility:visible!important;columns:auto!important}
 html::before,html::after,body::before,body::after{content:none!important;display:none!important}
 .purss-bar{all:revert!important;display:block!important;position:relative!important;z-index:2147483647!important;margin:0!important;padding:1.25rem 1rem 2.5rem!important;border-top:1px solid hsl(212 24% 89%)!important;background:hsl(212 30% 99%)!important;color:hsl(212 14% 39%)!important;font:14px/1.55 "Nunito",ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif!important;text-align:center!important}
 .purss-bar :not(svg *),.purss-bar :not(svg *)::before,.purss-bar :not(svg *)::after,.purss-bar::before,.purss-bar::after{all:revert!important;font:inherit!important;color:inherit!important}
@@ -66,8 +67,7 @@ html::before,html::after,body::before,body::after{content:none!important;display
 .purss-bar svg *{display:inline!important;visibility:visible!important;opacity:1!important;stroke:none!important;filter:none!important;clip-path:none!important;mask:none!important}
 .purss-bar rect{fill:#1260ba!important;x:0!important;y:0!important;width:24px!important;height:24px!important;rx:6px!important;transform:none!important}
 .purss-bar path{fill:#fff!important;transform:translate(12px,12px) scale(.78) translate(-12px,-12px)!important;d:path("${MARK_PATH}")!important}
-@media (prefers-color-scheme:dark){.purss-bar{border-top-color:hsl(212 12% 21%)!important;background:hsl(212 16% 11%)!important;color:hsl(212 10% 65%)!important}.purss-bar a{color:hsl(212 92% 79%)!important}}
-.acts,.acts .follow{visibility:visible!important;opacity:1!important}.acts .follow{display:inline-block!important}`;
+@media (prefers-color-scheme:dark){.purss-bar{border-top-color:hsl(212 12% 21%)!important;background:hsl(212 16% 11%)!important;color:hsl(212 10% 65%)!important}.purss-bar a{color:hsl(212 92% 79%)!important}}`;
 
 /** The stylesheet of a published page: its own rules, then the curator's CSS when it can be used, under the locked rules. */
 export function publicationStyle(pageCss: string, customCss: string | null): string {

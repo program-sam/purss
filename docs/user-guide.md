@@ -1317,7 +1317,7 @@ Each card names its source with the source's icon. A list shows no pictures.
 **Custom CSS** is added after the page's own styles, so it can change colours, fonts, spacing and layout.
 It can't load anything (no `url(…)`, `@import` or web fonts), can't use `</` or `\`, and its brackets must pair
 up; Save says what to change if not. The bar at the bottom of the page (who published it, Made with PURSS and
-**Report this page**) and the Follow button stay as they are whatever the CSS says.
+**Report this page**) stays as it is whatever the CSS says.
 
 **Public notes.** Under **Publish → Public notes…**, add a note to any item on the page to say why it
 is worth reading. It shows under the item on the page and in the feed, next to the name you chose;

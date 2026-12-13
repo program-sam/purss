@@ -2,8 +2,8 @@
 
 `npm run test:e2e` builds the web app and the extension and runs `tests/acceptance/all.ts`: every journey in this folder, one after
 the other, each in a process of its own, in this order: `run` (the core journey), `offline`, `home`, `rtl`, `connect`, `oauth`,
-`media`, `eink`, `email`, `send`, `google`, `extension`. It goes on after a journey fails, lists how each ended, and exits non-zero if
-any did not pass; a journey that hangs is stopped at its limit (15 to 30 minutes). `--hermetic` leaves out the core journey, which
+`media`, `eink`, `email`, `send`, `google`, `extension`, `published`. It goes on after a journey fails, lists how each ended, and exits non-zero if
+any did not pass; a journey that hangs is stopped at its limit (5 to 30 minutes). `--hermetic` leaves out the core journey, which
 needs podman and network, and `--only offline,home` runs just those; CI runs `--hermetic` before it deploys. `support.ts` holds what
 the journeys share: free ports, a throwaway directory, the API as a child process, waits for a condition, signing in on the sign-in
 page and the failure screenshot.
@@ -198,3 +198,11 @@ ticket and the system browser, whose page changes nothing: only the code it send
 verifier, does (a wrong verifier or a second try fails). The app also links a second sign-in provider account that way, and
 a refusal in the app's browser is a plain page that leads back to the app. It checks Google's button (white, its inline G, no remote image) and that nothing loads
 from outside PURSS and the issuer, and saves screenshots to `.output/google-signin/`.
+
+## Published page custom CSS
+
+`node tests/acceptance/published.ts` (no build needed) renders a published page in-process with the locked rules and, in Chromium,
+gives it custom CSS that the check accepts but that tries to hide, move, cover, shrink or repaint the PURSS bar (`display`, `scale`,
+`translate`, positioning, margins, zero heights, `zoom`, overlays from `body::after`, `.wrap` and `main::after`, the mark's shapes,
+colours matching the page). Each time the bar ends the page in reach, nothing covers its report link, and its size, colours and mark
+are those of the page without custom CSS; the rest of the page still takes the curator's CSS.
