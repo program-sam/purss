@@ -32,6 +32,8 @@ const PAYLOADS = [
   "html{visibility:hidden;cursor:none;user-select:none;text-shadow:0 0 0 #fff;line-height:0}",
   ".purss-bar path,.purss-bar rect{fill-opacity:0;opacity:0;scale:0;visibility:hidden}.purss-bar svg{scale:0;opacity:0}",
   "html{font-size:1000px}",
+  "html{background:white}body{mix-blend-mode:lighten}",
+  "html{scroll-snap-type:y mandatory}header{scroll-snap-align:start}",
 ] as const;
 
 function page(custom: string | null): string {
