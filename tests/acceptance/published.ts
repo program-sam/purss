@@ -26,6 +26,10 @@ const PAYLOADS = [
   "main::after{content:\"\";position:fixed;inset:0;background:#fff;z-index:2147483647}",
   ".purss-bar rect{fill:#fff}.purss-bar path{d:path(\"\");transform:scale(0)}.purss-bar svg{width:0;display:none}",
   "body{background:hsl(212 30% 99%);color:hsl(212 30% 99%)}.purss-bar a{color:hsl(212 30% 99%)}",
+  "body{contain:strict}",
+  "html{container-type:size;contain:size layout paint}body{container-type:size}",
+  "body{text-indent:-100000px;pointer-events:none;-webkit-text-fill-color:transparent;letter-spacing:-20px;word-spacing:-100px}",
+  "html{visibility:hidden;cursor:none;user-select:none;text-shadow:0 0 0 #fff;line-height:0}",
 ] as const;
 
 function page(custom: string | null): string {
@@ -39,7 +43,7 @@ function page(custom: string | null): string {
   });
 }
 
-type Look = { fontSize: string; color: string; background: string; linkColor: string; mark: number[]; fill: string; path: number };
+type Look = { fontSize: string; color: string; background: string; linkColor: string; mark: number[]; fill: string; path: number; text: string[] };
 
 /** The bar is in reach and on top, and (against the page without custom CSS) looks as it does there. Returns how it looks. */
 async function barIsWhole(p: Page, what: string, baseline: Look | null): Promise<Look> {
@@ -57,12 +61,13 @@ async function barIsWhole(p: Page, what: string, baseline: Look | null): Promise
       fontSize: s.fontSize, color: s.color, background: s.backgroundColor, linkColor: getComputedStyle(link).color,
       mark: [mark.width, mark.height], fill: getComputedStyle(el.querySelector("rect")!).fill,
       path: getComputedStyle(el.querySelector("path")!).getPropertyValue("d").length,
+      text: (() => { const ls = getComputedStyle(link); return [ls.getPropertyValue("-webkit-text-fill-color"), ls.pointerEvents, ls.textIndent, ls.letterSpacing, ls.wordSpacing, ls.visibility, ls.textShadow, ls.lineHeight]; })(),
     };
   });
   const [left, top, width, height] = bar.rect as [number, number, number, number];
   assert.ok(width >= bar.view[0]! - 1 && left > -1 && height >= 60 && top >= -1 && top + height <= bar.view[1]! + 1, `${what}: the bar fills the width at the end of the page, in view (${JSON.stringify(bar)})`);
   assert.ok(bar.onTop, `${what}: nothing covers the report link`);
-  const look: Look = { fontSize: bar.fontSize, color: bar.color, background: bar.background, linkColor: bar.linkColor, mark: bar.mark, fill: bar.fill, path: bar.path };
+  const look: Look = { fontSize: bar.fontSize, color: bar.color, background: bar.background, linkColor: bar.linkColor, mark: bar.mark, fill: bar.fill, path: bar.path, text: bar.text };
   if (baseline) assert.deepEqual(look, baseline, `${what}: the bar's size, colours and mark are its own`);
   else {
     assert.equal(look.fontSize, "14px");
