@@ -51,6 +51,8 @@ export function publicationsRouter(): Router<Ctx> {
 }
 
 const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** A cards page shows its items' pictures, from their publishers over https, and its sources' icons, written into the page. */
+const CARDS_CSP = PAGE_CSP.replace("default-src 'none'", "default-src 'none'; img-src https: data:");
 /** The report form posts to itself; nothing else on these pages submits anything. */
 const FORM_CSP = PAGE_CSP.replace("form-action 'none'", "form-action 'self'");
 const NOT_FOUND_PAGE = server.api.publicationsRoute.notFoundPage;
@@ -65,9 +67,9 @@ function notFoundPage(res: ServerResponse, kind: "html" | "feed"): void {
 }
 
 /** A cacheable public response. Unless the curator let search engines list the page, the header asks them not to. */
-function send(res: ServerResponse, ifNoneMatch: string | undefined, body: string, type: string, indexable = false): void {
+function send(res: ServerResponse, ifNoneMatch: string | undefined, body: string, type: string, indexable = false, csp = PAGE_CSP): void {
   const etag = `W/"${createHash("sha256").update(body).digest("hex").slice(0, 24)}"`;
-  const headers: Record<string, string> = { "content-type": type, "cache-control": "public, max-age=60", etag, "content-security-policy": PAGE_CSP };
+  const headers: Record<string, string> = { "content-type": type, "cache-control": "public, max-age=60", etag, "content-security-policy": csp };
   if (!indexable) headers["x-robots-tag"] = "noindex, nofollow";
   if (ifNoneMatch === etag) { res.writeHead(304, headers); res.end(); return; }
   res.writeHead(200, { ...headers, "content-length": Buffer.byteLength(body) });
@@ -114,7 +116,7 @@ export function publicPagesRouter(): Router<Ctx> {
       limitPublicRead(clientAddress(req.raw, ctx.app.config.trustProxy));
       const pub = findPublished(ctx.app, req.params.slug!);
       if (!pub) { notFoundPage(res, "html"); return undefined; }
-      send(res, req.raw.headers["if-none-match"], renderPage(ctx.app, pub, pub.items), "text/html; charset=utf-8", pub.listed);
+      send(res, req.raw.headers["if-none-match"], renderPage(ctx.app, pub, pub.items), "text/html; charset=utf-8", pub.listed, pub.layout === "cards" ? CARDS_CSP : PAGE_CSP);
       return undefined;
     });
     r.on(method, "/p/:slug/feed.atom", (req, ctx, res) => {

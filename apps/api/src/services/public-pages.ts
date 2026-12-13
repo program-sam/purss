@@ -12,7 +12,7 @@ import { server } from "@purss/translations/server";
 
 export const PRODUCT_NAME = "PURSS";
 
-const CSS = `:root{color-scheme:light dark;--bg:hsl(212 30% 99%);--surface:#fff;--line:hsl(212 24% 89%);--ink:hsl(212 38% 12%);--ink2:hsl(212 20% 29%);--ink3:hsl(212 14% 39%);--accent:hsl(212 82% 40%);--accent-ink:hsl(212 72% 29%);--tint:hsl(212 100% 97.5%);--tint-bd:hsl(212 55% 82%);--sky-top:hsl(212 88% 81%);--sky-mid:hsl(212 92% 91%);--warn:hsl(0 62% 38%)}
+export const CSS = `:root{color-scheme:light dark;--bg:hsl(212 30% 99%);--surface:#fff;--line:hsl(212 24% 89%);--ink:hsl(212 38% 12%);--ink2:hsl(212 20% 29%);--ink3:hsl(212 14% 39%);--accent:hsl(212 82% 40%);--accent-ink:hsl(212 72% 29%);--tint:hsl(212 100% 97.5%);--tint-bd:hsl(212 55% 82%);--sky-top:hsl(212 88% 81%);--sky-mid:hsl(212 92% 91%);--warn:hsl(0 62% 38%)}
 @media (prefers-color-scheme:dark){:root{--bg:hsl(212 16% 11%);--surface:hsl(212 14% 14.5%);--line:hsl(212 12% 21%);--ink:hsl(212 25% 94%);--ink2:hsl(212 14% 77%);--ink3:hsl(212 10% 65%);--accent:hsl(212 82% 62%);--accent-ink:hsl(212 92% 79%);--tint:hsl(212 28% 17%);--tint-bd:hsl(212 28% 33%);--sky-top:hsl(212 46% 24%);--sky-mid:hsl(212 32% 17%);--warn:hsl(0 80% 75%)}}
 *{box-sizing:border-box}body{margin:0;font:16px/1.55 "Nunito",ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif;color:var(--ink);background:linear-gradient(var(--sky-top),var(--sky-mid) 220px,var(--bg) 420px) no-repeat var(--bg)}
 a{color:var(--accent-ink)}a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
@@ -35,7 +35,7 @@ textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(-
 .hint{color:var(--ink3);font-size:.9rem;margin:.25rem 0 1rem}.err{color:var(--warn);font-weight:700}`;
 
 /** A public page: no scripts, no outside requests. Unless `indexable`, search engines are asked to stay away. */
-export function pageShell(o: { title: string; indexable: boolean; head?: string; body: string }): string {
+export function pageShell(o: { title: string; indexable: boolean; head?: string; body: string; style?: string; after?: string }): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -43,13 +43,13 @@ export function pageShell(o: { title: string; indexable: boolean; head?: string;
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(o.title)}</title>
 ${o.indexable ? "" : `<meta name="robots" content="noindex, nofollow">\n`}<meta name="referrer" content="no-referrer">
-${o.head ?? ""}<style>${CSS}</style>
+${o.head ?? ""}<style>${o.style ?? CSS}</style>
 </head>
 <body>
 <div class="wrap">
 ${o.body}
 </div>
-</body>
+${o.after ?? ""}</body>
 </html>
 `;
 }

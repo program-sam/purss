@@ -1287,13 +1287,15 @@ Anyone with the link can read it without an account, and follow it to get what y
 hosted installations publishing is part of More; a self-hosted PURSS always has it.
 
 1. Choose the name to show on the page (a pseudonym is fine; it is never taken from your
-   account), an optional description, and whether search engines may list the page (off unless
-   you turn it on).
+   account), an optional description, whether search engines may list the page (off unless
+   you turn it on), and its **Layout**: a **List** of the items, or **Cards** like the Cards view, with each
+   item's picture. Under **Advanced**, **Custom CSS** restyles the page your own way (below).
 2. **Review** what visitors will see, the exact page, and what of yours becomes public: publishing a
    basket shows everything you keep in it from then on, kept links show with the
    title you gave them, and your public notes show with your name. Then confirm and **Publish**.
 
-The page shows each item's title, link, a short summary, source name and date, newest first (for a
+The page shows each item's title, link, a short summary, source name and date (on cards also its picture, its length for a
+video or episode, and its source's icon), newest first (for a
 basket: most recently kept first), up to 200 items, and its feed the newest 100. Items from private
 sources and links that carry a key never show. A collection's page leaves out what its list leaves out: Ignored items, which include the
 backlog of a source you followed from now ([Sources](#sources)), are not on it, unless you move a
@@ -1307,6 +1309,16 @@ states, New, opened, readable copy). If you change its rules that way later, its
 until you change them back. A text rule on a published page matches the items' own text only, never
 your notes and highlights. Rules on baskets are allowed; the review says the page then shows what
 you keep.
+
+**Cards** show an item's own picture as its publisher serves it over https, loaded by visitors' browsers
+from the publisher's site; an episode shows its show's art, and a text-only item leads with its summary.
+Each card names its source with the source's icon. A list shows no pictures.
+
+**Custom CSS** styles the page's content area (its title, buttons and items) after the page's own styles, so it
+can change their colours, fonts, spacing and layout; the page's background around them stays as it is.
+It can't load anything (no `url(…)`, `@import` or web fonts), can't use `</` or `\`, and its brackets must pair
+up; Save says what to change if not. The bar at the bottom of the page (who published it, Made with PURSS and
+**Report this page**) is outside that area.
 
 **Public notes.** Under **Publish → Public notes…**, add a note to any item on the page to say why it
 is worth reading. It shows under the item on the page and in the feed, next to the name you chose;

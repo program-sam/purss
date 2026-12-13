@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { ANNOTATION_BODY_MAX, ANNOTATION_CONTEXT_MAX, ANNOTATION_QUOTE_MAX, ITEM_KINDS, SEND_CARDS_MAX, SEND_PEOPLE_MAX, WORKFLOW_STATES, aiFilterRuleSchema, basicFilterRuleSchema, sendCardContentSchema } from "@purss/domain";
+import { ANNOTATION_BODY_MAX, ANNOTATION_CONTEXT_MAX, ANNOTATION_QUOTE_MAX, ITEM_KINDS, MAX_CUSTOM_CSS, PUBLICATION_LAYOUTS, SEND_CARDS_MAX, SEND_PEOPLE_MAX, WORKFLOW_STATES, aiFilterRuleSchema, basicFilterRuleSchema, sendCardContentSchema } from "@purss/domain";
 import { server } from "@purss/translations/server";
 
 /*
@@ -31,7 +31,7 @@ import { server } from "@purss/translations/server";
  *   itemReminders    the days set with "Remind me" on kept items (item, day "YYYY-MM-DD", note); written
  *                    only when there are any
  *   publications     publishing settings of baskets and collections (target, name shown, description,
- *                    search listing) with their public notes; written only when there are any; an
+ *                    search listing, layout, custom CSS) with their public notes; written only when there are any; an
  *                    import never publishes anything; a file may name this section `shares`, which is
  *                    read as `publications`
  *   sendPeople       the addresses the person sent to with Send, to suggest again (address, last time); written only
@@ -188,6 +188,8 @@ const publicationSchema = z.object({
   curatorName: text(60),
   description: text(500).nullable().default(null),
   listed: z.boolean().default(false),
+  layout: z.enum(PUBLICATION_LAYOUTS).default("list"),
+  customCss: text(MAX_CUSTOM_CSS).nullable().default(null),
   notes: z.array(z.object({ itemId: id, note: text(600) })).max(100_000).default([]),
 });
 

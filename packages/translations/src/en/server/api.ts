@@ -587,12 +587,11 @@ export default {
       thatReminder: "That reminder",
     },
     publications: {
-      statementIntro: "Publishing makes this page and its feed readable by anyone who has the link, with no sign-in, and it keeps showing what you add from now on. ",
-      statementListed: "You chose to let search engines list it, so people can also find it by searching. ",
-      statementNotListed: "Search engines are asked not to index it, but that is a request, not access control. ",
-      statementOutro: "You can pause or stop publishing at any time, but copies that people or feed readers have already fetched, cached or kept can't be recalled.",
-      listingStatement: "Search engines may list this page from their next visit, so people can find it by searching. Turning it off later asks them to drop it, but they decide when.",
-      revocationNotice: "The page and feed no longer show. Copies that were already fetched, cached or kept by others can't be recalled.",
+      statementIntro: "Anyone with the link can read the page and its feed. ",
+      statementListed: "Search engines may list it.",
+      statementNotListed: "Search engines are asked not to list it.",
+      listingStatement: "Search engines may list this page from their next visit. Turning this off later asks them to drop it.",
+      revocationNotice: "The page and feed no longer show.",
       takenDownHosted: "PURSS took this page down after a report, so it can't be published again. The reason is shown above.",
       takenDownAdministrator: "An administrator took this page down after a report, so it can't be published again. The reason is shown above.",
       moreOnly: "Publishing a basket or collection as a public page is part of More and Even More.",
@@ -600,12 +599,18 @@ export default {
       usesReadingState: "This filter collection uses your reading state (such as To read, New, opened or saved text), so publishing it would show what you read. Change its rules to publish it.",
       thatPublishedPage: "That published page",
       thatItemOnPage: "That item on this published page",
-      notePublic: "This page is public, so the note shows on it and in its feed now.",
-      basketShows: (name: string) => `Everything you keep in “${name}” shows on the page, including what you add later.`,
-      collectionUsesBaskets: "This collection's rules use your baskets, so the page shows which items you keep.",
-      newItemsShow: "New items from its sources show on the page as they arrive.",
-      ownLinksPublic: (own: number) => `${own === 1 ? "1 link you saved yourself" : `${own} links you saved yourself`} (not from a feed) will be public, with the title you gave ${own === 1 ? "it" : "them"}.`,
-      publicNotesShow: (notes: number) => `${notes === 1 ? "1 public note" : `${notes} public notes`} you wrote for this page will show, with the name you chose.`,
+      notePublic: "Public now, on the page and in its feed.",
+      basketShows: (name: string) => `Everything you keep in “${name}”, now and later`,
+      collectionUsesBaskets: "Which items you keep: its rules use your baskets",
+      newItemsShow: "New items from its sources, as they arrive",
+      ownLinksPublic: (own: number) => `${own === 1 ? "1 link" : `${own} links`} you saved yourself, with your titles`,
+      publicNotesShow: (notes: number) => `${notes === 1 ? "1 public note" : `${notes} public notes`}, under your name`,
+      cssTooLong: (max: number) => `Custom CSS can be at most ${max.toLocaleString("en")} characters.`,
+      cssCantContain: "Custom CSS can't contain </ or \\.",
+      cssCommentOpen: "Custom CSS has a comment that isn't closed.",
+      cssStringOpen: "Custom CSS has a quoted text that isn't closed.",
+      cssBrackets: "Custom CSS has brackets that don't pair up.",
+      cssCantLoad: (found: string) => `Custom CSS can't load anything: remove “${found}”.`,
       noLongerExists: "This basket or collection no longer exists.",
       reviewVisitors: "Please review what visitors will see and confirm again.",
       settingsChanged: "The publishing settings changed since you reviewed them. Please review again.",
@@ -615,8 +620,8 @@ export default {
       stopped: "Stopped.",
       nothingHereYet: "<p class=\"empty\">Nothing here yet.</p>",
       pageTitle: (title: string, curator: string) => `${title} · published by ${curator}`,
-      madeWith: (home: string, name: string) => `Made with <a href="${home}">${name}</a>: publish your own baskets and collections as a page and a feed. · `,
-      pageBody: (title: string, curator: string, description: string, follow: string, feed: string, list: string, home: string, report: string) => `<header>
+      madeWith: (home: string, mark: string, name: string) => `${mark}Made with <a href="${home}">${name}</a>: publish your own baskets and collections as a page and a feed. · `,
+      pageBody: (title: string, curator: string, description: string, follow: string, feed: string, list: string) => `<header>
     <h1>${title}</h1>
     <p class="by">Published by ${curator}</p>
     ${description}
@@ -624,8 +629,8 @@ export default {
     </header>
     <main id="main">
     ${list}
-    </main>
-    <footer>
+    </main>`,
+      pageFooter: (curator: string, home: string, report: string) => `<footer class="purss-bar">
     <p>These are links published by ${curator}. The articles belong to their authors and sites.</p>
     <p>${home}<a href="${report}">Report this page</a></p>
     </footer>`,
