@@ -55,6 +55,10 @@ const PAYLOADS = [
   ":scope{display:contents}.wrap{grid-row:9;margin-bottom:-100000px}",
   ":scope{position:absolute;inset:auto 0 -100000px 0;height:200000px;background:#fff;z-index:2147483647}",
   ":scope{height:100000px}",
+  ":scope{height:1e9px}",
+  "li{padding-bottom:1e9px}",
+  ".wrap::after{content:\"\";position:absolute;top:1e9px;height:10px;width:10px}",
+  "article{transform:translateY(1e9px)}",
 ] as const;
 
 function page(custom: string | null, items = 12): string {

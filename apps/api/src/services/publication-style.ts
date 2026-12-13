@@ -7,7 +7,8 @@ import { server } from "@purss/translations/server";
  *
  * Custom CSS styles the page above the bar: it sits in `@scope (.page)`, the box that fills the screen above the bar, so its rules
  * reach that box (its background too) and what is in it, never the page's root boxes or the bar after it. The box sits in one of
- * the page's own, which no margin of the box can shrink below nothing, so the bar always comes after it. The three sit in cascade
+ * the page's own (.screen), which no margin of the box can shrink below nothing and which clips it at a million pixels, well short of
+ * the height browsers stop scrolling at, so the bar always comes after it, in reach. The three sit in cascade
  * layers declared `locked, page, curator`: a later layer wins for ordinary rules, so custom CSS overrides the page's; the earliest
  * wins for !important ones, so the bar's locked rules are a second guard. Custom CSS can't leave its scope or layer (its braces must
  * balance, outside strings and comments) and can't load anything: the page's Content-Security-Policy allows no fonts or styles from
@@ -50,7 +51,10 @@ export function checkCss(css: string): string | null {
   }
   if (open.length) return t.cssBrackets;
   const loads = /\b(?:url|image-set|image|cross-fade|element|src|expression)\s*\(|@(?:import|font-face|namespace|charset)\b|-moz-binding|behavior\s*:/i.exec(plain);
-  return loads ? t.cssCantLoad(loads[0]) : null;
+  if (loads) return t.cssCantLoad(loads[0]);
+  // These reach past the page's scope: @property re-registers the page's own variables, @page adds to every printed page.
+  const global = /@(?:property|page)\b/i.exec(plain);
+  return global ? t.cssCantUse(global[0]) : null;
 }
 
 const MARK_PATH = "M9.35 4.7a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM11.65 4.7a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM4.29 7Q12 4.35 19.71 7a.95.95 0 0 1-.62 1.8Q12 6.25 4.91 8.8a.95.95 0 0 1-.62-1.8zM5.2 9.6Q12 7.9 18.8 9.6L20.5 15.4Q21.2 20.4 16 20.6H8Q2.8 20.4 3.5 15.4z";

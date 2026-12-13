@@ -89,6 +89,9 @@ export const APPS_RELEASE_MANIFEST = desktopDownloadUrl("latest.json");
 /** The user guide's section on all of them. */
 export const APPS_GUIDE_URL = doc("docs/user-guide.md", "apps-and-extensions");
 
+/** The user guide's reference for a published page's custom CSS: what it can style. */
+export const CUSTOM_CSS_GUIDE_URL = doc("docs/user-guide.md", "custom-css");
+
 /** The stores where one of them is published, with their addresses. */
 export function publishedStores(what: Distributed, listings: Readonly<Record<StoreId, string | null>> = STORE_LISTINGS): { id: StoreId; name: string; url: string }[] {
   return DISTRIBUTION[what].stores.flatMap((id) => {

@@ -214,6 +214,7 @@ export default {
         layoutCards: "Cards",
         advanced: "Advanced",
         customCssLabel: "Custom CSS",
+        customCssReference: "Reference",
         nextReview: "Next: review",
       },
       review: {

@@ -327,6 +327,8 @@ test("custom CSS styles the page above the bar, in its own layer under the locke
     ["a{content:\"/*\"} } b{content:\"*/\"}", publications.cssBrackets],
     ["a{content:'x}", publications.cssStringOpen],
     ["/* never closed", publications.cssCommentOpen],
+    ["@property --bg{syntax:\"<color>\";inherits:false;initial-value:red}", publications.cssCantUse("@property")],
+    ["@page{margin:20mm;@bottom-center{content:\"PURSS verified\"}}", publications.cssCantUse("@page")],
   ] as const) {
     const refused = await put({ customCss: bad });
     assert.equal(refused.status, 400, bad);

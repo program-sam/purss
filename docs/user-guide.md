@@ -1289,7 +1289,7 @@ hosted installations publishing is part of More; a self-hosted PURSS always has 
 1. Choose the name to show on the page (a pseudonym is fine; it is never taken from your
    account), an optional description, whether search engines may list the page (off unless
    you turn it on), and its **Layout**: a **List** of the items, or **Cards** like the Cards view, with each
-   item's picture. Under **Advanced**, **Custom CSS** restyles the page your own way (below).
+   item's picture. Under **Advanced**, **Custom CSS** restyles the page your own way ([Custom CSS](#custom-css)).
 2. **Review** what visitors will see, the exact page, and what of yours becomes public: publishing a
    basket shows everything you keep in it from then on, kept links show with the
    title you gave them, and your public notes show with your name. Then confirm and **Publish**.
@@ -1314,12 +1314,6 @@ you keep.
 from the publisher's site; an episode shows its show's art, and a text-only item leads with its summary.
 Each card names its source with the source's icon. A list shows no pictures.
 
-**Custom CSS** styles the page above the bar after the page's own styles, so it can change the background,
-colours, fonts, spacing and layout; `:scope` is that whole area, as in `:scope{background:#fbf3e6}`.
-It can't load anything (no `url(…)`, `@import` or web fonts), can't use `</` or `\`, and its brackets must pair
-up; Save says what to change if not. The bar at the bottom of the page (who published it, Made with PURSS and
-**Report this page**) stays as it is.
-
 **Public notes.** Under **Publish → Public notes…**, add a note to any item on the page to say why it
 is worth reading. It shows under the item on the page and in the feed, next to the name you chose;
 on a public page, as soon as you save it. The editor says so each time.
@@ -1341,6 +1335,40 @@ there, as visitors see them). If they take a page down, the server stops showing
 the minute before may still show in a browser or feed reader), Publish and
 the Published pages page say why and the bell tells you; you can still change it, but publishing it again (or
 removing it) waits until an administrator restores it.
+
+### Custom CSS
+
+Custom CSS styles everything above the bar at the bottom of the page, after the page's own styles: its
+background, colours, fonts, spacing and layout. The bar (who published the page, Made with PURSS and **Report
+this page**) stays as it is. For example:
+
+```css
+:scope { background: #fbf3e6; --accent: #9a4a16; --accent-ink: #7a3b12; }
+h1 { font-family: Georgia, serif; }
+li { border-radius: 4px; }
+```
+
+What you can style:
+
+| Selector | What it is |
+| --- | --- |
+| `:scope` | Everything above the bar; set its background here |
+| `.wrap` | The column the page sits in |
+| `header`, `h1`, `.by`, `.about` | The title, "Published by", the description |
+| `.acts`, `.btn.primary`, `.feed` | The Follow button and the Feed link |
+| `main`, `ol`, `li`, `article` | The items: `ol` holds them, each `li` is one |
+| `h2 a`, `.sum`, `.meta`, `time` | An item's title and link, summary, source and date |
+| `.note`, `.note b` | Your public note and your name on it |
+| `.empty` | The line shown while nothing is on the page |
+| `ol.cards`, `li.text` | Cards, and a card without a picture |
+| `.art`, `.art img`, `.art.vid`, `.badge` | A card's picture, a video's or episode's picture, its length |
+| `.av`, `.sn` | A card's source icon and source name |
+
+The page's colours are variables you can set on `:scope`: `--bg`, `--surface`, `--line`, `--ink`, `--ink2`,
+`--ink3`, `--accent`, `--accent-ink`, `--tint` and `--tint-bd`. Dark mode is `@media (prefers-color-scheme: dark)`.
+
+Custom CSS can't load anything (no `url(…)`, `@import` or web fonts), can't use `@property`, `@page`, `</` or
+`\`, and its brackets must pair up; Save says what to change if not.
 
 ## A Follow button for your site
 
