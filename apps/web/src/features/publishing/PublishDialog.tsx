@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PublicationDTO, PublicationPreview, PublicationTarget } from "@purss/domain";
+import { MAX_CUSTOM_CSS } from "@purss/domain";
+import type { PublicationDTO, PublicationLayout, PublicationPreview, PublicationTarget } from "@purss/domain";
 import { app } from "@purss/translations/app";
-import { Button, Check, Dialog, Field, Icon, TextInput } from "@purss/ui";
+import { Button, Check, Dialog, Field, Icon, Segmented, TextInput } from "@purss/ui";
 import { del, get, messageOf, post, put } from "../../api/client.ts";
 import { useSession } from "../../api/hooks.ts";
 import { useToasts } from "../../state/toasts.tsx";
@@ -16,13 +17,15 @@ const t = app.publishing.publishDialog;
 
 const NEVER_SHOWN = t.neverShown;
 
-/** The name shown, a description and search listing. A new publication starts private; nothing is public until it is reviewed and published. */
+/** The name shown, a description, search listing, the layout and custom CSS. A new publication starts private; nothing is public until it is reviewed and published. */
 function Settings({ kind, id, publication, onSaved, onCancel }: { kind: PublicationTarget; id: string; publication: PublicationDTO | null; onSaved: (s: PublicationDTO) => void; onCancel: () => void }) {
   const qc = useQueryClient();
   const [curator, setCurator] = useState(publication?.curatorName ?? "");
   const [description, setDescription] = useState(publication?.description ?? "");
   const [listed, setListed] = useState(publication?.listed ?? false);
   const [listAck, setListAck] = useState(false);
+  const [layout, setLayout] = useState<PublicationLayout>(publication?.layout ?? "list");
+  const [css, setCss] = useState(publication?.customCss ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const listingNow = publication?.status === "published" && listed && !publication.listed;
@@ -30,22 +33,21 @@ function Settings({ kind, id, publication, onSaved, onCancel }: { kind: Publicat
   async function save() {
     setBusy(true); setError("");
     try {
-      const out = await put<PublicationDTO>(`/api/publications/for/${kind}/${encodeURIComponent(id)}`, { curatorName: curator.trim(), description: description.trim() || null, listed, ...(listingNow ? { confirmListed: true } : {}) });
+      const out = await put<PublicationDTO>(`/api/publications/for/${kind}/${encodeURIComponent(id)}`, { curatorName: curator.trim(), description: description.trim() || null, listed, layout, customCss: css.trim() || null, ...(listingNow ? { confirmListed: true } : {}) });
       void qc.invalidateQueries({ queryKey: fkeys.publications });
       onSaved(out);
     } catch (err) { setError(messageOf(err)); setBusy(false); }
   }
   return (
     <>
-      <Field label={t.settings.authorLabel} htmlFor="pub-curator" hint={t.settings.authorHint}>
+      <Field label={t.settings.authorLabel} htmlFor="pub-curator">
         <TextInput id="pub-curator" value={curator} onChange={(e) => setCurator(e.target.value)} maxLength={60} autoComplete="off" />
       </Field>
-      <Field label={t.settings.descriptionLabel} htmlFor="pub-desc" hint={t.settings.descriptionHint}>
+      <Field label={t.settings.descriptionLabel} htmlFor="pub-desc">
         <textarea id="pub-desc" className="in fx-textarea" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} rows={2} />
       </Field>
       <div className="field">
-        <Check checked={listed} onChange={(v) => { setListed(v); setListAck(false); }}
-          hint={t.settings.listedHint}>{t.settings.listedLabel}</Check>
+        <Check checked={listed} onChange={(v) => { setListed(v); setListAck(false); }}>{t.settings.listedLabel}</Check>
       </div>
       {listingNow ? (
         <div className="fx-confirm">
@@ -53,6 +55,16 @@ function Settings({ kind, id, publication, onSaved, onCancel }: { kind: Publicat
           <Check checked={listAck} onChange={setListAck}>{t.settings.listedAck}</Check>
         </div>
       ) : null}
+      <div className="field">
+        <span className="lbl" id="pub-layout">{t.settings.layoutLabel}</span>
+        <Segmented<PublicationLayout> labelledBy="pub-layout" value={layout} onChange={setLayout} buttonStyle={{ height: 30, padding: "0 14px" }}
+          options={[{ value: "list", label: t.settings.layoutList }, { value: "cards", label: t.settings.layoutCards }]} />
+      </div>
+      <details className="fx-details" open={!!publication?.customCss}><summary>{t.settings.advanced}</summary>
+        <Field label={t.settings.customCssLabel} htmlFor="pub-css">
+          <textarea id="pub-css" className="in fx-textarea fx-css" value={css} onChange={(e) => setCss(e.target.value)} maxLength={MAX_CUSTOM_CSS} rows={8} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+        </Field>
+      </details>
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <div className="fx-acts-row">
         <Button variant="primary" disabled={!ready || busy} onClick={() => void save()}>{publication ? app.words.save : t.settings.nextReview}</Button>
@@ -84,22 +96,16 @@ function Review({ publication, onPublished, onBack }: { publication: Publication
   if (!p) return null;
   return (
     <>
-      <p className="hint">{t.review.hintBefore(p.isPublic ? t.review.seeNow : t.review.willSee, p.itemCount === 1 ? t.review.oneItem : t.review.items(p.itemCount), p.itemCount >= 200 ? t.review.newest : "")}<b dir="auto">{publication.curatorName}</b>{t.review.hintAfter}</p>
+      <p className="hint">{t.review.hintBefore(p.itemCount === 1 ? t.review.oneItem : t.review.items(p.itemCount), p.itemCount >= 200 ? t.review.newest : "")}<b dir="auto">{publication.curatorName}</b>{t.review.hintAfter}</p>
       {p.blockers.length ? <div className="p-warn" role="alert"><Icon name="alert" /><ul className="fx-lines">{p.blockers.map((b) => <li key={b}>{b}</li>)}</ul></div> : null}
       <iframe className="fx-frame" title={t.review.frameTitle(publication.title)} sandbox="" srcDoc={neutraliseLinks(p.html)} />
-      {p.warnings.length ? (
+      {p.warnings.length || p.confirmation ? (
         <div className="fx-confirm" role="note">
-          <p><Icon name="alert" /><span>{t.review.becomesPublic}</span></p>
-          <ul className="fx-lines">{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+          {p.warnings.length ? <><p><Icon name="alert" /><span>{t.review.becomesPublic}</span></p><ul className="fx-lines">{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul></> : null}
+          {p.confirmation ? <><p>{p.confirmation.statement}</p><Check checked={ack} onChange={setAck}>{t.review.ack}</Check></> : null}
         </div>
       ) : null}
       <p className="fine">{NEVER_SHOWN}</p>
-      {p.confirmation ? (
-        <div className="fx-confirm">
-          <p><Icon name="alert" /><span>{p.confirmation.statement}</span></p>
-          <Check checked={ack} onChange={setAck}>{t.review.ack}</Check>
-        </div>
-      ) : null}
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       <div className="fx-acts-row">
         {p.confirmation ? <Button variant="primary" disabled={!ack || busy} onClick={() => void publish()}>{app.words.publish}</Button> : null}
@@ -147,7 +153,6 @@ function Live({ publication, onStep }: { publication: PublicationDTO; onStep: (s
           <LinkRow label={app.words.followLink} url={publication.followUrl} />
         </div>
       ) : null}
-      {live ? <p className="fine">{t.live.followLinkHint}</p> : null}
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       {stopping ? (
         <div className="fx-confirm">
@@ -182,7 +187,7 @@ export function PublishDialog({ kind, id, name, onClose }: { kind: PublicationTa
       {q.data && !publication && blocked ? <p className="state note"><Icon name="lock" /><span>{blocked}</span></p> : null}
       {q.data && !publication && !blocked && step === "main" ? (
         <>
-          <p className="hint">{t.intro(kind, kind === "basket" ? t.youKeepHere : t.itGathers)}</p>
+          <p className="hint">{t.intro(kind)}</p>
           <Settings kind={kind} id={id} publication={null} onSaved={() => { void q.refetch().then(() => setStep("review")); }} onCancel={onClose} />
         </>
       ) : null}

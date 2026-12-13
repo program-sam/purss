@@ -232,7 +232,7 @@ the staged file stays for a retry. Sources already here are recognised by their 
 (a private source by the id it has here when the file came from this account, even after a rename, else by its name, as the
 file holds no link: two private sources that share a name stay two, and one already here stands for at most one of them),
 and an unfollowed one the file follows is taken up again. Import deletes nothing: items already here are not added twice, publishing
-arrives switched off, private sources arrive as *needs reconnecting*, preferences are applied only when the
+arrives switched off (custom CSS this installation would refuse is left out), private sources arrive as *needs reconnecting*, preferences are applied only when the
 account has none, and cards and remembered addresses arrive as records only: no email is sent, no notification is made, and a card has no send behind it to block or report with. A person's list holds at most 200 addresses and 1,000 cards (a card past that is not made when it is sent, and the email still goes), in an export and in an import alike; what a file holds that doesn't come in (not an address or a card, a card of a kind that isn't sent (only an item or a source is), expired, or past those figures) is counted in the result, and the export reads these sections in the same snapshot as the rest. Moving to a fresh installation recreates the followed public sources, and the entries its engine
 then delivers are matched by link to the imported items instead of being added a second time.
 

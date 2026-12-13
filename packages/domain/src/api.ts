@@ -581,6 +581,11 @@ export const discoverDismissSchema = z.object({ key: z.string().min(1).max(2048)
 
 // ---------- publishing a basket or collection ----------
 export type PublicationTarget = "basket" | "collection";
+/** How a published page lays out its items: a list, or cards with their pictures. */
+export const PUBLICATION_LAYOUTS = ["list", "cards"] as const;
+export type PublicationLayout = (typeof PUBLICATION_LAYOUTS)[number];
+/** The most custom CSS a published page carries. */
+export const MAX_CUSTOM_CSS = 20_000;
 export type PublicationDTO = {
   id: string;
   slug: string;
@@ -598,6 +603,9 @@ export type PublicationDTO = {
   publishedAt: string | null;
   /** Search engines may index the page. */
   listed: boolean;
+  layout: PublicationLayout;
+  /** The curator's own CSS for the page, or null. */
+  customCss: string | null;
   /** An administrator took the page down after a report; it can't be published again until restored. */
   takenDown: { at: string; reason: string } | null;
   noteCount: number;
@@ -608,6 +616,9 @@ export const publicationSettingsSchema = z.object({
   curatorName: z.string().trim().min(1).max(60),
   description: z.string().trim().max(500).nullable().default(null),
   listed: z.boolean().default(false),
+  /** Left out: unchanged (a new page starts as a list without custom CSS). */
+  layout: z.enum(PUBLICATION_LAYOUTS).optional(),
+  customCss: z.string().max(MAX_CUSTOM_CSS).nullable().optional(),
   /** Confirms letting search engines list a page that is already public. */
   confirmListed: z.boolean().optional(),
 });

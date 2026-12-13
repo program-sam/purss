@@ -180,7 +180,7 @@ test("import round trip into a fresh PURSS keeps everything, including kept vers
   patchBasket(a, pa, lib.baskets.reading, { view: "timeline" });
   createCollection(a, pa, { name: "Reading filter", emoji: null, mode: "filter", sourceIds: [], query: { all: [{ field: "basket", value: [lib.baskets.reading] }, { field: "source", value: [lib.publicSource] }] }, view: "list" });
   const publicationId = publicationRow(a, pa, "basket", lib.baskets.reading, "published", "Sam Q.");
-  a.db.run("UPDATE publications SET listed = 1, description = 'good ones' WHERE id = ?", publicationId);
+  a.db.run("UPDATE publications SET listed = 1, description = 'good ones', layout = 'cards', custom_css = 'h1{color:teal}' WHERE id = ?", publicationId);
   const noted = a.db.get<{ item_id: string }>(`SELECT b.item_id FROM basket_items b JOIN items i ON i.id = b.item_id JOIN sources s ON s.id = i.source_id
     WHERE b.basket_id = ? AND s.is_private = 0 ORDER BY b.item_id LIMIT 1`, lib.baskets.reading)!.item_id;
   setPublicationNote(a, pa, publicationId, noted, "Worth it for the maps.");
@@ -254,10 +254,11 @@ test("import round trip into a fresh PURSS keeps everything, including kept vers
   assert.deepEqual(b.db.all<{ name: string; view: string }>("SELECT name, view FROM baskets ORDER BY name").map((r) => [r.name, r.view]), [["Later", "list"], ["Reading", "timeline"]], "each basket's view travels");
 
   // Publication settings come back as a draft, on the matching basket, with a fresh address; nothing is published.
-  const publicationB = b.db.get<{ status: string; slug: string; listed: number; target_id: string; curator_name: string; description: string }>("SELECT * FROM publications")!;
+  const publicationB = b.db.get<{ status: string; slug: string; listed: number; target_id: string; curator_name: string; description: string; layout: string; custom_css: string }>("SELECT * FROM publications")!;
   assert.equal(publicationB.status, "draft");
   assert.equal(publicationB.target_id, readingB);
-  assert.deepEqual([publicationB.curator_name, publicationB.description, publicationB.listed], ["Sam Q.", "good ones", 1], "the settings travel, and are shown again in the review before publishing");
+  assert.deepEqual([publicationB.curator_name, publicationB.description, publicationB.listed, publicationB.layout, publicationB.custom_css], ["Sam Q.", "good ones", 1, "cards", "h1{color:teal}"],
+    "the settings travel, and are shown again in the review before publishing");
   assert.notEqual(publicationB.slug, a.db.get<{ slug: string }>("SELECT slug FROM publications")!.slug);
   assert.equal(b.db.get<{ note: string }>("SELECT note FROM publication_notes")!.note, "Worth it for the maps.", "public notes travel");
 

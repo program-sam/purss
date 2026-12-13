@@ -25,6 +25,7 @@ import type { RestoredCapture, RestoredVersion } from "./item-store.ts";
 import { markMembershipChanged } from "./state.ts";
 import { preferencesPatchSchema, setPreferences } from "./preferences.ts";
 import { makeSlug } from "./publications.ts";
+import { checkCss } from "./publication-style.ts";
 import { exportSendCards, exportSendPeople, importSendData } from "./send-lifecycle.ts";
 import { todayFor } from "./item-reminders.ts";
 import {
@@ -235,10 +236,10 @@ export async function streamExport(app: App, p: Principal, write: ExportSink): P
 
     // Publication settings of baskets and collections, with their public notes.
     if (all("SELECT 1 FROM publications WHERE account_id = ? LIMIT 1", ws).length) {
-      await array("publications", all<{ id: string; target_kind: string; target_id: string; curator_name: string; description: string | null; listed: number }>(
-        "SELECT id, target_kind, target_id, curator_name, description, listed FROM publications WHERE account_id = ? ORDER BY created_at, id", ws)
+      await array("publications", all<{ id: string; target_kind: string; target_id: string; curator_name: string; description: string | null; listed: number; layout: string; custom_css: string | null }>(
+        "SELECT id, target_kind, target_id, curator_name, description, listed, layout, custom_css FROM publications WHERE account_id = ? ORDER BY created_at, id", ws)
         .map((sh) => ({
-          targetKind: sh.target_kind, targetId: sh.target_id, curatorName: sh.curator_name, description: sh.description, listed: sh.listed === 1,
+          targetKind: sh.target_kind, targetId: sh.target_id, curatorName: sh.curator_name, description: sh.description, listed: sh.listed === 1, layout: sh.layout, customCss: sh.custom_css,
           notes: all<{ item_id: string; note: string }>("SELECT item_id, note FROM publication_notes WHERE publication_id = ? ORDER BY item_id", sh.id).map((n) => ({ itemId: n.item_id, note: n.note })),
         })));
     }
@@ -1192,8 +1193,10 @@ function runImport(app: App, p: Principal, doc: Archive, token: string): ImportR
     if (!targetId || app.db.get("SELECT 1 FROM publications WHERE target_kind = ? AND target_id = ?", sh.targetKind, targetId)) continue;
     const name = app.db.get<{ name: string }>(`SELECT name FROM ${sh.targetKind === "basket" ? "baskets" : "collections"} WHERE id = ?`, targetId)?.name ?? "published";
     const sid = newId("shr");
-    app.db.run("INSERT INTO publications (id, account_id, target_kind, target_id, slug, curator_name, description, listed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      sid, ws, sh.targetKind, targetId, makeSlug(name), sh.curatorName, sh.description, sh.listed ? 1 : 0, now, now);
+    // Custom CSS this installation would refuse is left out; the rest of the settings still come in.
+    const css = sh.customCss?.trim() && !checkCss(sh.customCss) ? sh.customCss : null;
+    app.db.run("INSERT INTO publications (id, account_id, target_kind, target_id, slug, curator_name, description, listed, layout, custom_css, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      sid, ws, sh.targetKind, targetId, makeSlug(name), sh.curatorName, sh.description, sh.listed ? 1 : 0, sh.layout, css, now, now);
     for (const n of sh.notes) {
       const item = plan.items.get(n.itemId);
       const text = plainText(n.note, 500);

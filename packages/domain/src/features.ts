@@ -6,7 +6,11 @@ import type { PlanUsage, Plan } from "./plans.ts";
 /* Response shapes of the feature routes (publishing, portability,
    reconciliation, admin). The API services import these, so both sides agree. */
 
-export type PageItem = { publicId: string; title: string; url: string; summary: string | null; note: string | null; sourceTitle: string | null; publishedAt: string | null; addedAt: string };
+export type PageItem = {
+  publicId: string; title: string; url: string; summary: string | null; note: string | null; sourceTitle: string | null; publishedAt: string | null; addedAt: string;
+  /** For cards: the item's kind and length, its own https picture, and the digest of its source's icon when the source has one. */
+  kind: string; durationSeconds: number | null; picture: string | null; icon: string | null;
+};
 
 export const REPORT_REASONS = ["copyright", "illegal", "spam", "harassment", "privacy", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];

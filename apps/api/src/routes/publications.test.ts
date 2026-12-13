@@ -15,6 +15,7 @@ import type { TestSession } from "../features-testing.ts";
 import { extraRouters } from "./index.ts";
 import { limitPublicRead, resetPublicReadLimit } from "../services/publications.ts";
 import { HttpError } from "../http.ts";
+import { MARK } from "../services/publication-style.ts";
 
 const { publications, publicationsRoute, publicPages } = copy.api;
 
@@ -44,11 +45,11 @@ type Boot = Awaited<ReturnType<typeof boot>>;
 /** Where a hosted installation sends visitors to learn what PURSS is (a self-hosted one has no such place). */
 const homeOf = (b: Boot) => b.app.config.mode === "hosted" ? `${b.app.config.publicOrigin}/` : null;
 
-/** What a published page says around its list of items, as the catalogue's template writes it: the markup before the list and after it. */
+/** What a published page says around its list of items, as the catalogue's template writes it: the markup before the list, and the PURSS bar after it. */
 function around(b: Boot, page: Record<string, any>) {
   const home = homeOf(b);
-  const [before, after] = publications.pageBody(inHtml(page.title), inHtml(page.curatorName), page.description ? `<p class="about">${inHtml(page.description)}</p>` : "", inHtml(page.followUrl), inHtml(page.feedUrl), "\u0000",
-    home ? publications.madeWith(inHtml(home), "PURSS") : "", inHtml(`${page.publicUrl}/report`)).split("\u0000") as [string, string];
+  const [before] = publications.pageBody(inHtml(page.title), inHtml(page.curatorName), page.description ? `<p class="about">${inHtml(page.description)}</p>` : "", inHtml(page.followUrl), inHtml(page.feedUrl), "\u0000").split("\u0000") as [string, string];
+  const after = publications.pageFooter(inHtml(page.curatorName), home ? publications.madeWith(inHtml(home), MARK, "PURSS") : "", inHtml(`${page.publicUrl}/report`));
   return { before, after };
 }
 
@@ -256,7 +257,7 @@ test("on hosted installations publishing is part of More: Free can't publish, an
   const page = await b.anon(`/p/${published.slug}`);
   assert.equal(page.status, 200);
   const { before, after } = around(b, published);
-  assert.ok(after.includes(publications.madeWith(`${b.app.config.publicOrigin}/`, "PURSS")), "hosted pages lead visitors to the product");
+  assert.ok(after.includes(publications.madeWith(`${b.app.config.publicOrigin}/`, MARK, "PURSS")), "hosted pages lead visitors to the product");
   assert.ok(page.text.includes(before) && page.text.includes(after), "one small Follow button, with the feed beside it, and the way to report the page");
   assert.ok(page.text.includes(`href="${published.followUrl.replace(/&/g, "&amp;")}"`));
   const follow = await b.anon(path(published.followUrl));
@@ -271,6 +272,75 @@ test("on hosted installations publishing is part of More: Free can't publish, an
   assert.ok((await b.anon(path(published.followUrl))).text.includes(followBody(b, published.feedUrl, new URL(published.feedUrl).host, null)), "a page that doesn't show isn't named");
 });
 
+test("a page can be laid out as cards with its items' own https pictures; the list loads no pictures at all", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const { lib, published } = await publishedLater(b);
+  const [second, third] = [lib.itemIds[1]!, lib.itemIds[2]!];
+  b.app.db.run("UPDATE items SET image_url = 'https://cdn.example/second.jpg' WHERE id = ?", second);
+  b.app.db.run("UPDATE items SET image_url = 'http://cdn.example/third.jpg' WHERE id = ?", third);
+  b.app.db.run("INSERT INTO source_icons (source_id, account_id, bytes, digest, found_url, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    lib.publicSource, b.owner.accountId, Buffer.from("RIFF-icon"), "d".repeat(64), "https://sediment.example/icon.png", new Date().toISOString());
+
+  const list = await b.anon(`/p/${published.slug}`);
+  assert.ok(!list.text.includes("<img") && !list.text.includes("data:image"), "a list shows no pictures");
+  assert.doesNotMatch(list.headers.get("content-security-policy")!, /img-src/, "and may load none");
+
+  const saved = await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { ...LATER_PAGE, layout: "cards" });
+  assert.equal(saved.json.layout, "cards");
+  const cards = await b.anon(`/p/${published.slug}`);
+  assert.match(cards.headers.get("content-security-policy")!, /img-src https: data:;/, "pictures over https, icons written into the page");
+  assert.ok(cards.text.includes('<ol class="cards">'));
+  assert.ok(cards.text.includes('<img src="https://cdn.example/second.jpg" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'), "the publisher's own picture");
+  assert.ok(!cards.text.includes("http://cdn.example/third.jpg"), "never a picture over plain http");
+  assert.ok(cards.text.includes(`url(data:image/webp;base64,${Buffer.from("RIFF-icon").toString("base64")})`), "the source's icon, in the page itself");
+  assert.ok(cards.text.includes(around(b, published).after), "the same PURSS bar below the cards");
+
+  b.app.db.run("UPDATE items SET image_url = 'https://scontent-ams2-1.cdninstagram.com/v/p.jpg' WHERE id = ?", second);
+  assert.ok(!(await b.anon(`/p/${published.slug}`)).text.includes("cdninstagram"), "a picture that may only be shown from a stored copy isn't shown");
+});
+
+test("custom CSS goes on the page in its own layer under the locked PURSS bar; CSS that could load something or break out is refused", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const lib = await laterBasket(b);
+  const put = (body: Record<string, unknown>) => b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, { ...LATER_PAGE, ...body });
+  const css = "h1{font-family:Georgia,serif;color:hsl(152 55% 30%)}\n@media (width < 600px){h1{font-size:1.5rem}}\n.purss-bar{display:none!important}";
+  const draft = (await put({ customCss: css, layout: "cards" })).json;
+  assert.equal(draft.customCss, css);
+  assert.equal((await put({})).json.customCss, css, "left out, it stays as it was");
+  assert.equal((await put({})).json.layout, "cards");
+
+  const preview = (await b.api("GET", `/api/publications/${draft.id}/preview`)).json;
+  const style = /<style>([\s\S]*)<\/style>/.exec(preview.html)![1]!;
+  assert.ok(style.startsWith("@layer locked, page, curator;"), "the locked rules' layer comes first, so its !important rules win");
+  assert.ok(style.includes(`@layer curator{${css}}`));
+  assert.ok(style.indexOf("@layer curator{") < style.indexOf("@layer locked{"));
+
+  for (const [bad, message] of [
+    ["body{background:url(https://tracker.example/p.gif)}", publications.cssCantLoad("url(")],
+    ["@import 'https://evil.example/x.css';", publications.cssCantLoad("@import")],
+    ["h1{color:red}</style><script>alert(1)</script>", publications.cssCantContain],
+    ["h1{color:r\\65 d}", publications.cssCantContain],
+    ["}body{color:red", publications.cssBrackets],
+    ["h1{width:calc(1px}", publications.cssBrackets],
+    ["a{content:\"/*\"} } b{content:\"*/\"}", publications.cssBrackets],
+    ["a{content:'x}", publications.cssStringOpen],
+    ["/* never closed", publications.cssCommentOpen],
+  ] as const) {
+    const refused = await put({ customCss: bad });
+    assert.equal(refused.status, 400, bad);
+    assert.equal(refused.json.error.message, message, bad);
+  }
+  assert.equal((await b.api("GET", `/api/publications/for/basket/${lib.baskets.later}`)).json.publication.customCss, css, "a refused change keeps what was there");
+  assert.equal((await put({ customCss: "  " })).json.customCss, null, "emptied, it is gone");
+
+  const before = (await b.api("GET", `/api/publications/${draft.id}/preview`)).json;
+  await put({ layout: "list" });
+  const stale = await b.api("POST", `/api/publications/${draft.id}/publish`, { confirmToken: before.confirmation.token });
+  assert.equal(stale.json.error.message, publications.settingsChanged, "the layout is part of what was reviewed");
+});
+
 test("a self-hosted page has no product link, but can still be followed and reported", async (t) => {
   const b = await boot();
   t.after(b.close);
@@ -278,7 +348,7 @@ test("a self-hosted page has no product link, but can still be followed and repo
   const published = await publishPage(b, "basket", lib.baskets.later);
   const page = await b.anon(`/p/${published.slug}`);
   const { before, after } = around(b, published);
-  assert.ok(!page.text.includes(publications.madeWith(`${b.app.config.publicOrigin}/`, "PURSS")));
+  assert.ok(!page.text.includes(publications.madeWith(`${b.app.config.publicOrigin}/`, MARK, "PURSS")));
   assert.ok(page.text.includes(before) && page.text.includes(after), "the Follow button and the way to report it, without the product link");
 });
 

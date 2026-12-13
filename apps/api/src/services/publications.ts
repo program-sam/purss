@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { REPORT_REASONS, REPORT_REASON_LABELS, checkQuery, newId, planPublishing } from "@purss/domain";
-import type { PageItem, QueryNode, ReportReason, PublicationDTO, PublicationItemDTO, PublicationPreview, PublicationReportDTO, PublicationTarget, publicationSettingsSchema } from "@purss/domain";
+import type { PageItem, QueryNode, ReportReason, PublicationDTO, PublicationItemDTO, PublicationLayout, PublicationPreview, PublicationReportDTO, PublicationTarget, publicationSettingsSchema } from "@purss/domain";
+import { copyOnlyPicture } from "@purss/connectors";
 import type { z } from "zod";
 import type { App, Principal } from "../app.ts";
 import { audit, emit } from "../app.ts";
@@ -8,7 +9,8 @@ import { HttpError, addSeconds, badRequest, notFound, nowIso } from "../http.ts"
 import { randomToken } from "../secrets.ts";
 import { PUBLIC_VISIBLE_SOURCE, compileQuery } from "./item-view.ts";
 import { planOf } from "./plans.ts";
-import { PRODUCT_NAME, pageShell, productHome, publicLink } from "./public-pages.ts";
+import { CSS as PAGE_CSS, PRODUCT_NAME, pageShell, productHome, publicLink } from "./public-pages.ts";
+import { MARK, checkCss, publicationStyle } from "./publication-style.ts";
 import { escapeHtml, escapeXml, plainText, uuidFrom } from "./text-safety.ts";
 import type { SqlParam } from "../db/database.ts";
 import { server } from "@purss/translations/server";
@@ -48,7 +50,7 @@ const MORE_ONLY = server.api.publications.moreOnly;
 
 type PublicationRow = {
   id: string; account_id: string; target_kind: PublicationTarget; target_id: string; slug: string; curator_name: string; description: string | null;
-  status: "draft" | "published" | "paused"; listed: number; taken_down_at: string | null; takedown_reason: string | null;
+  status: "draft" | "published" | "paused"; listed: number; layout: PublicationLayout; custom_css: string | null; taken_down_at: string | null; takedown_reason: string | null;
   created_at: string; published_at: string | null; updated_at: string;
 };
 
@@ -116,7 +118,10 @@ export function canPublish(app: App, accountId: string): boolean {
 
 // ---------- the live projection
 
-type Row = { id: string; title: string; url: string | null; excerpt: string | null; published_at: string | null; discovered_at: string; source_title: string | null; source_kind: string | null; note: string | null };
+type Row = {
+  id: string; title: string; url: string | null; excerpt: string | null; published_at: string | null; discovered_at: string; source_title: string | null; source_kind: string | null; note: string | null;
+  kind: string; image_url: string | null; duration_seconds: number | null; icon: string | null;
+};
 
 /**
  * Exactly what visitors can see now, newest first by the publication date the page shows (not by when the items reached the owner's
@@ -143,7 +148,8 @@ export function projection(app: App, publication: Pick<PublicationRow, "id" | "t
   if (t.mode === "basket") params.push(t.id);
   // Read a margin past the limit: links that carry a key (in the query or the path) are dropped below, after the query.
   const rows = app.db.all<Row>(
-    `SELECT i.id, i.title, i.url, i.excerpt, i.published_at, i.discovered_at, s.title AS source_title, s.kind AS source_kind, n.note
+    `SELECT i.id, i.title, i.url, i.excerpt, i.published_at, i.discovered_at, s.title AS source_title, s.kind AS source_kind, n.note,
+            i.kind, i.image_url, i.duration_seconds, (SELECT ic.digest FROM source_icons ic WHERE ic.source_id = i.source_id) AS icon
      FROM items i JOIN item_state st ON st.item_id = i.id LEFT JOIN sources s ON s.id = i.source_id LEFT JOIN publication_notes n ON n.publication_id = ? AND n.item_id = i.id
      WHERE i.account_id = ? AND COALESCE(s.is_private, 0) = 0 AND i.url IS NOT NULL AND ${t.mode === "basket" ? "1" : "st.workflow <> 'ignored'"} AND ${scope}
      ORDER BY ${order} LIMIT ${Math.ceil(limit * 1.5) + 20}`, ...params);
@@ -152,11 +158,14 @@ export function projection(app: App, publication: Pick<PublicationRow, "id" | "t
   for (const r of rows) {
     const href = publicLink(r.url);
     if (!href) continue;
+    // Cards show an item's picture from its publisher, over https; one that may only be shown from a stored copy (Instagram's) is left out.
+    const picture = publicLink(r.image_url);
     out.push({
       itemId: r.id, ownLink: r.source_kind === "manual" || r.source_kind === null,
       publicId: `urn:uuid:${uuidFrom(`share:${publication.id}:${r.id}`, sha)}`,
       title: plainText(shownTitle(r.title), 200) || server.api.shared.untitled, url: href, summary: plainText(r.excerpt, 280) || null, note: r.note,
       sourceTitle: r.source_kind === "manual" ? null : plainText(r.source_title, 120) || null, publishedAt: r.published_at, addedAt: r.discovered_at,
+      kind: r.kind, durationSeconds: r.duration_seconds, picture: picture?.startsWith("https:") && !copyOnlyPicture(picture) ? picture : null, icon: r.source_kind === "manual" ? null : r.icon,
     });
     if (out.length >= limit) break;
   }
@@ -169,7 +178,7 @@ function toDTO(app: App, r: PublicationRow): PublicationDTO {
   const t = target(app, r.target_kind, r.target_id, r.account_id);
   return {
     id: r.id, slug: r.slug, targetKind: r.target_kind, targetId: r.target_id, title: t?.name ?? "", description: r.description, curatorName: r.curator_name,
-    status: r.status, listed: r.listed === 1, takenDown: takenDown(r), ...urls(app, r.slug), publishedAt: r.published_at,
+    status: r.status, listed: r.listed === 1, layout: r.layout, customCss: r.custom_css, takenDown: takenDown(r), ...urls(app, r.slug), publishedAt: r.published_at,
     noteCount: app.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM publication_notes WHERE publication_id = ?", r.id)!.n,
     problem: !t ? "gone" : unpublishable(t) ? "rules" : !canPublish(app, r.account_id) ? "plan" : null,
   };
@@ -200,18 +209,23 @@ export function savePublication(app: App, p: Principal, kind: PublicationTarget,
   if (!t) throw notFound(kind === "basket" ? server.api.shared.thatBasket : server.api.shared.thatCollection);
   const cur = app.db.get<PublicationRow>("SELECT * FROM publications WHERE target_kind = ? AND target_id = ? AND account_id = ?", kind, id, p.accountId);
   const now = nowIso();
+  const css = input.customCss === undefined ? cur?.custom_css ?? null : input.customCss?.trim() || null;
+  const cssProblem = css === null ? null : checkCss(css);
+  if (cssProblem) throw badRequest(cssProblem, "custom_css");
+  const layout = input.layout ?? cur?.layout ?? "list";
   if (!cur) {
     if (!canPublish(app, p.accountId)) throw new HttpError(403, "plan_publishing", MORE_ONLY);
     const sid = newId("shr");
     // The name shown is whatever the person typed; it is never defaulted from account data.
-    app.db.run("INSERT INTO publications (id, account_id, target_kind, target_id, slug, curator_name, description, listed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      sid, p.accountId, kind, id, makeSlug(t.name), input.curatorName, input.description ?? null, input.listed ? 1 : 0, now, now);
+    app.db.run("INSERT INTO publications (id, account_id, target_kind, target_id, slug, curator_name, description, listed, layout, custom_css, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      sid, p.accountId, kind, id, makeSlug(t.name), input.curatorName, input.description ?? null, input.listed ? 1 : 0, layout, css, now, now);
     audit(app, p.accountId, "share_create", sid, "success");
     return toDTO(app, own(app, p, sid));
   }
   // Letting search engines list a page that is already public widens who reaches it: that takes its own confirmation.
   if (input.listed && cur.listed === 0 && cur.status === "published" && input.confirmListed !== true) throw badRequest(LISTING_STATEMENT, "confirm");
-  app.db.run("UPDATE publications SET curator_name = ?, description = ?, listed = ?, updated_at = ? WHERE id = ?", input.curatorName, input.description ?? null, input.listed ? 1 : 0, now, cur.id);
+  app.db.run("UPDATE publications SET curator_name = ?, description = ?, listed = ?, layout = ?, custom_css = ?, updated_at = ? WHERE id = ?",
+    input.curatorName, input.description ?? null, input.listed ? 1 : 0, layout, css, now, cur.id);
   return toDTO(app, own(app, p, cur.id));
 }
 
@@ -249,7 +263,7 @@ function warnings(app: App, r: PublicationRow, t: Target, items: { ownLink: bool
 
 /** What a confirmation covers: the settings that were reviewed. The items are live, so new ones don't void it. */
 function confirmHash(r: PublicationRow): string {
-  return createHash("sha256").update(JSON.stringify([r.target_kind, r.target_id, r.curator_name, r.description, r.listed])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([r.target_kind, r.target_id, r.curator_name, r.description, r.listed, r.layout, r.custom_css])).digest("hex");
 }
 
 export function previewPublication(app: App, p: Principal, id: string): PublicationPreview {
@@ -338,17 +352,97 @@ function shortDate(iso: string | null): string | null {
   return Number.isNaN(t) ? null : new Date(t).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 }
 
-export type PublicationHead = { slug: string; title: string; description: string | null; curatorName: string; listed: boolean };
+export type PublicationHead = { slug: string; title: string; description: string | null; curatorName: string; listed: boolean; accountId: string; layout: PublicationLayout; customCss: string | null };
 const head = (app: App, r: PublicationRow): PublicationHead => ({
   slug: r.slug, title: target(app, r.target_kind, r.target_id, r.account_id)?.name ?? "", description: r.description, curatorName: r.curator_name, listed: r.listed === 1,
+  accountId: r.account_id, layout: r.layout, customCss: r.custom_css,
 });
 
-/** The public page: server-rendered, no scripts, no external resources, no internal identifiers. */
+/** A source's colour and initials where it has no icon: the same as the app's cards. */
+function hueOf(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h % 360;
+}
+function initialsOf(s: string): string {
+  const words = s.replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(Boolean);
+  return ((words[0]?.[0] ?? "?") + (words.length > 1 ? words[1]![0]! : words[0]?.[1] ?? "")).toUpperCase();
+}
+function clock(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+
+/** Source icons a cards page draws, at most: each is a few kilobytes, written into the page itself (the page loads nothing from this server). */
+const PAGE_ICONS = 24;
+
+/** Cards, as the app's Cards view draws them: the picture (a video's or episode's dark tile without one; a text-only item leads with its summary), title, summary, note, source and date. */
+function cards(app: App, pub: PublicationHead, items: PageItem[], curator: string): { list: string; css: string } {
+  const icons = new Map<string, number>();
+  const css: string[] = [];
+  for (const d of new Set(items.map((i) => i.icon))) {
+    if (!d || icons.size >= PAGE_ICONS) continue;
+    const row = app.db.get<{ bytes: Uint8Array }>("SELECT bytes FROM source_icons WHERE account_id = ? AND digest = ? LIMIT 1", pub.accountId, d);
+    if (!row) continue;
+    css.push(`.av.i${icons.size}{background-image:url(data:image/webp;base64,${Buffer.from(row.bytes).toString("base64")})}`);
+    icons.set(d, icons.size);
+  }
+  const list = items.map((i) => {
+    const e = escapeHtml;
+    const name = i.sourceTitle ?? "";
+    const hue = hueOf(name || i.title);
+    const timed = i.kind === "video" || i.kind === "podcast";
+    const icon = i.icon ? icons.get(i.icon) : undefined;
+    // An episode's own picture is often the publisher's full-size file; it shows its show's art instead, as the app's lists do.
+    const picture = i.kind === "podcast" ? null : i.picture;
+    const cover = i.kind === "podcast" && icon !== undefined;
+    const length = timed && i.durationSeconds ? `<span class="badge">${e(clock(i.durationSeconds))}</span>` : "";
+    const art = picture
+      ? `<span class="art${timed ? " vid" : ""}" aria-hidden="true"><img src="${e(picture)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${length}</span>`
+      : cover ? `<span class="art vid cover" aria-hidden="true"><span class="av bg i${icon}"></span><span class="av i${icon}"></span>${length}</span>`
+        : timed ? `<span class="art vid" aria-hidden="true">${length}</span>` : "";
+    const date = shortDate(i.publishedAt);
+    const avatar = icon !== undefined ? `<span class="av i${icon}" aria-hidden="true"></span>` : name ? `<span class="av" aria-hidden="true">${e(initialsOf(name))}</span>` : "";
+    const meta = name || date ? `<p class="meta">${avatar}${name ? `<span class="sn">${e(name)}</span>` : ""}${date ? `<time datetime="${e(i.publishedAt!)}">${e(date)}</time>` : ""}</p>` : "";
+    return `<li${art ? "" : ` class="text"`} style="--ah:${hue}"><article>${art}<h2><a href="${e(i.url)}" rel="noopener noreferrer nofollow">${e(i.title)}</a></h2>${i.note ? `<p class="note"><b>${curator}:</b> ${e(i.note)}</p>` : ""}${i.summary ? `<p class="sum">${e(i.summary)}</p>` : ""}${meta}</article></li>`;
+  }).join("");
+  return { list: `<ol class="cards">${list}</ol>`, css: css.join("\n") };
+}
+
+/** The cards layout, after the app's Cards view: at most four a row, each at least 280px wide. */
+const CARDS_CSS = `.wrap:has(.cards){max-width:76rem}
+ol.cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(280px,calc((100% - 48px) / 4))),1fr));gap:16px;align-items:stretch}
+.cards li{position:relative;padding:8px 8px 10px;border-radius:12px;transition:background-color .15s}
+.cards li:hover{background:var(--tint)}
+.cards article{display:flex;flex-direction:column;gap:10px;height:100%}
+.cards article>:not(.art){margin:0;padding:0 6px}
+.cards h2{font-size:.95rem;line-height:1.35;font-weight:800;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.cards h2 a{color:var(--ink);text-decoration:none}.cards h2 a::after{content:"";position:absolute;inset:0;border-radius:12px}
+.cards li:hover h2 a,.cards h2 a:focus-visible{text-decoration:underline;text-underline-offset:3px}
+.cards .sum{font-size:.875rem;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cards li.text .sum{-webkit-line-clamp:7}
+.cards .note{font-size:.875rem;margin-left:6px}
+.cards .meta{display:flex;align-items:center;gap:8px;margin-top:auto;font-size:.8rem;font-weight:600;color:var(--ink2)}
+.cards .meta .sn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cards .meta time{margin-left:auto;color:var(--ink3);white-space:nowrap}
+.av{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:.6rem;font-weight:800;background:hsl(var(--ah) 62% 88%) center/cover no-repeat;color:hsl(var(--ah) 45% 28%)}
+.art{position:relative;display:block;aspect-ratio:12/5;border-radius:8px;overflow:hidden;border:1px solid hsl(var(--ah) 40% 80%);background:radial-gradient(120% 90% at 18% 0%,hsl(var(--ah) 85% 93%),transparent 62%),linear-gradient(hsl(var(--ah) 60% 89%),hsl(var(--ah) 52% 80%))}
+.art.vid{border-color:hsl(var(--ah) 30% 18%);background:radial-gradient(70% 90% at 78% 12%,hsl(var(--ah) 55% 46%),transparent 62%),radial-gradient(90% 90% at 8% 100%,hsl(calc(var(--ah) - 24) 40% 24%),transparent 70%),linear-gradient(hsl(var(--ah) 30% 22%),hsl(var(--ah) 32% 14%))}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.art.cover .av{position:absolute;inset:0;width:auto;height:auto;border-radius:0;background-size:contain;background-color:transparent}
+.art.cover .av.bg{inset:-24px;background-size:cover;filter:blur(16px) saturate(1.4) brightness(.8)}
+.art .badge{position:absolute;right:7px;bottom:7px;padding:2px 7px;border-radius:6px;font-size:.72rem;font-weight:800;background:hsl(215 44% 7% / .72);color:#fff}
+@media (prefers-color-scheme:dark){.art{border-color:hsl(var(--ah) 20% 24%)}.av{background-color:hsl(var(--ah) 30% 26%);color:hsl(var(--ah) 60% 82%)}}`;
+
+/** The public page: server-rendered, no scripts, no internal identifiers; a cards page loads pictures from their publishers, nothing else. */
 export function renderPage(app: App, pub: PublicationHead, items: PageItem[]): string {
   const { publicUrl, feedUrl, followUrl: follow } = urls(app, pub.slug);
   const curator = escapeHtml(pub.curatorName);
-  const list = items.length
-    ? `<ol>${items.slice(0, PAGE_ITEMS).map((i) => {
+  const shown = items.slice(0, PAGE_ITEMS);
+  const asCards = pub.layout === "cards" && shown.length ? cards(app, pub, shown, curator) : null;
+  const list = asCards ? asCards.list : shown.length
+    ? `<ol>${shown.map((i) => {
       const date = shortDate(i.publishedAt);
       const meta = [i.sourceTitle ? escapeHtml(i.sourceTitle) : null, date ? `<time datetime="${escapeHtml(i.publishedAt!)}">${escapeHtml(date)}</time>` : null].filter(Boolean).join(" · ");
       return `<li><article><h2><a href="${escapeHtml(i.url)}" rel="noopener noreferrer nofollow">${escapeHtml(i.title)}</a></h2>${meta ? `<p class="meta">${meta}</p>` : ""}${i.note ? `<p class="note"><b>${curator}:</b> ${escapeHtml(i.note)}</p>` : ""}${i.summary ? `<p class="sum">${escapeHtml(i.summary)}</p>` : ""}</article></li>`;
@@ -361,7 +455,9 @@ export function renderPage(app: App, pub: PublicationHead, items: PageItem[]): s
     head: `<link rel="alternate" type="application/atom+xml" title="${escapeHtml(pub.title)}" href="${escapeHtml(feedUrl)}">
 <link rel="canonical" href="${escapeHtml(publicUrl)}">
 `,
-    body: server.api.publications.pageBody(escapeHtml(pub.title), curator, pub.description ? `<p class="about">${escapeHtml(pub.description)}</p>` : "", escapeHtml(follow), escapeHtml(feedUrl), list, home ? server.api.publications.madeWith(escapeHtml(home), PRODUCT_NAME) : "", escapeHtml(`${publicUrl}/report`)),
+    style: publicationStyle(`${PAGE_CSS}\n${asCards ? CARDS_CSS + asCards.css : ""}`, pub.customCss),
+    body: server.api.publications.pageBody(escapeHtml(pub.title), curator, pub.description ? `<p class="about">${escapeHtml(pub.description)}</p>` : "", escapeHtml(follow), escapeHtml(feedUrl), list),
+    after: server.api.publications.pageFooter(curator, home ? server.api.publications.madeWith(escapeHtml(home), MARK, PRODUCT_NAME) : "", escapeHtml(`${publicUrl}/report`)),
   });
 }
 
