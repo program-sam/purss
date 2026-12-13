@@ -1314,11 +1314,11 @@ you keep.
 from the publisher's site; an episode shows its show's art, and a text-only item leads with its summary.
 Each card names its source with the source's icon. A list shows no pictures.
 
-**Custom CSS** styles the page's content area (its title, buttons and items) after the page's own styles, so it
-can change their colours, fonts, spacing and layout; the page's background around them stays as it is.
+**Custom CSS** styles the page above the bar after the page's own styles, so it can change the background,
+colours, fonts, spacing and layout; `:scope` is that whole area, as in `:scope{background:#fbf3e6}`.
 It can't load anything (no `url(…)`, `@import` or web fonts), can't use `</` or `\`, and its brackets must pair
 up; Save says what to change if not. The bar at the bottom of the page (who published it, Made with PURSS and
-**Report this page**) is outside that area.
+**Report this page**) stays as it is.
 
 **Public notes.** Under **Publish → Public notes…**, add a note to any item on the page to say why it
 is worth reading. It shows under the item on the page and in the feed, next to the name you chose;

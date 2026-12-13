@@ -300,7 +300,7 @@ test("a page can be laid out as cards with its items' own https pictures; the li
   assert.ok(!(await b.anon(`/p/${published.slug}`)).text.includes("cdninstagram"), "a picture that may only be shown from a stored copy isn't shown");
 });
 
-test("custom CSS styles only the page's content area, in its own layer under the locked PURSS bar; CSS that could load something or break out is refused", async (t) => {
+test("custom CSS styles the page above the bar, in its own layer under the locked PURSS bar; CSS that could load something or break out is refused", async (t) => {
   const b = await boot();
   t.after(b.close);
   const lib = await laterBasket(b);
@@ -314,7 +314,7 @@ test("custom CSS styles only the page's content area, in its own layer under the
   const preview = (await b.api("GET", `/api/publications/${draft.id}/preview`)).json;
   const style = /<style>([\s\S]*)<\/style>/.exec(preview.html)![1]!;
   assert.ok(style.startsWith("@layer locked, page, curator;"), "the locked rules' layer comes first, so its !important rules win");
-  assert.ok(style.includes(`@layer curator{@scope (.wrap){${css}}}`));
+  assert.ok(style.includes(`@layer curator{@scope (.page){${css}}}`));
   assert.ok(style.indexOf("@layer curator{") < style.indexOf("@layer locked{"));
 
   for (const [bad, message] of [
