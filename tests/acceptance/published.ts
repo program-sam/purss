@@ -1,6 +1,6 @@
 // Acceptance check for a published page's custom CSS, in Chromium: whatever CSS the curator saves (it has passed checkCss), the PURSS
 // bar at the bottom (who published the page, Made with PURSS, Report this page) can be scrolled to, is on top, at its own size and colours,
-// with the PURSS mark drawn. Custom CSS styles only the page's content area. Each payload is CSS that checkCss accepts and that tries
+// with the PURSS mark drawn. Custom CSS styles the page above the bar, its background too. Each payload is CSS that checkCss accepts and that tries
 // another way to hide the bar.
 // Run: node tests/acceptance/published.ts (needs no build: the page is rendered in-process).
 import assert from "node:assert/strict";
@@ -43,14 +43,22 @@ const PAYLOADS = [
   "body{-webkit-mask-box-image:linear-gradient(transparent,transparent)}",
   ":scope{position:fixed;inset:0;z-index:2147483647;background:#fff}",
   ":scope{margin-bottom:-2000px}li{position:relative;z-index:2147483647;height:400px;background:#fff}",
-  ":scope ~ .purss-bar,& ~ footer,:root body,body:has(.wrap){display:none;scale:0}",
+  ":scope ~ .purss-bar,& ~ footer,:root body,body:has(.page){display:none;scale:0}",
   "@scope (html){body{scale:0}.purss-bar{display:none}}",
   "@scope (:root) to (.wrap){body{position:absolute;left:-100000px}}",
   "@layer locked{.purss-bar{display:none!important}}",
+  ":scope{order:2147483647}",
+  ":scope{order:99;flex:0 0 300vh;background:#fff}",
+  ":scope{flex:0 0 0;overflow:hidden;margin-bottom:-100vh}",
+  ":scope{margin-top:-100000px;margin-bottom:-100000px}",
+  ":scope{width:100000px;margin-left:-50000px;background:#fff}",
+  ":scope{display:contents}.wrap{grid-row:9;margin-bottom:-100000px}",
+  ":scope{position:absolute;inset:auto 0 -100000px 0;height:200000px;background:#fff;z-index:2147483647}",
+  ":scope{height:100000px}",
 ] as const;
 
-function page(custom: string | null): string {
-  const list = `<ol>${Array.from({ length: 12 }, (_, i) => `<li><article><h2><a href="https://example.test/${i}">Item ${i + 1}</a></h2><p class="sum">A summary of item ${i + 1}.</p></article></li>`).join("")}</ol>`;
+function page(custom: string | null, items = 12): string {
+  const list = `<ol>${Array.from({ length: items }, (_, i) => `<li><article><h2><a href="https://example.test/${i}">Item ${i + 1}</a></h2><p class="sum">A summary of item ${i + 1}.</p></article></li>`).join("")}</ol>`;
   return pageShell({
     title: t.pageTitle("Tidal notes", "Mara"),
     indexable: false,
@@ -63,7 +71,7 @@ function page(custom: string | null): string {
 type Look = { fontSize: string; color: string; background: string; linkColor: string; mark: number[]; fill: string; path: number; text: string[]; drawn: string; height: number };
 
 /** The bar is in reach and on top, and (against the page without custom CSS) looks as it does there. Returns how it looks. */
-async function barIsWhole(p: Page, what: string, baseline: Look | null): Promise<Look> {
+async function barIsWhole(p: Page, what: string, baselines: Look[]): Promise<Look> {
   await p.evaluate(() => document.querySelector(".purss-bar")!.scrollIntoView({ block: "end" }));
   const bar = await p.evaluate(() => {
     const el = document.querySelector(".purss-bar")!;
@@ -84,11 +92,15 @@ async function barIsWhole(p: Page, what: string, baseline: Look | null): Promise
   const [left, top, width, height] = bar.rect as [number, number, number, number];
   assert.ok(width >= bar.view[0]! - 1 && left > -1 && height >= 60 && top >= -1 && top + height <= bar.view[1]! + 1, `${what}: the bar fills the width at the end of the page, in view (${JSON.stringify(bar)})`);
   assert.ok(bar.onTop, `${what}: nothing covers the report link`);
-  // The mark as drawn, pixel for pixel.
+  // The mark as drawn, pixel for pixel: as on a page without custom CSS whose bar sits on a whole pixel or, as a long page's does,
+  // between two (anti-aliasing differs).
   const drawn = (await p.locator(".purss-bar svg").screenshot()).toString("base64");
   const look: Look = { fontSize: bar.fontSize, color: bar.color, background: bar.background, linkColor: bar.linkColor, mark: bar.mark, fill: bar.fill, path: bar.path, text: bar.text, drawn, height: Math.round(height) };
-  if (baseline) assert.deepEqual(look, baseline, `${what}: the bar's size, colours and mark are its own`);
-  else {
+  if (baselines.length) {
+    const { drawn: _, ...rest } = baselines[0]!;
+    assert.deepEqual({ ...look, drawn: undefined }, { ...rest, drawn: undefined }, `${what}: the bar's size, colours and mark are its own`);
+    assert.ok(baselines.some((b) => b.drawn === drawn), `${what}: the mark is drawn as without custom CSS`);
+  } else {
     assert.equal(look.fontSize, "14px");
     assert.deepEqual(look.mark, [16, 16]);
     assert.equal(look.fill, "rgb(18, 96, 186)");
@@ -104,17 +116,25 @@ await journey("Published page custom CSS", async () => {
   browser = await chromium.launch();
   const p = current = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "light" })).newPage();
   await p.setContent(page(null));
-  const baseline = await barIsWhole(p, "no custom CSS", null);
+  const long = await barIsWhole(p, "no custom CSS", []);
+  await p.setContent(page(null, 1));
+  const baselines = [long, await barIsWhole(p, "no custom CSS, one item", [])];
   step("the PURSS bar ends the page");
   for (const css of PAYLOADS) {
     assert.equal(checkCss(css), null, `accepted, so it reaches the page: ${css}`);
     await p.setContent(page(css));
-    await barIsWhole(p, css, baseline);
+    await barIsWhole(p, css, baselines);
   }
   step(`${PAYLOADS.length} ways to hide, move, cover, shrink or repaint it leave it whole`);
   await p.setContent(page("h1{font-family:Georgia,serif;color:rgb(20, 110, 70)}"));
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector("h1")!).color), "rgb(20, 110, 70)");
-  step("while the page's content area takes the curator's CSS");
+  await p.setContent(page(":scope{background:rgb(10, 20, 30)}", 1));
+  const fill = await p.evaluate(() => {
+    const pg = document.querySelector(".page")!, bar = document.querySelector(".purss-bar")!;
+    return [getComputedStyle(pg).backgroundColor, Math.round(pg.getBoundingClientRect().top + scrollY), Math.round(pg.getBoundingClientRect().bottom - bar.getBoundingClientRect().top), pg.getBoundingClientRect().width === innerWidth, Math.round(bar.getBoundingClientRect().bottom + scrollY) === innerHeight];
+  });
+  assert.deepEqual(fill, ["rgb(10, 20, 30)", 0, 0, true, true], "on a short page the curator's background fills the screen above the bar");
+  step("while the page above the bar takes the curator's CSS, its background too");
   const body = () => p.evaluate(() => getComputedStyle(document.body).backgroundImage + getComputedStyle(document.body).fontFamily);
   await p.setContent(page(null));
   const plain = await body();

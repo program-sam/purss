@@ -5,12 +5,13 @@ import { server } from "@purss/translations/server";
  * A published page's stylesheet: the page's own rules, the curator's custom CSS, and the locked rules of the PURSS bar at the bottom
  * (who published it, where it was made, how to report it).
  *
- * Custom CSS styles only the page's content area: it sits in `@scope (.wrap)`, so its rules reach nothing outside that box, not the
- * page's root boxes and not the bar after it. The three sit in cascade layers declared `locked, page, curator`: a later layer wins
- * for ordinary rules, so custom CSS overrides the page's; the earliest wins for !important ones, so the bar's locked rules are a second
- * guard. Custom CSS can't leave its scope or layer (its braces must balance, outside strings
- * and comments) and can't load anything: the page's Content-Security-Policy allows no fonts or styles from elsewhere and only https
- * pictures, which a stylesheet could use to track visitors, so `url(` and the like are refused outright.
+ * Custom CSS styles the page above the bar: it sits in `@scope (.page)`, the box that fills the screen above the bar, so its rules
+ * reach that box (its background too) and what is in it, never the page's root boxes or the bar after it. The box sits in one of
+ * the page's own, which no margin of the box can shrink below nothing, so the bar always comes after it. The three sit in cascade
+ * layers declared `locked, page, curator`: a later layer wins for ordinary rules, so custom CSS overrides the page's; the earliest
+ * wins for !important ones, so the bar's locked rules are a second guard. Custom CSS can't leave its scope or layer (its braces must
+ * balance, outside strings and comments) and can't load anything: the page's Content-Security-Policy allows no fonts or styles from
+ * elsewhere and only https pictures, which a stylesheet could use to track visitors, so `url(` and the like are refused outright.
  */
 
 const t = server.api.publications;
@@ -57,7 +58,7 @@ const MARK_PATH = "M9.35 4.7a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0zM11.65 4.7a1.5 
 export const MARK = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#1260ba"/><path transform="translate(12 12) scale(.78) translate(-12 -12)" d="${MARK_PATH}" fill="#fff"/></svg>`;
 
 // Fixed colours, not the page's variables, and all:initial, so the bar takes nothing from the page around it.
-const LOCKED = `.purss-bar{all:initial!important;display:block!important;position:relative!important;z-index:2147483647!important;margin:0!important;padding:20px 16px 40px!important;border-top:1px solid hsl(212 24% 89%)!important;background:hsl(212 30% 99%)!important;color:hsl(212 14% 39%)!important;font:14px/1.55 "Nunito",ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif!important;text-align:center!important}
+const LOCKED = `.purss-bar{all:initial!important;display:block!important;position:relative!important;z-index:2147483647!important;margin:0!important;padding:20px 16px 40px!important;border-top:1px solid hsl(212 24% 89%)!important;background:hsl(212 30% 99%)!important;color:hsl(212 14% 39%)!important;font:14px/22px "Nunito",ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif!important;text-align:center!important}
 .purss-bar :not(svg *),.purss-bar :not(svg *)::before,.purss-bar :not(svg *)::after,.purss-bar::before,.purss-bar::after{all:revert!important;font:inherit!important;color:inherit!important}
 .purss-bar p{display:block!important;margin:5px auto!important;max-width:736px!important}
 .purss-bar a{color:hsl(212 72% 29%)!important;text-decoration:underline!important}
@@ -67,8 +68,8 @@ const LOCKED = `.purss-bar{all:initial!important;display:block!important;positio
 .purss-bar path{fill:#fff!important;transform:translate(12px,12px) scale(.78) translate(-12px,-12px)!important;d:path("${MARK_PATH}")!important}
 @media (prefers-color-scheme:dark){.purss-bar{border-top-color:hsl(212 12% 21%)!important;background:hsl(212 16% 11%)!important;color:hsl(212 10% 65%)!important}.purss-bar a{color:hsl(212 92% 79%)!important}}`;
 
-/** The stylesheet of a published page: its own rules, then the curator's CSS, when it can be used, scoped to the content area. */
+/** The stylesheet of a published page: its own rules, then the curator's CSS, when it can be used, scoped to the page above the bar. */
 export function publicationStyle(pageCss: string, customCss: string | null): string {
   const custom = customCss && !checkCss(customCss) ? customCss : "";
-  return `@layer locked, page, curator;\n@layer page{${pageCss}}\n@layer curator{@scope (.wrap){${custom}}}\n@layer locked{${LOCKED}}`;
+  return `@layer locked, page, curator;\n@layer page{${pageCss}}\n@layer curator{@scope (.page){${custom}}}\n@layer locked{${LOCKED}}`;
 }

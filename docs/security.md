@@ -472,9 +472,10 @@ review shows the exact page and what becomes public before anything is published
   referrer (`img-src https: data:`); a picture that may only be shown from a stored copy (Instagram's) is left out.
   Its sources' icons are written into the page as `data:` pictures, so nothing is loaded from this server. A list
   loads no pictures.
-- The curator's custom CSS (at most 20,000 characters) styles only the page's content area: it sits in
-  `@scope (.wrap)`, so it can't reach the page's root boxes or the bar after the content (who published the page,
-  where it was made, the report link). It is in its own cascade layer between the page's styles and the bar's locked
+- The curator's custom CSS (at most 20,000 characters) styles only the page above the bar: it sits in
+  `@scope (.page)`, the box that fills the screen above the bar, so it can't reach the page's root boxes or the bar
+  (who published the page, where it was made, the report link). That box sits in one of the page's own, which no
+  margin can shrink below nothing, so the bar always follows it. It is in its own cascade layer between the page's styles and the bar's locked
   rules, which come first, so their `!important` rules beat every custom rule as a second guard. CSS
   that could load something (`url(`, `image(`, `image-set(`, `@import`, `@font-face`, …), contains `</` or a
   backslash, or has unpaired brackets, an unclosed string or comment is refused when saved; brackets are read as a
