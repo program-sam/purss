@@ -60,12 +60,12 @@ export const MARK = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24
 // The page's root boxes keep their place, size and shape, so the bar after the page's content is always where the page ends.
 const LOCKED = `html,body{display:block!important;visibility:visible!important;opacity:1!important;filter:none!important;transform:none!important;scale:none!important;rotate:none!important;translate:none!important;perspective:none!important;clip-path:none!important;mask:none!important;zoom:1!important;position:static!important;float:none!important;margin:0!important;padding:0!important;border:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;content-visibility:visible!important;contain:none!important;container-type:normal!important;aspect-ratio:auto!important;columns:auto!important}
 html::before,html::after,body::before,body::after{content:none!important;display:none!important}
-.purss-bar{all:initial!important;display:block!important;position:relative!important;z-index:2147483647!important;margin:0!important;padding:1.25rem 1rem 2.5rem!important;border-top:1px solid hsl(212 24% 89%)!important;background:hsl(212 30% 99%)!important;color:hsl(212 14% 39%)!important;font:14px/1.55 "Nunito",ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif!important;text-align:center!important}
+.purss-bar{all:initial!important;display:block!important;position:relative!important;z-index:2147483647!important;margin:0!important;padding:20px 16px 40px!important;border-top:1px solid hsl(212 24% 89%)!important;background:hsl(212 30% 99%)!important;color:hsl(212 14% 39%)!important;font:14px/1.55 "Nunito",ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,sans-serif!important;text-align:center!important}
 .purss-bar :not(svg *),.purss-bar :not(svg *)::before,.purss-bar :not(svg *)::after,.purss-bar::before,.purss-bar::after{all:revert!important;font:inherit!important;color:inherit!important}
-.purss-bar p{display:block!important;margin:.3rem auto!important;max-width:46rem!important}
+.purss-bar p{display:block!important;margin:5px auto!important;max-width:736px!important}
 .purss-bar a{color:hsl(212 72% 29%)!important;text-decoration:underline!important}
-.purss-bar svg{display:inline-block!important;width:16px!important;height:16px!important;margin:0 .3rem 0 0!important;vertical-align:-3px!important}
-.purss-bar svg *{display:inline!important;visibility:visible!important;opacity:1!important;stroke:none!important;filter:none!important;clip-path:none!important;mask:none!important}
+.purss-bar svg{display:inline-block!important;width:16px!important;height:16px!important;margin:0 5px 0 0!important;vertical-align:-3px!important}
+.purss-bar svg *{all:initial!important;display:inline!important}
 .purss-bar rect{fill:#1260ba!important;x:0!important;y:0!important;width:24px!important;height:24px!important;rx:6px!important;transform:none!important}
 .purss-bar path{fill:#fff!important;transform:translate(12px,12px) scale(.78) translate(-12px,-12px)!important;d:path("${MARK_PATH}")!important}
 @media (prefers-color-scheme:dark){.purss-bar{border-top-color:hsl(212 12% 21%)!important;background:hsl(212 16% 11%)!important;color:hsl(212 10% 65%)!important}.purss-bar a{color:hsl(212 92% 79%)!important}}`;
