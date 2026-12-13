@@ -82,7 +82,7 @@ async function barIsWhole(p: Page, what: string, baselines: Look[]): Promise<Loo
     const el = document.querySelector(".purss-bar")!;
     const r = el.getBoundingClientRect();
     const link = el.querySelector("a[href='/p/tidal/report']")!;
-    const l = link.getBoundingClientRect();
+    const l = link.getClientRects()[0]!; // its first line: on a narrow screen the link can wrap, and between its lines is the bar
     const hit = document.elementFromPoint(l.left + l.width / 2, l.top + l.height / 2);
     const mark = el.querySelector("svg")!.getBoundingClientRect();
     const s = getComputedStyle(el);
