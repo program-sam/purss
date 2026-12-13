@@ -34,6 +34,12 @@ const PAYLOADS = [
   "html{font-size:1000px}",
   "html{background:white}body{mix-blend-mode:lighten}",
   "html{scroll-snap-type:y mandatory}header{scroll-snap-align:start}",
+  "body{offset-path:path(\"M -100000 -100000 L -99999 -100000\")}",
+  "html{offset-path:path(\"M -100000 -100000 L -99999 -100000\")}",
+  "html{outline:100000px solid #fff;outline-offset:-100000px}",
+  ".wrap{outline:100000px solid #fff}",
+  "main{outline:100000px solid #fff}",
+  "body{-webkit-mask-box-image:linear-gradient(transparent,transparent)}",
 ] as const;
 
 function page(custom: string | null): string {
