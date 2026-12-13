@@ -61,8 +61,8 @@ const PAYLOADS = [
   "article{transform:translateY(1e9px)}",
 ] as const;
 
-function page(custom: string | null, items = 12): string {
-  const list = `<ol>${Array.from({ length: items }, (_, i) => `<li><article><h2><a href="https://example.test/${i}">Item ${i + 1}</a></h2><p class="sum">A summary of item ${i + 1}.</p></article></li>`).join("")}</ol>`;
+function page(custom: string | null, items = 12, title = (i: number) => `Item ${i + 1}`): string {
+  const list = `<ol>${Array.from({ length: items }, (_, i) => `<li><article><h2><a href="https://example.test/${i}">${title(i)}</a></h2><p class="sum">A summary of item ${i + 1}.</p></article></li>`).join("")}</ol>`;
   return pageShell({
     title: t.pageTitle("Tidal notes", "Mara"),
     indexable: false,
@@ -145,6 +145,10 @@ await journey("Published page custom CSS", async () => {
   await p.setContent(page("body,html,:root{background:#000;font-family:serif}"));
   assert.equal(await body(), plain);
   step("and nothing outside it");
+  await p.setViewportSize({ width: 390, height: 800 });
+  await p.setContent(page(null, 1, () => `https://example.test/${"q".repeat(170)}`));
+  assert.ok(await p.evaluate(() => document.querySelector("h2 a")!.getBoundingClientRect().right <= document.documentElement.scrollWidth + 1), "a long title can be scrolled to its end");
+  step("a title wider than the phone still scrolls into view");
 }, async () => {
   if (process.exitCode) await failureShot(current, "published");
   await browser?.close();
