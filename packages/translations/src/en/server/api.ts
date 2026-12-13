@@ -611,6 +611,7 @@ export default {
       cssStringOpen: "Custom CSS has a quoted text that isn't closed.",
       cssBrackets: "Custom CSS has brackets that don't pair up.",
       cssCantLoad: (found: string) => `Custom CSS can't load anything: remove “${found}”.`,
+      cssCantUse: (found: string) => `Custom CSS can't use “${found}”.`,
       noLongerExists: "This basket or collection no longer exists.",
       reviewVisitors: "Please review what visitors will see and confirm again.",
       settingsChanged: "The publishing settings changed since you reviewed them. Please review again.",

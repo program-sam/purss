@@ -55,10 +55,14 @@ const PAYLOADS = [
   ":scope{display:contents}.wrap{grid-row:9;margin-bottom:-100000px}",
   ":scope{position:absolute;inset:auto 0 -100000px 0;height:200000px;background:#fff;z-index:2147483647}",
   ":scope{height:100000px}",
+  ":scope{height:1e9px}",
+  "li{padding-bottom:1e9px}",
+  ".wrap::after{content:\"\";position:absolute;top:1e9px;height:10px;width:10px}",
+  "article{transform:translateY(1e9px)}",
 ] as const;
 
-function page(custom: string | null, items = 12): string {
-  const list = `<ol>${Array.from({ length: items }, (_, i) => `<li><article><h2><a href="https://example.test/${i}">Item ${i + 1}</a></h2><p class="sum">A summary of item ${i + 1}.</p></article></li>`).join("")}</ol>`;
+function page(custom: string | null, items = 12, title = (i: number) => `Item ${i + 1}`): string {
+  const list = `<ol>${Array.from({ length: items }, (_, i) => `<li><article><h2><a href="https://example.test/${i}">${title(i)}</a></h2><p class="sum">A summary of item ${i + 1}.</p></article></li>`).join("")}</ol>`;
   return pageShell({
     title: t.pageTitle("Tidal notes", "Mara"),
     indexable: false,
@@ -72,7 +76,8 @@ type Look = { fontSize: string; color: string; background: string; linkColor: st
 
 /** The bar is in reach and on top, and (against the page without custom CSS) looks as it does there. Returns how it looks. */
 async function barIsWhole(p: Page, what: string, baselines: Look[]): Promise<Look> {
-  await p.evaluate(() => document.querySelector(".purss-bar")!.scrollIntoView({ block: "end" }));
+  // As a reader would: pan as far right as the page goes, then scroll to the bottom.
+  await p.evaluate(() => { scrollTo(1e9, 0); scrollTo(scrollX, 1e9); });
   const bar = await p.evaluate(() => {
     const el = document.querySelector(".purss-bar")!;
     const r = el.getBoundingClientRect();
@@ -141,6 +146,13 @@ await journey("Published page custom CSS", async () => {
   await p.setContent(page("body,html,:root{background:#000;font-family:serif}"));
   assert.equal(await body(), plain);
   step("and nothing outside it");
+  await p.setViewportSize({ width: 390, height: 800 });
+  await p.setContent(page(null, 1, () => `https://example.test/${"q".repeat(170)}`));
+  assert.ok(await p.evaluate(() => document.querySelector("h2 a")!.getBoundingClientRect().right <= innerWidth), "a long title wraps to fit");
+  await barIsWhole(p, "a long title on a phone", []);
+  await p.setContent(page(":scope{width:4000px}"));
+  await barIsWhole(p, "a page wider than the phone", []);
+  step("on a phone a long title wraps, and a page wider than it doesn't scroll the bar away sideways");
 }, async () => {
   if (process.exitCode) await failureShot(current, "published");
   await browser?.close();

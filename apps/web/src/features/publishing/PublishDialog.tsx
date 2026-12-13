@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MAX_CUSTOM_CSS } from "@purss/domain";
+import { CUSTOM_CSS_GUIDE_URL, MAX_CUSTOM_CSS } from "@purss/domain";
 import type { PublicationDTO, PublicationLayout, PublicationPreview, PublicationTarget } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Check, Dialog, Field, Icon, Segmented, TextInput } from "@purss/ui";
@@ -61,7 +61,7 @@ function Settings({ kind, id, publication, onSaved, onCancel }: { kind: Publicat
           options={[{ value: "list", label: t.settings.layoutList }, { value: "cards", label: t.settings.layoutCards }]} />
       </div>
       <details className="fx-details" open={!!publication?.customCss}><summary>{t.settings.advanced}</summary>
-        <Field label={t.settings.customCssLabel} htmlFor="pub-css">
+        <Field label={t.settings.customCssLabel} htmlFor="pub-css" hint={<a href={CUSTOM_CSS_GUIDE_URL} target="_blank" rel="noopener noreferrer">{t.settings.customCssReference}</a>}>
           <textarea id="pub-css" className="in fx-textarea fx-css" value={css} onChange={(e) => setCss(e.target.value)} maxLength={MAX_CUSTOM_CSS} rows={8} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
         </Field>
       </details>
