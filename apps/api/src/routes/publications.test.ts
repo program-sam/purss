@@ -125,7 +125,7 @@ test("the review shows what becomes public; a settings change after it voids the
   assert.equal(preview.itemCount, 2, "the kept items, minus the one from a private source");
   assert.ok(preview.warnings.includes(publications.basketShows("Later")));
   assert.ok(preview.warnings.includes(publications.ownLinksPublic(1)), "links saved by hand are pointed out");
-  assert.equal(preview.confirmation.statement, publications.statementIntro + publications.statementNotListed + publications.statementOutro);
+  assert.equal(preview.confirmation.statement, publications.statementIntro + publications.statementNotListed);
   assert.ok(!preview.html.includes("Private note") && !preview.html.includes("token="), "private-source items never show");
 
   await b.api("PUT", `/api/publications/for/basket/${lib.baskets.later}`, LATER_PAGE);
@@ -300,7 +300,7 @@ test("a page can be laid out as cards with its items' own https pictures; the li
   assert.ok(!(await b.anon(`/p/${published.slug}`)).text.includes("cdninstagram"), "a picture that may only be shown from a stored copy isn't shown");
 });
 
-test("custom CSS goes on the page in its own layer under the locked PURSS bar; CSS that could load something or break out is refused", async (t) => {
+test("custom CSS styles only the page's content area, in its own layer under the locked PURSS bar; CSS that could load something or break out is refused", async (t) => {
   const b = await boot();
   t.after(b.close);
   const lib = await laterBasket(b);
@@ -314,7 +314,7 @@ test("custom CSS goes on the page in its own layer under the locked PURSS bar; C
   const preview = (await b.api("GET", `/api/publications/${draft.id}/preview`)).json;
   const style = /<style>([\s\S]*)<\/style>/.exec(preview.html)![1]!;
   assert.ok(style.startsWith("@layer locked, page, curator;"), "the locked rules' layer comes first, so its !important rules win");
-  assert.ok(style.includes(`@layer curator{${css}}`));
+  assert.ok(style.includes(`@layer curator{@scope (.wrap){${css}}}`));
   assert.ok(style.indexOf("@layer curator{") < style.indexOf("@layer locked{"));
 
   for (const [bad, message] of [
@@ -386,7 +386,7 @@ test("search engines list a page only when the person chose it, with a separate 
   t.after(b.close);
   const lib = seedLibrary(b.app, b.owner);
   const hidden = await publishPage(b, "basket", lib.baskets.later);
-  assert.equal(hidden.preview.confirmation.statement, publications.statementIntro + publications.statementNotListed + publications.statementOutro);
+  assert.equal(hidden.preview.confirmation.statement, publications.statementIntro + publications.statementNotListed);
   const page = await b.anon(`/p/${hidden.slug}`);
   assert.equal(page.headers.get("x-robots-tag"), "noindex, nofollow");
   assert.match(page.text, /<meta name="robots" content="noindex, nofollow">/);
@@ -399,7 +399,7 @@ test("search engines list a page only when the person chose it, with a separate 
   assert.ok(!listed.text.includes('name="robots"') && listed.text.includes('rel="noopener noreferrer nofollow"'), "links stay nofollow, so pages are no use for link spam");
   assert.equal((await b.anon(`/p/${hidden.slug}/feed.atom`)).headers.get("x-robots-tag"), "noindex, nofollow", "the feed is never for search results");
   const chosen = await publishPage(b, "basket", lib.baskets.reading, { listed: true });
-  assert.equal(chosen.preview.confirmation.statement, publications.statementIntro + publications.statementListed + publications.statementOutro);
+  assert.equal(chosen.preview.confirmation.statement, publications.statementIntro + publications.statementListed);
 });
 
 test("the follow page accepts plain feed addresses only, never runs scripts, and opens Add source in this PURSS", async (t) => {

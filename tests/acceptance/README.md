@@ -201,8 +201,9 @@ from outside PURSS and the issuer, and saves screenshots to `.output/google-sign
 
 ## Published page custom CSS
 
-`node tests/acceptance/published.ts` (no build needed) renders a published page in-process with the locked rules and, in Chromium,
+`node tests/acceptance/published.ts` (no build needed) renders a published page in-process with its scoped custom CSS and locked rules and, in Chromium,
 gives it custom CSS that the check accepts but that tries to hide, move, cover, shrink or repaint the PURSS bar (`display`, `scale`,
 `translate`, positioning, margins, zero heights, `zoom`, overlays from `body::after`, `.wrap` and `main::after`, the mark's shapes,
-colours matching the page). Each time the bar ends the page in reach, nothing covers its report link, and its size, colours and mark
-are those of the page without custom CSS; the rest of the page still takes the curator's CSS.
+colours matching the page, ways out of the content area's `@scope`). Each time the bar ends the page in reach, nothing covers its
+report link, and its size, colours and mark are those of the page without custom CSS; the content area takes the curator's CSS and
+the page's root boxes don't.

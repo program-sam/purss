@@ -472,12 +472,13 @@ review shows the exact page and what becomes public before anything is published
   referrer (`img-src https: data:`); a picture that may only be shown from a stored copy (Instagram's) is left out.
   Its sources' icons are written into the page as `data:` pictures, so nothing is loaded from this server. A list
   loads no pictures.
-- The curator's custom CSS (at most 20,000 characters) sits in its own cascade layer between the page's styles and
-  locked rules, which keep the bar at the bottom (who published the page, where it was made, the report link)
-  whole and the page's root boxes in place: the locked layer comes first, so its `!important` rules beat every custom rule. CSS
+- The curator's custom CSS (at most 20,000 characters) styles only the page's content area: it sits in
+  `@scope (.wrap)`, so it can't reach the page's root boxes or the bar after the content (who published the page,
+  where it was made, the report link). It is in its own cascade layer between the page's styles and the bar's locked
+  rules, which come first, so their `!important` rules beat every custom rule as a second guard. CSS
   that could load something (`url(`, `image(`, `image-set(`, `@import`, `@font-face`, …), contains `</` or a
   backslash, or has unpaired brackets, an unclosed string or comment is refused when saved; brackets are read as a
-  browser reads them, so custom CSS can't close its layer or swallow the locked one.
+  browser reads them, so custom CSS can't close its scope or layer or swallow the locked one.
 - Pages and feeds are cached for at most 60 seconds, so pausing, stopping or a takedown reaches visitors within a
   minute. Pages already fetched can't be recalled. Suspending or deleting an account pauses its
   pages.

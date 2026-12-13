@@ -1,6 +1,7 @@
 // Acceptance check for a published page's custom CSS, in Chromium: whatever CSS the curator saves (it has passed checkCss), the PURSS
 // bar at the bottom (who published the page, Made with PURSS, Report this page) can be scrolled to, is on top, at its own size and colours,
-// with the PURSS mark drawn. Each payload is CSS that checkCss accepts and that tries another way to hide the bar.
+// with the PURSS mark drawn. Custom CSS styles only the page's content area. Each payload is CSS that checkCss accepts and that tries
+// another way to hide the bar.
 // Run: node tests/acceptance/published.ts (needs no build: the page is rendered in-process).
 import assert from "node:assert/strict";
 import { chromium, type Browser, type Page } from "@playwright/test";
@@ -40,6 +41,12 @@ const PAYLOADS = [
   ".wrap{outline:100000px solid #fff}",
   "main{outline:100000px solid #fff}",
   "body{-webkit-mask-box-image:linear-gradient(transparent,transparent)}",
+  ":scope{position:fixed;inset:0;z-index:2147483647;background:#fff}",
+  ":scope{margin-bottom:-2000px}li{position:relative;z-index:2147483647;height:400px;background:#fff}",
+  ":scope ~ .purss-bar,& ~ footer,:root body,body:has(.wrap){display:none;scale:0}",
+  "@scope (html){body{scale:0}.purss-bar{display:none}}",
+  "@scope (:root) to (.wrap){body{position:absolute;left:-100000px}}",
+  "@layer locked{.purss-bar{display:none!important}}",
 ] as const;
 
 function page(custom: string | null): string {
@@ -107,7 +114,13 @@ await journey("Published page custom CSS", async () => {
   step(`${PAYLOADS.length} ways to hide, move, cover, shrink or repaint it leave it whole`);
   await p.setContent(page("h1{font-family:Georgia,serif;color:rgb(20, 110, 70)}"));
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector("h1")!).color), "rgb(20, 110, 70)");
-  step("while the rest of the page takes the curator's CSS");
+  step("while the page's content area takes the curator's CSS");
+  const body = () => p.evaluate(() => getComputedStyle(document.body).backgroundImage + getComputedStyle(document.body).fontFamily);
+  await p.setContent(page(null));
+  const plain = await body();
+  await p.setContent(page("body,html,:root{background:#000;font-family:serif}"));
+  assert.equal(await body(), plain);
+  step("and nothing outside it");
 }, async () => {
   if (process.exitCode) await failureShot(current, "published");
   await browser?.close();

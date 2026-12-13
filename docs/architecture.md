@@ -543,7 +543,7 @@ of it shows, built on each request: per item only the title, link, a short plain
 name and date and the owner's public note, never reading state, private notes, highlights or readable copies,
 and never items of private sources or links that carry a key. The owner chooses a list or cards (`layout`; cards add the
 item's own https picture and the source's icon, written into the page) and may add custom CSS (`custom_css`), which
-`services/publication-style.ts` checks and places in a cascade layer under the locked PURSS bar ([security](security.md#stored-content-frames-and-public-pages)). A filter collection whose rules read reading
+`services/publication-style.ts` checks and scopes to the page's content area, in a cascade layer under the locked PURSS bar ([security](security.md#stored-content-frames-and-public-pages)). A filter collection whose rules read reading
 state cannot be published. The public listener serves `/p/<slug>`, `/p/<slug>/feed.atom` and a report form for
 published pages only, rate-limited per address; the slug is the title followed by 12 random letters. On
 hosted installations publishing is part of More, and an administrator can take a reported page down, which

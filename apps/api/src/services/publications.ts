@@ -38,8 +38,7 @@ const FEED_ITEMS = 100;
 
 export function publishStatement(listed: boolean): string {
   return server.api.publications.statementIntro +
-    (listed ? server.api.publications.statementListed : server.api.publications.statementNotListed) +
-    server.api.publications.statementOutro;
+    (listed ? server.api.publications.statementListed : server.api.publications.statementNotListed);
 }
 export const LISTING_STATEMENT = server.api.publications.listingStatement;
 export const REVOCATION_NOTICE = server.api.publications.revocationNotice;

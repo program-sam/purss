@@ -156,7 +156,7 @@ function Live({ publication, onStep }: { publication: PublicationDTO; onStep: (s
       {error ? <p className="state note" role="alert"><Icon name="info" /><span>{error}</span></p> : null}
       {stopping ? (
         <div className="fx-confirm">
-          <p><Icon name="alert" /><span>{t.live.stopNote}{publication.status === "published" ? t.live.recallNote : ""}</span></p>
+          <p><Icon name="alert" /><span>{t.live.stopNote}</span></p>
           <div className="fx-acts-row"><Button variant="danger" disabled={busy} onClick={() => void stop()}>{t.live.stopPublishing}</Button><Button onClick={() => setStopping(false)}>{app.words.cancel}</Button></div>
         </div>
       ) : (
