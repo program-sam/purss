@@ -59,7 +59,7 @@ async function barIsWhole(p: Page, what: string, baseline: Look | null): Promise
       path: getComputedStyle(el.querySelector("path")!).getPropertyValue("d").length,
     };
   });
-  const [left, top, width, height] = bar.rect;
+  const [left, top, width, height] = bar.rect as [number, number, number, number];
   assert.ok(width >= bar.view[0]! - 1 && left > -1 && height >= 60 && top >= -1 && top + height <= bar.view[1]! + 1, `${what}: the bar fills the width at the end of the page, in view (${JSON.stringify(bar)})`);
   assert.ok(bar.onTop, `${what}: nothing covers the report link`);
   const look: Look = { fontSize: bar.fontSize, color: bar.color, background: bar.background, linkColor: bar.linkColor, mark: bar.mark, fill: bar.fill, path: bar.path };
