@@ -1,6 +1,6 @@
 import { app } from "@purss/translations/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ItemDTO, ItemIds, SourceDTO } from "@purss/domain";
 import type { FULL_TEXT_BACKFILL as DomainFullTextBackfill } from "@purss/domain";
@@ -9,6 +9,7 @@ import type { MenuEntry } from "@purss/ui";
 import { get, messageOf, patch, post } from "../api/client.ts";
 import type { ListParams } from "../api/queries.ts";
 import { itemListQuery, refreshPurss } from "../api/queries.ts";
+import { homeOverviewQuery } from "../api/home-queries.ts";
 import { QUILT } from "./Home.tsx";
 import { EngineNotice } from "../components/EngineNotice.tsx";
 import { RetrySource } from "../components/RetrySource.tsx";
@@ -17,7 +18,6 @@ import { Names } from "../components/Names.tsx";
 import { RowContext } from "../components/row-context.tsx";
 import { useProgressive } from "../lib/use-progressive.ts";
 import { useRowContextValue } from "../components/use-row-context.ts";
-import { TO_READ_TITLE } from "../lib/constants.ts";
 import { plural, timeAgo } from "../lib/format.ts";
 import { pausedUntilLine } from "../lib/returning.ts";
 import { belongsInList } from "../lib/items.ts";
@@ -41,7 +41,8 @@ import { ListView } from "../views/ListView.tsx";
 import { TableView } from "../views/TableView.tsx";
 import { TimelineView } from "../views/TimelineView.tsx";
 import { useListState } from "./list-state.ts";
-import { filterParam, isNarrowed, listFilters } from "../lib/list-filters.ts";
+import { filterParam, isNarrowed, listFilters, QUEUE_TABS, queueTitle } from "../lib/list-filters.ts";
+import type { ItemTypeFilter } from "../lib/list-filters.ts";
 import { isolate } from "../lib/bidi.ts";
 import { ListTools } from "../shell/ListTools.tsx";
 import { SourceFilter } from "../shell/SourceFilter.tsx";
@@ -92,8 +93,32 @@ function SourceNotes({ s, tz }: { s: SourceDTO; tz: string }) {
   return <>{out}</>;
 }
 
+/** The reading list's tabs: All, To read, To watch and To listen, each with how many items it holds when counts are shown. */
+function QueueTabs({ types }: { types: ItemTypeFilter[] }) {
+  const nav = useNav();
+  const ws = usePurss();
+  const o = useQuery(homeOverviewQuery()).data;
+  const counts: Record<ItemTypeFilter, number | undefined> = { articles: o?.toRead.total, videos: o?.toWatch?.total, podcasts: o?.toListen.total };
+  const all = o ? QUEUE_TABS.reduce((n, k) => n + (counts[k] ?? 0), 0) : undefined;
+  const tab = (key: ItemTypeFilter | null, label: string, count: number | undefined) => {
+    const on = key === null ? types.length === 0 : types.length === 1 && types[0] === key;
+    return (
+      <button key={key ?? "all"} type="button" aria-pressed={on} onClick={() => nav.patchSearch({ type: key ?? undefined })}>
+        {label}{ws.prefs.showCounts && count !== undefined ? <span className="qtab-n">{count}</span> : null}
+      </button>
+    );
+  };
+  return (
+    <div className="qtabs" role="group" aria-label={app.words.type}>
+      {tab(null, app.lib.constants.filters.all, all)}
+      {QUEUE_TABS.map((k) => tab(k, queueTitle([k]), counts[k]))}
+    </div>
+  );
+}
+
 function Head({ place, newHere, onClearNew }: { place: ListPlace; newHere: number; onClearNew: () => void }) {
   const tools = <ListTools place={place} />;
+  const ls = useListState(place);
   const ws = usePurss();
   const nav = useNav();
   const qc = useQueryClient();
@@ -236,9 +261,10 @@ function Head({ place, newHere, onClearNew }: { place: ListPlace; newHere: numbe
   if (place.t === "r") {
     return (
       <div className="phead">
-        <h1>{TO_READ_TITLE}</h1>
+        <h1>{queueTitle(ls.types)}</h1>
         <div className="psub"><span>{t.queueNote}</span>{fresh}</div>
         {tools}
+        <QueueTabs types={ls.types} />
       </div>
     );
   }
