@@ -1,15 +1,13 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Layout hints that belong to this browser, not to the account: sidebar width mode, collapsed
- * Home boxes, the detail panel's width. Product settings (theme, density, Home layout) are saved on the
+ * Layout hints that belong to this browser, not to the account: sidebar width mode, Home's opened
+ * rows, the detail panel's width. Product settings (theme, density, Home layout) are saved on the
  * server with the account; only a tiny copy of the visual ones is kept here so the first paint
  * after a reload does not flash the wrong theme.
  */
 export type UiHints = {
   sidebar: "full" | "rail" | null;
-  /** Home collection boxes the user collapsed; they start open. */
-  collapsed: string[];
   /** Home's To read, To watch, To listen and Needs attention rows the user opened; they start closed. */
   opened: string[];
   /** Sidebar groups showing all their sources instead of the first few. */
@@ -22,7 +20,7 @@ export type VisualHint = { theme: "system" | "light" | "dark"; skin: string; den
 
 const KEY = "purss-ui";
 const VISUAL_KEY = "purss-visual";
-const DEFAULTS: UiHints = { sidebar: null, collapsed: [], opened: [], showAll: [], readerWidth: null, boardColumn: "new" };
+const DEFAULTS: UiHints = { sidebar: null, opened: [], showAll: [], readerWidth: null, boardColumn: "new" };
 
 let state: UiHints = read();
 const listeners = new Set<() => void>();
