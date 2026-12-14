@@ -210,6 +210,15 @@ body{overflow:hidden}
 .psub{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;font-weight:600;color:var(--ink-2);font-size:0.8438rem}
 .psub .fr{display:inline-flex;align-items:center;gap:6px;color:var(--accent-ink);font-weight:800}
 .psub .ring-sky{--ring:var(--bg)}
+/* The reading list's tabs: one line that scrolls sideways on its own when a phone is too narrow for it. */
+.qtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-top:2px;overflow-x:auto;scrollbar-width:none}
+.qtabs::-webkit-scrollbar{display:none}
+.qtabs button{flex:none;display:inline-flex;align-items:center;gap:7px;padding:8px 12px 9px;margin-bottom:-1px;border-bottom:2px solid transparent;font-weight:700;font-size:0.9063rem;color:var(--ink-2);white-space:nowrap}
+.qtabs button:hover{color:var(--ink)}
+.qtabs button[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--accent-ink)}
+.qtab-n{font-size:0.75rem;font-weight:800;color:var(--ink-3);background:var(--hover);border-radius:99px;padding:1px 7px}
+.qtabs button[aria-pressed="true"] .qtab-n{color:var(--accent-ink)}
+@media (max-width:480px){.qtabs{gap:0}.qtabs button{padding:8px 6px 9px;gap:5px;font-size:0.8438rem}.qtab-n{padding:1px 5px;font-size:0.6875rem}}
 .ptitle{display:flex;gap:14px;align-items:center}
 .ptitle-t{display:grid;gap:4px;min-width:0}
 .phead .note{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;border-radius:10px;font-weight:600;background:var(--tint);border:1px solid var(--tint-bd);color:var(--ink);max-width:620px}

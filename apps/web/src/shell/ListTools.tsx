@@ -48,7 +48,7 @@ export function ListTools({ place }: { place: Exclude<Place, { t: "home" }> }) {
       type: "radio", label: filterLabel(place, f), on: ls.filter === f || (f === "all" && ls.filter === "all_with_ignored"), onSelect: () => nav.patchSearch({ filter: filterParam(ls, f) }),
     }));
     // A basket has nothing to ignore (its All already shows everything kept in it), and the queue never holds ignored items.
-    if (place.t === "b" || place.t === "r") return [...radios, ...typeLengthEntries(ls, nav.patchSearch)];
+    if (place.t === "b" || place.t === "r") return [...radios, ...typeLengthEntries(ls, nav.patchSearch, place.t !== "r")];
     const canToggle = ls.filter === "all" || ls.filter === "all_with_ignored";
     return [...radios, { type: "separator" }, { type: "check", label: app.words.showIgnoredItems, on: ls.filter === "all_with_ignored", disabled: !canToggle, onSelect: () => nav.patchSearch({ filter: filterParam(ls, ls.filter === "all_with_ignored" ? "all" : "all_with_ignored") }) }, ...typeLengthEntries(ls, nav.patchSearch)];
   };
@@ -80,6 +80,9 @@ export function ListTools({ place }: { place: Exclude<Place, { t: "home" }> }) {
     return more.length ? [select, { type: "separator" }, ...more] : [select];
   };
 
+  // The reading list shows its type in its title and tabs, not on this button.
+  const summary = typeLengthSummary(ls, place.t !== "r");
+
   return (
     <div className="bar-tools ltools" role="toolbar" aria-label="List options">
       {mainWidth >= 740 ? (
@@ -92,8 +95,8 @@ export function ListTools({ place }: { place: Exclude<Place, { t: "home" }> }) {
           <span className="k">{app.words.view}</span>{VIEW_LABELS[ls.view]}<Icon name="chev" size="sm" />
         </button>
       )}
-      <button type="button" className="mbtn" aria-haspopup="menu" aria-label={`Filter: ${filterLabel(place, ls.filter)}${typeLengthSummary(ls) ? `, ${typeLengthSummary(ls)}` : ""}`} onClick={(e) => popups.menu(e.currentTarget, filterEntries(), "Filter items")}>
-        <Icon name="filter" /><span className="k">{app.words.show}</span>{filterLabel(place, ls.filter)}{typeLengthSummary(ls) ? ` · ${typeLengthSummary(ls)}` : ""}<Icon name="chev" size="sm" />
+      <button type="button" className="mbtn" aria-haspopup="menu" aria-label={`Filter: ${filterLabel(place, ls.filter)}${summary ? `, ${summary}` : ""}`} onClick={(e) => popups.menu(e.currentTarget, filterEntries(), "Filter items")}>
+        <Icon name="filter" /><span className="k">{app.words.show}</span>{filterLabel(place, ls.filter)}{summary ? ` · ${summary}` : ""}<Icon name="chev" size="sm" />
       </button>
       <button type="button" className="mbtn" aria-haspopup="menu" aria-label={`Sort: ${SORT_LABELS[ls.sort]}`} onClick={(e) => popups.menu(e.currentTarget, sortEntries(), "Sort items")}>
         <Icon name="sort" />{SORT_LABELS[ls.sort]}<Icon name="chev" size="sm" />

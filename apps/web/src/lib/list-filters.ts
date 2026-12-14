@@ -2,7 +2,7 @@ import { app } from "@purss/translations/app";
 import type { MenuEntry } from "@purss/ui";
 import type { ListParams } from "../api/queries.ts";
 import type { ViewMode } from "@purss/domain";
-import { FILTER_LABELS } from "./constants.ts";
+import { FILTER_LABELS, TO_READ_TITLE } from "./constants.ts";
 import type { ListFilter } from "./constants.ts";
 import type { ListSearch, Place } from "../nav.ts";
 import type { ListState } from "../pages/list-state.ts";
@@ -69,16 +69,21 @@ const TYPE_LABELS: Record<ItemTypeFilter, string> = app.lib.listFilters.types;
 const TYPE_ORDER: readonly ItemTypeFilter[] = ["articles", "videos", "podcasts"];
 const LENGTH_LABELS = app.lib.listFilters.lengths;
 
-/** The filter menu's Type and Length choices. Items whose length is not known are in neither Short nor Long. */
-export function typeLengthEntries(ls: ListState, patch: (p: Pick<ListSearch, "type" | "length">) => void): MenuEntry[] {
+/**
+ * The filter menu's Type and Length choices. Items whose length is not known are in neither Short nor Long. The reading list
+ * picks its type with the tabs under its title, so its menu has only Length.
+ */
+export function typeLengthEntries(ls: ListState, patch: (p: Pick<ListSearch, "type" | "length">) => void, withTypes = true): MenuEntry[] {
   const toggle = (t: ItemTypeFilter) => {
     const next = TYPE_ORDER.filter((x) => (x === t ? !ls.types.includes(t) : ls.types.includes(x)));
     patch({ type: next.length ? next.join(",") : undefined });
   };
   return [
-    { type: "separator" },
-    { type: "heading", label: app.words.type },
-    ...TYPE_ORDER.map<MenuEntry>((t) => ({ type: "check", label: TYPE_LABELS[t], on: ls.types.includes(t), onSelect: () => toggle(t) })),
+    ...(withTypes ? [
+      { type: "separator" as const },
+      { type: "heading" as const, label: app.words.type },
+      ...TYPE_ORDER.map<MenuEntry>((t) => ({ type: "check", label: TYPE_LABELS[t], on: ls.types.includes(t), onSelect: () => toggle(t) })),
+    ] : []),
     { type: "separator" },
     { type: "heading", label: app.words.length },
     { type: "radio", label: app.lib.listFilters.anyLength, on: !ls.length, onSelect: () => patch({ length: undefined }) },
@@ -88,14 +93,31 @@ export function typeLengthEntries(ls: ListState, patch: (p: Pick<ListSearch, "ty
 }
 
 /** What the type and length choices add to the filter button, for example "Videos, Short"; empty when none is chosen. */
-export function typeLengthSummary(ls: ListState): string {
-  const parts = [ls.types.map((t) => TYPE_LABELS[t]).join(", "), ls.length ? app.lib.listFilters.lengthsBrief[ls.length] : ""].filter(Boolean);
+export function typeLengthSummary(ls: ListState, withTypes = true): string {
+  const parts = [withTypes ? ls.types.map((t) => TYPE_LABELS[t]).join(", ") : "", ls.length ? app.lib.listFilters.lengthsBrief[ls.length] : ""].filter(Boolean);
   return parts.join(", ");
+}
+
+/** The known item types a value names, in one fixed order. */
+export function typesIn(value: unknown): ItemTypeFilter[] {
+  const given = typeof value === "string" ? value.split(",") : [];
+  return TYPE_ORDER.filter((t) => given.includes(t));
 }
 
 /** The item types an address names, in one fixed order so a bookmarked address means one list; undefined when it names none. */
 export function typesParam(value: unknown): string | undefined {
-  const given = typeof value === "string" ? value.split(",") : [];
-  const kept = TYPE_ORDER.filter((t) => given.includes(t));
+  const kept = typesIn(value);
   return kept.length ? kept.join(",") : undefined;
+}
+
+/** The item types the reading list's tabs offer, each on its own; All is none of them. */
+export const QUEUE_TABS: readonly ItemTypeFilter[] = TYPE_ORDER;
+
+/**
+ * The reading list's title for the item types it shows: To read for articles, To watch for videos, To listen for podcasts,
+ * "To read and watch" for two of them, and To read, watch and listen for all or none.
+ */
+export function queueTitle(types: readonly ItemTypeFilter[]): string {
+  const key = TYPE_ORDER.filter((t) => types.includes(t)).join(",");
+  return app.lib.constants.queueTitles[key] ?? TO_READ_TITLE;
 }

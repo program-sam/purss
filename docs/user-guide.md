@@ -463,8 +463,11 @@ A visit starts when you come back after half an hour away. **To read** in the si
 queue, across collections: every item you marked To read and every item you started (In progress),
 started ones first, then the rest, each newest first. Its page is titled **To read, watch and listen**,
 because a video's To read is *To watch* and a podcast's is *To listen* (the one-click button on a row, its tip and the tag
-on the row say the same word). Its *Show* menu has *All*, *New*, *To read* (not started yet) and
-*In progress*; an episode you half heard is in *In progress* until you finish it. Home's boxes and its one feed show
+on the row say the same word). Tabs under the title pick the type: *All*, *To read* (articles and every other
+kind that is not a video or podcast), *To watch* (videos) and *To listen* (podcasts), each with how many items it holds
+when *Show counts* is on; the title follows the tab, and *Show all* on a Home row opens its tab. The *Show* menu has *All*, *New*, *To read*
+(not started yet) and *In progress*, plus the length; an episode you half heard is in *In progress* until you finish it.
+The view, the *Show* filter and the sort stay as they are when you change tab. Home's boxes and its one feed show
 what you haven't dealt with, the Undecided items, newest first. Marking an item To read, To watch or To listen,
 starting it, finishing it or ignoring it takes it out of its box at once; the rows above hold what you put aside or started.
 The summary line ("● 20 new in 14 sources") is plain text, not a link; to see only what is New,

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { MenuEntry } from "@purss/ui";
 import { app } from "@purss/translations/app";
-import { defaultFilterFor, filterChoices, filterFor, filterLabel, filterParam, isNarrowed, listFilters, typeLengthEntries, typesParam } from "./list-filters.ts";
+import { defaultFilterFor, filterChoices, filterFor, filterLabel, filterParam, isNarrowed, listFilters, queueTitle, typeLengthEntries, typeLengthSummary, typesIn, typesParam } from "./list-filters.ts";
 import type { ListState } from "../pages/list-state.ts";
 
 const l = app.lib.listFilters;
@@ -39,6 +39,25 @@ test("the types in an address are read in one fixed order, and anything else is 
   assert.equal(typesParam("books"), undefined);
   assert.equal(typesParam(undefined), undefined);
   assert.equal(typesParam(5), undefined);
+});
+
+test("the reading list is titled after the types it shows", () => {
+  assert.equal(queueTitle([]), c.toReadTitle);
+  assert.equal(queueTitle(["articles", "videos", "podcasts"]), c.toReadTitle);
+  assert.deepEqual([queueTitle(["articles"]), queueTitle(["videos"]), queueTitle(["podcasts"])], [app.words.toRead, app.words.toWatch, app.words.toListen]);
+  assert.equal(queueTitle(["articles", "videos"]), "To read and watch");
+  assert.equal(queueTitle(["podcasts", "articles"]), "To read and listen");
+  assert.equal(queueTitle(typesIn("podcasts,videos,books")), "To watch and listen");
+  assert.deepEqual(typesIn(undefined), []);
+});
+
+test("the reading list's filter menu leaves the type to its tabs and keeps Length", () => {
+  const entries = typeLengthEntries(state({ types: ["videos"] }), () => undefined, false);
+  const labels = entries.map((e) => ("label" in e ? e.label : null)).filter(Boolean);
+  for (const t of Object.values(l.types)) assert.ok(!labels.includes(t));
+  assert.ok(labels.includes(l.lengths.long));
+  assert.equal(typeLengthSummary(state({ types: ["videos"], length: "short" }), false), l.lengthsBrief.short);
+  assert.equal(typeLengthSummary(state({ types: ["videos"] }), false), "");
 });
 
 test("a list opened from a failed-text notification asks only for those items", () => {

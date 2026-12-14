@@ -10,7 +10,7 @@ import { bootstrapQuery, findItem } from "../api/queries.ts";
 import { useCachedItem } from "../api/use-item.ts";
 import { focusPageHeading } from "../lib/page-focus.ts";
 import { useDrawerFocus } from "./drawer.ts";
-import { TO_READ_TITLE } from "../lib/constants.ts";
+import { queueTitle, typesIn } from "../lib/list-filters.ts";
 import { Header } from "./Header.tsx";
 import { ItemPanel } from "./ItemPanel.tsx";
 import { PullToRefresh } from "./PullToRefresh.tsx";
@@ -146,14 +146,14 @@ function ShellFrame() {
     if (place?.t === "c") name = ws.collectionById.get(place.id)?.name ?? app.words.collection;
     else if (place?.t === "s") name = ws.sourceById.get(place.id)?.title ?? app.words.source;
     else if (place?.t === "b") name = ws.basketById.get(place.id)?.name ?? app.words.basket;
-    else if (place?.t === "r") name = TO_READ_TITLE;
+    else if (place?.t === "r") name = queueTitle(typesIn(search.type));
     else if (!place) {
       const sp = statsPlaceOf(pathname);
       if (sp) name = t.statistics(sp.t === "c" ? ws.collectionById.get(sp.id)?.name ?? app.words.collection : ws.sourceById.get(sp.id)?.title ?? app.words.source);
       else name = pageFor(pathname)?.title ?? app.words.home;
     }
     document.title = t.documentTitle(openItemTitle, name);
-  }, [place, pathname, ws, openItemTitle]);
+  }, [place, pathname, ws, openItemTitle, search.type]);
 
   // Going to another page puts focus on its heading, so it is announced and the next Tab starts inside the page. The
   // first page of a visit gets the same when the person arrived by signing in or signing up (not on a plain page load).

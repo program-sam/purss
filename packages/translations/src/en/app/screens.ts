@@ -621,6 +621,7 @@ export default {
       sorts: { newest: "Newest", oldest: "Oldest", source: words.source, title: words.title, kept: "Recently kept" },
       filters: { all: "All", all_with_ignored: "All + ignored", new: "New", undecided: words.undecided, toread: words.toRead, inprogress: words.inProgress, finished: words.finished, ignored: words.ignored },
       toReadTitle: "To read, watch and listen",
+      queueTitles: { articles: words.toRead, videos: words.toWatch, podcasts: words.toListen, "articles,videos": "To read and watch", "articles,podcasts": "To read and listen", "videos,podcasts": "To watch and listen" } as Record<string, string>,
       workflow: { undecided: words.undecided, toread: words.toRead, inprogress: words.inProgress, finished: words.finished, ignored: words.ignored },
     },
     stats: {

@@ -391,9 +391,20 @@ async function checkHomeAndFilters(page: Page, seed: Seed): Promise<void> {
   await page.getByRole("menuitemradio", { name: copy.words.toRead, exact: true }).click();
   await page.waitForURL(/filter=toread/);
   await titlesAre(page, "main .irow .title", ["Medium note", "Short film"], "To read what was not started", { sorted: true });
+  // Its tabs pick the type, and the title, the tab's own title and the crumb say which.
+  const tabs = page.getByRole("group", { name: copy.words.type });
+  await tabs.getByRole("button", { name: new RegExp(`^${esc(copy.words.toWatch)}`) }).click();
+  await page.waitForURL(/type=videos/);
+  await page.getByRole("heading", { name: copy.words.toWatch, exact: true }).waitFor();
+  await titlesAre(page, "main .irow .title", ["Short film"], "To watch lists the video only, still with the To read filter");
+  assert.match(await page.title(), new RegExp(`^${esc(copy.words.toWatch)}`), "the browser tab is titled To watch");
+  assert.equal(await tabs.getByRole("button", { pressed: true }).count(), 1, "one tab is chosen");
+  await tabs.getByRole("button", { name: new RegExp(`^${esc(filters.all)}`) }).click();
+  await page.getByRole("heading", { name: toReadTitle }).waitFor();
+  assert.ok(!page.url().includes("type="), "All takes the type out of the address");
   await page.goto(`${origin}/app/`);
   await page.getByRole("heading", { name: copy.words.home }).waitFor();
-  step("the To read, watch and listen page holds what was started as well, first, and its In progress filter shows it");
+  step("the To read, watch and listen page holds what was started as well, first, its In progress filter shows it, and its tabs pick the type");
 
   // A source followed from now: its backlog is Ignored, so it is not on Home, in a collection list or in the counts; search finds it, and its own page says so and shows it on request.
   const almanac = ["Yearbook 1913", "Yearbook 1921", "Yearbook 1934"];

@@ -1,7 +1,9 @@
 import { app } from "@purss/translations/app";
+import { useSearch } from "@tanstack/react-router";
 import { useBreakpoint } from "@purss/ui";
 import { statsPlaceOf, useNav } from "../nav.ts";
-import { TO_READ_TITLE } from "../lib/constants.ts";
+import type { ListSearch } from "../nav.ts";
+import { queueTitle, typesIn } from "../lib/list-filters.ts";
 import { usePurss } from "../state/purss.tsx";
 import { pageFor } from "../plugins.ts";
 import { useCurrentPlace, usePathname } from "./place.ts";
@@ -15,6 +17,7 @@ export function useCrumbs(): Crumb[] {
   const nav = useNav();
   const place = useCurrentPlace();
   const pathname = usePathname();
+  const search = useSearch({ strict: false }) as ListSearch;
   const goHome = () => nav.go({ t: "home" });
   const crumbs: Crumb[] = [];
   if (place?.t === "home") crumbs.push({ label: app.words.home });
@@ -26,7 +29,7 @@ export function useCrumbs(): Crumb[] {
     if (c) crumbs.push({ label: c.name, to: () => nav.go({ t: "c", id: c.id }) });
     crumbs.push({ label: s?.title ?? app.words.source });
   } else if (place?.t === "b") crumbs.push({ label: app.words.baskets }, { label: ws.basketById.get(place.id)?.name ?? app.words.basket });
-  else if (place?.t === "r") crumbs.push({ label: TO_READ_TITLE });
+  else if (place?.t === "r") crumbs.push({ label: queueTitle(typesIn(search.type)) });
   else if (statsPlaceOf(pathname)) {
     const sp = statsPlaceOf(pathname)!;
     crumbs.push({ label: app.words.collections, to: goHome });
