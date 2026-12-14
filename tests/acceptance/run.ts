@@ -270,11 +270,11 @@ async function main(): Promise<void> {
     }, 30_000);
     step("Keep in on a selection with no basket made the first basket and kept both selected items in it");
 
-    // Readable text needs an article: open the longest one so a short live post doesn't decide the run.
+    // Readable text needs an article: open the longest one not kept yet, so neither a short live post nor the selection above decides the run.
     const longest = await page.evaluate(async () => {
       const r = await fetch("/api/items?limit=200", { headers: { accept: "application/json" } });
-      const items = ((await r.json()) as { items: { id: string; kind: string; url: string | null; readMinutes: number | null }[] }).items;
-      return items.filter((i) => i.url && i.kind !== "video" && i.kind !== "podcast").sort((a, b) => (b.readMinutes ?? 0) - (a.readMinutes ?? 0))[0]?.id;
+      const items = ((await r.json()) as { items: { id: string; kind: string; url: string | null; readMinutes: number | null; basketIds: string[] }[] }).items;
+      return items.filter((i) => i.url && i.kind !== "video" && i.kind !== "podcast" && !i.basketIds.length).sort((a, b) => (b.readMinutes ?? 0) - (a.readMinutes ?? 0))[0]?.id;
     });
     if (!longest) throw new Error("no article to keep");
     const at = new URL(page.url());
