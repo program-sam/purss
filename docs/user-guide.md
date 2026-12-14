@@ -457,7 +457,7 @@ in that browser.
 
 Filter collections leave out items from collections you hide from Home. The boxes below list only
 Undecided items: an item you put aside or started is in the To read, To watch or To listen row instead. When a collection holds more
-Undecided items than its box shows, the foot of the box says how many more (*Open Research · 4 more*) and opens the collection. A new filter collection starts off Home.
+Undecided items than its box shows, the foot of the box says how many more (*Open Research · 4 more*) and opens the collection. A box with no Undecided items left shrinks to its plain header, which says *All caught up!*; its name still opens the collection. A new filter collection starts off Home.
 
 A visit starts when you come back after half an hour away. **To read** in the sidebar lists your
 queue, across collections: every item you marked To read and every item you started (In progress),

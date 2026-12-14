@@ -38,7 +38,7 @@ export const DEDUPE_SLACK = 12;
 
 /**
  * An item shows in one Home box only, the first that has it. These are the lists of Home's boxes in the order they are shown,
- * with how many rows each shows (none for a collapsed box). Each list loses the items an earlier box shows, keeps its first
+ * with how many rows each shows. Each list loses the items an earlier box shows, keeps its first
  * `limits[i]`, and only those count as shown: an item a box fetched but has no row for is left to a later box.
  */
 export function distribute<T extends { id: string }>(lists: readonly (readonly T[])[], limits: readonly number[]): T[][] {

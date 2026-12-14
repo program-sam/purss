@@ -43,12 +43,12 @@ test("an item shows in the first Home box that has it", () => {
   assert.deepEqual(distribute([], []), []);
 });
 
-test("a box reserves only the items it shows: one it fetched beyond its rows, or a collapsed box, leaves the item to a later box", () => {
+test("a box reserves only the items it shows: one it fetched beyond its rows, or a box with no rows, leaves the item to a later box", () => {
   const items = (...ids: string[]) => ids.map((id) => ({ id }));
   const first = items("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17");
   const shown = distribute([first, items("6")], [5, 5]).map((l) => l.map((x) => x.id));
   assert.deepEqual(shown, [["1", "2", "3", "4", "5"], ["6"]], "the sixth item is not shown by the first box, so the second box shows it");
-  // A box that is collapsed shows nothing and keeps nothing.
+  // A box with no rows shows nothing and keeps nothing.
   assert.deepEqual(distribute([items("a", "b"), items("a", "c")], [0, 5]).map((l) => l.map((x) => x.id)), [[], ["a", "c"]]);
   // What a box skips because an earlier box has it does not count against its rows.
   assert.deepEqual(distribute([items("a", "b"), items("a", "b", "c", "d")], [5, 2]).map((l) => l.map((x) => x.id)), [["a", "b"], ["c", "d"]]);

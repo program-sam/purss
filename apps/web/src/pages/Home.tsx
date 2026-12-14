@@ -22,11 +22,9 @@ import { withOpenItem } from "../lib/open-hold.ts";
 import { useOpenHold } from "../state/open-hold.ts";
 import { useNav } from "../nav.ts";
 import { useOverlays } from "../state/overlays.tsx";
-import { usePopups } from "../state/popups.tsx";
 import { useSavePreferences } from "../state/prefs.ts";
 import { useItemActions } from "../state/actions.ts";
 import { useRowCtx } from "../components/row-context.tsx";
-import { setHints, useHints } from "../state/ui-store.ts";
 import { usePurss } from "../state/purss.tsx";
 import { HomeBand, WelcomeRows } from "./WelcomeBack.tsx";
 import { DEDUPE_SLACK, boxScope, distribute, homeBoxes, isOtherBox, moreInBoxes } from "./home-boxes.ts";
@@ -63,8 +61,8 @@ function useBoxes(): CollectionDTO[] {
 
 /**
  * What each box lists: what it fetched, without the items an earlier box already shows (a source can be in several collections).
- * A box asks for a few more than `limit` to make up for that, and shows `rows[i]` of them (`limit` each unless given; none for a
- * collapsed box): only the items shown count against the boxes after it. A change made here (an item put aside, ignored or
+ * A box asks for a few more than `limit` to make up for that, and shows `rows[i]` of them (`limit` each unless given): only
+ * the items shown count against the boxes after it. A change made here (an item put aside, ignored or
  * finished) takes it out of its box at once, and the spare items fetched beyond the rows fill its place. `more`: how many items
  * the box holds beyond those Home shows (see `moreInBoxes`).
  */
@@ -88,13 +86,13 @@ export function homeRequests(layout: Preferences["homeLayout"], shown: readonly 
   }
 }
 
-function Module({ c, items, pending, more, onMenu }: { c: CollectionDTO; items: ItemDTO[]; pending: boolean; more: number | null; onMenu: (c: CollectionDTO, anchor: HTMLElement) => void }) {
+/** A box with nothing Undecided left shrinks to its header, which says so; it opens its collection like any other. */
+function Module({ c, items, pending, more }: { c: CollectionDTO; items: ItemDTO[]; pending: boolean; more: number | null }) {
   const ws = usePurss();
   const nav = useNav();
-  const hints = useHints();
   const sources = ws.sourcesOf(c);
   const other = isOtherBox(c);
-  const shut = hints.collapsed.includes(`mod:${c.id}`);
+  const caught = !pending && !items.length && (other || (c.mode === "sources" && sources.length > 0));
   const heading = (
     <>
       {c.emoji ? <span aria-hidden="true">{c.emoji}</span> : null}<span className="t" dir="auto">{c.name}</span>{other ? null : <Icon name="chev" size="sm" className="go" />}
@@ -102,22 +100,21 @@ function Module({ c, items, pending, more, onMenu }: { c: CollectionDTO; items: 
     </>
   );
   return (
-    <section data-queue="" className={`mod${shut ? " shut" : ""}${sources.length === 1 ? " in-source" : ""}`} aria-labelledby={`mt-${c.id}`}>
+    <section data-queue="" className={`mod${caught ? " caught" : ""}${sources.length === 1 ? " in-source" : ""}`} aria-labelledby={`mt-${c.id}`}>
       <header className="mod-h">
         <h2 className="mod-t" id={`mt-${c.id}`}>
           {other ? <span className="mod-plain">{heading}</span> : <button type="button" onClick={() => nav.go({ t: "c", id: c.id })}>{heading}</button>}
         </h2>
-        {shut && c.newCount ? <span className="mod-new"><i className="dot" />{c.newCount}<span className="sr">{app.words.newSpaced}</span></span> : null}
-        <button type="button" className="ibtn" aria-haspopup="menu" aria-label={`Options for ${c.name}`} onClick={(e) => onMenu(c, e.currentTarget)}><Icon name="more" /><span className="ml" aria-hidden="true">{app.words.more}</span></button>
+        {caught ? <span className="mod-done"><Icon name="check" size="sm" />{t.allCaughtUp}</span> : null}
       </header>
-      {shut ? null : items.length ? (
+      {caught ? null : items.length ? (
         <>
           <ul className="mod-b">{items.map((it) => <ItemRow key={it.id} item={it} />)}</ul>
           {other || more === 0 ? null : <button type="button" className="mod-all" onClick={() => nav.go({ t: "c", id: c.id })}>{t.open}<bdi>{c.name}</bdi>{more ? <span> · {t.more(formatCount(more))}</span> : null}<Icon name="chev" size="sm" /></button>}
         </>
       ) : pending ? <div className="mod-empty"><span className="skel" style={{ height: 14, width: "60%" }} /></div> : (
         <div className="mod-empty">
-          <span>{other || (c.mode === "sources" && sources.length) ? t.nothingNewYet : c.mode === "sources" ? t.noSources : t.nothingHere}</span>
+          <span>{c.mode === "sources" ? t.noSources : t.nothingHere}</span>
         </div>
       )}
     </section>
@@ -156,50 +153,19 @@ export function useColumns(): number {
 }
 
 function CollectionsLayout() {
-  const ws = usePurss();
-  const popups = usePopups();
-  const overlays = useOverlays();
-  const save = useSavePreferences();
-  const hints = useHints();
   const boxes = useBoxes();
   const fits = useColumns();
   const n = Math.max(1, Math.min(fits, boxes.length));
   const limit = moduleItems(boxes.length);
-  // A collapsed box shows no rows, so it keeps no item from the boxes after it; in one column a box shows fewer rows.
-  const rows = boxes.map((c) => (hints.collapsed.includes(`mod:${c.id}`) ? 0 : n === 1 ? Math.min(limit, ONE_COLUMN_ROWS) : limit));
-  const lists = useBoxLists(boxes, "undecided", limit, rows);
-
-  function menu(c: CollectionDTO, anchor: HTMLElement) {
-    // The saved order holds every collection, so moving a box swaps it with its neighbour among the boxes shown.
-    const shownIds = boxes.map((x) => x.id);
-    const i = shownIds.indexOf(c.id);
-    const shut = hints.collapsed.includes(`mod:${c.id}`);
-    const move = (d: -1 | 1) => {
-      const next = [...shownIds];
-      [next[i], next[i + d]] = [next[i + d]!, next[i]!];
-      const hidden = ws.collections.filter((x) => !x.showOnHome).map((x) => x.id);
-      void save({ homeCollectionIds: [...next, ...hidden] });
-    };
-    popups.menu(anchor, [
-      { label: shut ? t.expand : t.collapse, icon: shut ? "unfold" : "fold", onSelect: () => setHints({ collapsed: shut ? hints.collapsed.filter((x) => x !== `mod:${c.id}`) : [...hints.collapsed, `mod:${c.id}`] }) },
-      { label: t.moveUp, icon: "up", disabled: i <= 0, onSelect: () => move(-1) },
-      { label: t.moveDown, icon: "down", disabled: i >= shownIds.length - 1, onSelect: () => move(1) },
-      ...(isOtherBox(c) ? [
-        { type: "separator" as const },
-        { label: app.words.hideFromHome, icon: "fold" as const, onSelect: () => void save({ homeOther: false }) },
-      ] : [
-        { type: "separator" as const },
-        { label: app.words.collectionSettings, icon: "gear" as const, onSelect: () => overlays.open({ kind: "collection-settings", id: c.id }) },
-      ]),
-    ], `Options for ${c.name}`);
-  }
+  // In one column a box shows fewer rows.
+  const lists = useBoxLists(boxes, "undecided", limit, boxes.map(() => (n === 1 ? Math.min(limit, ONE_COLUMN_ROWS) : limit)));
 
   if (!boxes.length) return <NoHomeCollections />;
   const buckets: number[][] = Array.from({ length: n }, () => []);
   boxes.forEach((_, i) => buckets[i % n]!.push(i));
   return (
     <div className="mods">{buckets.map((b, col) => (
-      <div className="mcol" key={col}>{b.map((i) => <Module key={boxes[i]!.id} c={boxes[i]!} items={lists[i]!.items} pending={lists[i]!.pending} more={lists[i]!.more} onMenu={menu} />)}</div>
+      <div className="mcol" key={col}>{b.map((i) => <Module key={boxes[i]!.id} c={boxes[i]!} items={lists[i]!.items} pending={lists[i]!.pending} more={lists[i]!.more} />)}</div>
     ))}</div>
   );
 }
