@@ -398,7 +398,7 @@ reveal whether an address has an account are described in [Security](security.md
 
 A new account starts on Free. Administrators are Unlimited while they hold the role; the plan stored for
 them applies again if they stop being administrators. An administrator sets another account's plan under
-**Administration → Accounts → Plan…** (it asks to confirm it's you) or with `set-plan`, and where a
+**Administration → Accounts**, by opening the account and choosing **Change plan…** (it asks to confirm it's you) or with `set-plan`, and where a
 [billing service](#billing-service) is connected it sets the plan after a payment. Kept links don't count
 as followed sources. The people themselves see their sources used of their plan under *Settings → Plan*;
 the storage allowance stays an administrator's safeguard that they don't see.

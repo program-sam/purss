@@ -140,8 +140,8 @@ is emailed to them and you never see its code. Otherwise send them the link it s
 only once. It works for that address only, and expires after 14 days unless you choose otherwise. Each person gets their own PURSS; the app never shows one account's items to another,
 administrators included.
 
-Under **Administration → Accounts** you can suspend an account, or make someone a fellow
-administrator.
+**Administration → Accounts** lists every account with how many sources and collections it has. Open one to see its details, including when it last used the app, and to suspend it or make
+them a fellow administrator.
 
 ## 8. Start using it
 

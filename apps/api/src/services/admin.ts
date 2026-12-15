@@ -242,12 +242,12 @@ function requireHosted(app: App, what: string): void {
 
 /** Minimal account metadata: no content, no sign-in details. */
 export function listAccounts(app: App): AdminAccountDTO[] {
-  return app.db.all<{ id: string; display_name: string | null; email: string | null; status: "active" | "suspended"; created_at: string; is_admin: number; due_at: string | null; state: "pending" | "purging" | null; engine_review_at: string | null }>(
-    `SELECT a.id, a.display_name, a.email, a.status, a.created_at, EXISTS (SELECT 1 FROM role_grants r WHERE r.account_id = a.id AND r.role = 'admin') AS is_admin,
+  return app.db.all<{ id: string; display_name: string | null; email: string | null; status: "active" | "suspended"; created_at: string; last_activity_at: string | null; is_admin: number; due_at: string | null; state: "pending" | "purging" | null; engine_review_at: string | null }>(
+    `SELECT a.id, a.display_name, a.email, a.status, a.created_at, a.last_activity_at, EXISTS (SELECT 1 FROM role_grants r WHERE r.account_id = a.id AND r.role = 'admin') AS is_admin,
        d.due_at, d.state, d.engine_review_at
      FROM accounts a LEFT JOIN account_deletions d ON d.account_id = a.id ORDER BY a.created_at, a.id`,
   ).map((a) => ({
-    id: a.id, displayName: a.display_name, email: a.email, status: a.status, createdAt: a.created_at, isAdmin: a.is_admin === 1, usedBytes: usedBytes(app, a.id), allowanceBytes: allowance(app, a.id), plan: app.config.mode === "hosted" ? storedPlan(app, a.id) : null, planUsage: planUsage(app, a.id), smartFilterTokens: serverTokensOf(app, a.id),
+    id: a.id, displayName: a.display_name, email: a.email, status: a.status, createdAt: a.created_at, isAdmin: a.is_admin === 1, usedBytes: usedBytes(app, a.id), allowanceBytes: allowance(app, a.id), plan: app.config.mode === "hosted" ? storedPlan(app, a.id) : null, planUsage: planUsage(app, a.id), smartFilterTokens: serverTokensOf(app, a.id), lastActiveAt: a.last_activity_at,
     deletion: a.state && a.due_at ? { dueAt: a.due_at, state: a.state, engineReview: a.engine_review_at !== null } : null,
   }));
 }

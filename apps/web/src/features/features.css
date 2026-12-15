@@ -157,6 +157,23 @@
 .fx-tbl .num{text-align:right;font-variant-numeric:tabular-nums}
 .fx-tbl tr>*:last-child{padding-right:0}
 .fx-tbl tbody tr:last-child>*{border-bottom:0}
+/* Administration > Accounts: a boxed table whose rows open the side panel. */
+.fx-tbl-box{border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow-x:auto}
+.fx-tbl.fx-accts th,.fx-tbl.fx-accts td,.fx-tbl.fx-accts tr>*:last-child{padding:9px 16px}
+.fx-accts thead th{background:var(--surface-2);border-bottom:1px solid var(--line)}
+.fx-accts th:first-child{width:100%}
+.fx-accts tbody tr{cursor:pointer}
+.fx-accts tbody tr:hover>*{background:var(--hover)}
+.fx-accts tbody tr.sel>*{background:var(--tint)}
+.fx-accts tr.off .fx-acct-name{color:var(--ink-3)}
+.fx-accts .tag{margin-left:8px;height:18px;font-size:0.6875rem;vertical-align:1px}
+.fx-acct-name{font:inherit;font-weight:700;color:var(--ink);text-align:left;border-radius:4px}
+.fx-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:0;font-size:0.8438rem}
+.fx-dl dt{color:var(--ink-3);font-weight:700}
+.fx-dl dd{margin:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.fx-acts-col{display:grid;gap:8px}
+.fx-acts-col .btn{height:32px;font-size:0.8125rem}
+.pp-title .tag{margin-left:8px;vertical-align:2px}
 @media (max-width:767px){
   .fx-tbl th,.fx-tbl td{padding-right:8px}
   .fx-tbl thead th{white-space:normal;vertical-align:bottom}

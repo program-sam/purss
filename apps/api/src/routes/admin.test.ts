@@ -125,7 +125,7 @@ test("hosted accounts: minimal metadata, allowance changes, suspension, and the 
   const list = await b.as(s).get("/api/admin/accounts");
   assert.equal(list.status, 200);
   const pat = list.json.find((a: any) => a.id === pa.accountId);
-  assert.deepEqual(Object.keys(pat).sort(), ["allowanceBytes", "createdAt", "deletion", "displayName", "email", "id", "isAdmin", "plan", "planUsage", "smartFilterTokens", "status", "usedBytes"]);
+  assert.deepEqual(Object.keys(pat).sort(), ["allowanceBytes", "createdAt", "deletion", "displayName", "email", "id", "isAdmin", "lastActiveAt", "plan", "planUsage", "smartFilterTokens", "status", "usedBytes"]);
   assert.equal(pat.usedBytes, usedBytes(b.app, pa.accountId));
   assert.equal(pat.smartFilterTokens, 0, "Smart filters: only the tokens used, nothing about filters or posts");
   assert.ok(!JSON.stringify(list.json).includes("Tidal"), "no content in the account list");
@@ -468,4 +468,18 @@ test("news: drafts need only the role; publishing, editing or deleting what ever
   const gone = await call(b.app, b.server.base, "DELETE", `/api/admin/news/${draft.json.id}`, fresh);
   assert.deepEqual(gone.json, { removedCopies: 1, keptCopies: 0 });
   assert.equal((await call(b.app, b.server.base, "GET", `/news/${draft.json.id}`, null)).status, 404);
+});
+
+test("the accounts list says when each account last used the app, and nothing until it has", async (t) => {
+  const b = await boot();
+  t.after(b.close);
+  const s = signIn(b.app, b.admin.accountId);
+  const other = makeOwner(b.app);
+  const before = (await b.as(s).get("/api/admin/accounts")).json as { id: string; lastActiveAt: string | null }[];
+  assert.equal(before.find((a) => a.id === other.accountId)!.lastActiveAt, null);
+  const o = signIn(b.app, other.accountId);
+  assert.equal((await b.as(o).post("/api/activity/visit")).status, 200);
+  const after = (await b.as(s).get("/api/admin/accounts")).json as { id: string; lastActiveAt: string | null }[];
+  const at = after.find((a) => a.id === other.accountId)!.lastActiveAt;
+  assert.ok(at && Date.now() - Date.parse(at) < 60_000, "the visit just now");
 });

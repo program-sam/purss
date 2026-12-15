@@ -1,6 +1,6 @@
 import { app } from "@purss/translations/app";
 import { ContextMenus } from "./ContextMenu.tsx";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { Outlet, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -45,6 +45,8 @@ import { DownloadsRunner } from "../downloads/DownloadsRunner.tsx";
 import { ShareIntake } from "../share/ShareIntake.tsx";
 import { platform } from "../platform/index.ts";
 import { OpenLinks } from "./OpenLinks.tsx";
+import { PagePanelSlot } from "./page-panel.tsx";
+import type { PagePanelState } from "./page-panel.tsx";
 import { leaveThen } from "../lib/leave.ts";
 
 
@@ -97,6 +99,11 @@ function ShellFrame() {
   const search = useSearch({ strict: false }) as ListSearch;
   const itemId = search.item;
   const [drawer, setDrawer] = useState(false);
+  // A page's own details (Administration's accounts) use the item panel's place while no item is open.
+  const [pagePanel, setPagePanel] = useState<PagePanelState | null>(null);
+  const [pagePanelEl, setPagePanelEl] = useState<HTMLDivElement | null>(null);
+  const pageSlot = useMemo(() => ({ el: pagePanelEl, shown: !!pagePanel && !itemId, set: setPagePanel }), [pagePanelEl, pagePanel, itemId]);
+  const panelOpen = !!itemId || !!pagePanel;
   const mainRef = useRef<HTMLElement>(null);
   const playerOpen = !!usePlayer().snap.now;
   const display = useDisplayMode();
@@ -121,8 +128,8 @@ function ShellFrame() {
   // list keeps room for its titles and toolbar. Expanding it again holds until the reader closes.
   const [splitFull, setSplitFull] = useState(false);
   const narrowLaptop = useNarrowLaptop();
-  const splitRail = bp === "lg" && narrowLaptop && !!itemId && !splitFull;
-  useEffect(() => { if (!itemId) setSplitFull(false); }, [itemId]);
+  const splitRail = bp === "lg" && narrowLaptop && panelOpen && !splitFull;
+  useEffect(() => { if (!panelOpen) setSplitFull(false); }, [panelOpen]);
   const sbMode: "full" | "rail" | "drawer" = overlaySb ? "drawer" : splitRail ? "rail" : hints.sidebar ?? (bp === "md" ? "rail" : "full");
 
   // A new page starts clean: no selection, drawer closed, scrolled to the top.
@@ -188,6 +195,7 @@ function ShellFrame() {
       if (e.key === "Escape" && !layerOpen) {
         if (sel.selecting) { sel.setSelecting(false); e.preventDefault(); }
         else if (itemId) { closeItem(); e.preventDefault(); }
+        else if (pagePanel) { pagePanel.onClose(); e.preventDefault(); }
         else if (drawer) { setDrawer(false); e.preventDefault(); }
         return;
       }
@@ -236,12 +244,12 @@ function ShellFrame() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [overlays, popups.anchor, sel, itemId, drawer, closeItem, nav, qc, actions, place]);
+  }, [overlays, popups.anchor, sel, itemId, pagePanel, drawer, closeItem, nav, qc, actions, place]);
 
   useDrawerFocus(overlaySb && drawer);
   const toggleSidebar = () => {
     if (overlaySb) setDrawer((d) => !d);
-    else if (bp === "lg" && narrowLaptop && itemId) setSplitFull(sbMode === "rail");
+    else if (bp === "lg" && narrowLaptop && panelOpen) setSplitFull(sbMode === "rail");
     else setHints({ sidebar: sbMode === "full" ? "rail" : "full" });
   };
 
@@ -270,14 +278,14 @@ function ShellFrame() {
   };
 
   return (
-    <>
+    <PagePanelSlot.Provider value={pageSlot}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }}>{t.skipToContent}</a>
       {playerOpen ? <a className="skip" href="#player" onClick={(e) => { e.preventDefault(); focusPlayer(); }}>{t.skipToPlayer}</a> : null}
       <ContextMenus />
-      <div className="app" data-sb={sbMode} data-bp={bp} data-drawer={overlaySb && drawer ? "open" : "closed"} data-panel={itemId ? "open" : "closed"} data-player={playerOpen ? "open" : "closed"}>
+      <div className="app" data-sb={sbMode} data-bp={bp} data-drawer={overlaySb && drawer ? "open" : "closed"} data-panel={panelOpen ? "open" : "closed"} data-player={playerOpen ? "open" : "closed"}>
         <aside className="side" id="side" aria-label="Sidebar"><Sidebar mode={sbMode === "rail" ? "rail" : "full"} onClose={overlaySb ? () => setDrawer(false) : undefined} onToggle={overlaySb ? undefined : () => { toggleSidebar(); requestAnimationFrame(() => document.querySelector<HTMLElement>("#side [data-fk='tside']")?.focus()); }} /></aside>
         <div className="navscrim" onClick={() => setDrawer(false)} />
-        <div className="pscrim" onClick={closeItem} />
+        <div className="pscrim" onClick={() => (itemId ? closeItem() : pagePanel?.onClose())} />
         <div className="stage">
           <Header drawerOpen={drawer} overlaySidebar={overlaySb} onToggleSidebar={toggleSidebar} />
           <PullToRefresh target={mainRef} />
@@ -285,10 +293,11 @@ function ShellFrame() {
           {display === "eink" ? <PageNav target={mainRef} what="list" /> : null}
         </div>
         {bp === "xs" ? <TabBar drawerOpen={drawer} onBrowse={() => setDrawer((d) => !d)} /> : null}
-        <aside className="panel" aria-label="Item details" hidden={!itemId} style={hints.readerWidth ? { "--panel-w": `${hints.readerWidth}px` } as CSSProperties : undefined}>
+        <aside className="panel" aria-label={itemId || !pagePanel ? "Item details" : pagePanel.label} hidden={!panelOpen} style={hints.readerWidth ? { "--panel-w": `${hints.readerWidth}px` } as CSSProperties : undefined}>
           <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize details panel" aria-valuenow={hints.readerWidth ?? undefined} aria-valuemin={340} aria-valuemax={960} tabIndex={0}
             onPointerDown={onResizeDown} onPointerMove={onResizeMove} onPointerUp={onResizeUp} onPointerCancel={onResizeUp} onKeyDown={onResizeKey} />
-          <div id="panel-in">{itemId ? <ItemPanel key={itemId} itemId={itemId} /> : null}</div>
+          <div id="panel-in" hidden={!itemId}>{itemId ? <ItemPanel key={itemId} itemId={itemId} /> : null}</div>
+          <div id="page-panel" ref={setPagePanelEl} hidden={!!itemId || !pagePanel} />
         </aside>
         <PlayerBar />
       </div>
@@ -298,7 +307,7 @@ function ShellFrame() {
       <DownloadsRunner />
       <DeviceRunner />
       <TipLayer />
-    </>
+    </PagePanelSlot.Provider>
   );
 }
 

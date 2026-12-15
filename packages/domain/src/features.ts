@@ -82,7 +82,9 @@ export type AdminAccountDeletion = { dueAt: string; state: "pending" | "purging"
 /** `plan` is the chosen plan and `planUsage.plan` the one that applies (Unlimited while an administrator); both null on self-hosted installs, which have no plans. */
 export type AdminAccountDTO = { id: string; displayName: string | null; email: string | null; status: "active" | "suspended"; createdAt: string; isAdmin: boolean; usedBytes: number; allowanceBytes: number | null; plan: Plan | null; planUsage: PlanUsage; deletion: AdminAccountDeletion | null;
   /** Hosted only: Smart filter tokens used on the server's key this week; null when self-hosted. */
-  smartFilterTokens: number | null };
+  smartFilterTokens: number | null;
+  /** When the person last used the app in the foreground (to within a few minutes); null if never. */
+  lastActiveAt: string | null };
 
 export type OpmlFeed = { title: string; feedUrl: string; siteUrl: string | null; folder: string | null };
 export type ParsedOpml = { feeds: OpmlFeed[]; skipped: { notWebAddress: number; duplicates: number }; truncated: boolean };
