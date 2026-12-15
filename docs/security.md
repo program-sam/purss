@@ -278,7 +278,8 @@ account can't sign in and its sessions, apps and codes end at once (assistants s
 resume with the account).
 
 The Administration area has fixed, audited operations: health, jobs (retry or cancel), accounts
-(display name, email address, status, storage use, limits), invitations, reports about published pages and about what was sent with Send, counts per sender, pausing a sender,
+(display name, email address, status, storage use, limits, and when the account last used the app in
+the foreground, to within a few minutes), invitations, reports about published pages and about what was sent with Send, counts per sender, pausing a sender,
 Smart filter and assistant switches, the installation's news and the audit log. It shows no item
 titles, reading history, notes, tokens or sign-in details; the one trace of what accounts follow is
 the bridge log's list of failing public sources (a Telegram channel name, for instance), kept with no

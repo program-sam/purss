@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PLAN_LABELS, PLAN_LIMITS, PLAN_NAMES, planHasSmartFilters } from "@purss/domain";
 import type { AdminAccountDTO, PlanUsage, Plan } from "@purss/domain";
@@ -6,11 +6,12 @@ import { app } from "@purss/translations/app";
 import { Button, Dialog, Field, Icon, SelectInput, TextInput } from "@purss/ui";
 import { del, get, messageOf, patch, post } from "../../api/client.ts";
 import { useSession } from "../../api/hooks.ts";
-import { bytesLabel, formatCount, shortDate } from "../../lib/format.ts";
+import { bytesLabel, formatCount, shortDate, timeAgo } from "../../lib/format.ts";
 import { useToasts } from "../../state/toasts.tsx";
 import { adminAccountsQuery, fkeys } from "../shared/api.ts";
 import { CopyButton, Loading, LoadFailed, Note } from "../shared/bits.tsx";
 import { useStepUp } from "../shared/step-up.tsx";
+import { PagePanel } from "../../shell/page-panel.tsx";
 import { inviteLink, parseAllowance, shortId, splitAllowance } from "./admin-model.ts";
 import type { Unit } from "./admin-model.ts";
 
@@ -182,41 +183,91 @@ function EngineReviewDialog({ account, onClose }: { account: AdminAccountDTO; on
   );
 }
 
+const nameOf = (a: AdminAccountDTO) => a.displayName ?? a.email ?? t.accountOf(shortId(a.id));
+const compactCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const ofLimit = (used: number, limit: number | null) => (limit === null ? formatCount(used, "en") : t.panel.ofLimit(formatCount(used, "en"), formatCount(limit, "en")));
+/** The plan that applies (Unlimited for an administrator); empty when self-hosted. */
+const planApplied = (a: AdminAccountDTO) => { const p = a.planUsage.plan ?? a.plan; return p ? PLAN_LABELS[p] : ""; };
+const deletionText = (d: NonNullable<AdminAccountDTO["deletion"]>) => (d.state === "pending" ? t.panel.deletingOn(shortDate(d.dueAt)) : t.panel.beingDeleted);
+
+type DialogKind = "plan" | "alloc" | "status" | "role" | "engine";
+
+/** Only a state that needs attention shows beside the name. */
+function StateTag({ a }: { a: AdminAccountDTO }) {
+  if (a.deletion) return <span className="tag fx-status failed">{deletionText(a.deletion)}</span>;
+  if (a.status === "suspended") return <span className="tag fx-status failed">{t.panel.suspended}</span>;
+  return null;
+}
+
+function AccountDetails({ a, hosted, me, act }: { a: AdminAccountDTO; hosted: boolean; me: boolean; act: (kind: DialogKind) => void }) {
+  const rows: [string, string][] = [
+    [t.panel.email, a.email ?? ""],
+    [t.panel.lastActive, a.lastActiveAt ? timeAgo(a.lastActiveAt) : t.panel.never],
+    [t.panel.status, a.deletion ? deletionText(a.deletion) : a.status === "active" ? t.panel.active : t.panel.suspended],
+    [t.panel.role, a.isAdmin ? t.panel.administrator : t.panel.member],
+  ];
+  if (hosted) rows.push([app.words.plan, a.plan && a.planUsage.plan && a.planUsage.plan !== a.plan ? t.panel.adminPlan(PLAN_LABELS[a.planUsage.plan], PLAN_LABELS[a.plan]) : planApplied(a)]);
+  rows.push([app.words.sources, ofLimit(a.planUsage.sources.used, a.planUsage.sources.limit)], [app.words.collections, ofLimit(a.planUsage.collections.used, a.planUsage.collections.limit)]);
+  rows.push([t.panel.storage, hosted ? t.panel.ofLimit(bytesLabel(a.usedBytes), a.allowanceBytes === null ? t.panel.noLimit : bytesLabel(a.allowanceBytes)) : bytesLabel(a.usedBytes)]);
+  if (a.smartFilterTokens !== null) rows.push([t.panel.smartFilters, a.smartFilterTokens ? t.panel.tokensThisWeek(a.smartFilterTokens.toLocaleString("en")) : t.panel.noneThisWeek]);
+  rows.push([t.panel.joined, shortDate(a.createdAt)]);
+  return (
+    <>
+      <dl className="fx-dl">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
+      {a.deletion ? (a.deletion.engineReview ? <div className="fx-acts-col"><Button onClick={() => act("engine")}>{t.panel.confirmEngineRemoval}</Button></div> : null) : (
+        <div className="fx-acts-col">
+          {hosted ? <Button onClick={() => act("plan")}>{t.panel.changePlan}</Button> : null}
+          {hosted ? <Button onClick={() => act("alloc")}>{t.panel.changeAllowance}</Button> : null}
+          {me ? null : <>
+            <Button onClick={() => act("role")}>{a.isAdmin ? t.panel.removeAdmin : t.panel.makeAdmin}</Button>
+            <Button variant={a.status === "active" ? "danger" : undefined} onClick={() => act("status")}>{a.status === "active" ? t.panel.suspend : t.panel.reactivate}</Button>
+          </>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Accounts as a table of what tells them apart; a row opens its details and actions in the side panel. */
 export function AdminAccountsPanel({ hosted }: { hosted: boolean }) {
   const q = useQuery(adminAccountsQuery);
   const myId = useSession().data?.account?.id;
-  const [dlg, setDlg] = useState<{ kind: "plan" | "alloc" | "status" | "role" | "engine"; account: AdminAccountDTO } | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [dlg, setDlg] = useState<{ kind: DialogKind; account: AdminAccountDTO } | null>(null);
   const list = q.data ?? [];
+  const open = list.find((a) => a.id === openId) ?? null;
+  const close = () => {
+    const id = openId;
+    setOpenId(null);
+    // Focus goes back to the account's row when it was in the panel.
+    if (id && (document.activeElement === document.body || document.activeElement?.closest(".panel"))) document.querySelector<HTMLElement>(`[data-account="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  };
   return (
     <div className="fx-stack">
-      <p className="fine">{t.panel.hint}</p>
       {q.isPending ? <Loading /> : null}
       {q.isError ? <LoadFailed error={q.error} what={t.panel.accountsName} onRetry={() => void q.refetch()} /> : null}
       {list.length ? (
-        <ul className="fx-rows">
-          {list.map((a) => (
-            <li key={a.id} className="fx-row wrap fx-acct">
-              <div className="fx-grow">
-                <b>{a.displayName ?? a.email ?? t.accountOf(shortId(a.id))}{a.isAdmin ? <span className="tag" style={{ marginLeft: 8 }}>{t.panel.administrator}</span> : null}</b>
-                <span className="fine">{t.panel.detail(a.displayName && a.email ? a.email : null, shortDate(a.createdAt), planLine(a.planUsage), bytesLabel(a.usedBytes), hosted ? (a.allowanceBytes === null ? t.panel.noLimit : bytesLabel(a.allowanceBytes)) : null, a.smartFilterTokens ? a.smartFilterTokens.toLocaleString("en") : null)}</span>
-              </div>
-              {a.deletion ? (
-                <div className="fx-end">
-                  <span className="tag fx-status failed">{a.deletion.state === "pending" ? t.panel.deletingOn(shortDate(a.deletion.dueAt)) : t.panel.beingDeleted}</span>
-                  {a.deletion.engineReview ? <Button onClick={() => setDlg({ kind: "engine", account: a })} aria-label={`Confirm the engine data of ${a.displayName ?? a.email ?? shortId(a.id)} was removed`}>{t.panel.confirmEngineRemoval}</Button> : null}
-                </div>
-              ) : <div className="fx-end">
-                <span className={`tag fx-status ${a.status === "active" ? "ok" : "failed"}`}>{a.status === "active" ? t.panel.active : t.panel.suspended}</span>
-                {hosted ? <Button onClick={() => setDlg({ kind: "plan", account: a })} aria-label={`Change plan for ${a.displayName ?? a.email ?? shortId(a.id)}`}>{t.panel.plan}</Button> : null}
-                {hosted ? <Button onClick={() => setDlg({ kind: "alloc", account: a })} aria-label={`Change allowance for ${a.displayName ?? a.email ?? shortId(a.id)}`}>{t.panel.allowance}</Button> : null}
-                {a.id === myId ? <span className="fine">{t.panel.you}</span> : <>
-                  <Button onClick={() => setDlg({ kind: "role", account: a })} aria-label={`${a.isAdmin ? "Remove administrator role from" : "Make administrator:"} ${a.displayName ?? a.email ?? shortId(a.id)}`}>{a.isAdmin ? t.panel.removeAdmin : t.panel.makeAdmin}</Button>
-                  <Button onClick={() => setDlg({ kind: "status", account: a })} aria-label={`${a.status === "active" ? "Suspend" : "Reactivate"} ${a.displayName ?? a.email ?? shortId(a.id)}`}>{a.status === "active" ? t.panel.suspend : t.panel.reactivate}</Button>
-                </>}
-              </div>}
-            </li>
-          ))}
-        </ul>
+        <div className="fx-tbl-box">
+          <table className="fx-tbl fx-accts" aria-label={t.panel.tableLabel}>
+            <thead><tr><th>{app.words.name}</th>{hosted ? <th>{app.words.plan}</th> : null}<th className="num">{app.words.sources}</th><th className="num">{app.words.collections}</th>{hosted ? <th className="num">{t.panel.tokens}</th> : null}</tr></thead>
+            <tbody>
+              {list.map((a) => (
+                <tr key={a.id} className={`${a.id === openId ? "sel" : ""}${a.status !== "active" || a.deletion ? " off" : ""}`} onClick={() => setOpenId(a.id === openId ? null : a.id)}>
+                  <th scope="row"><button type="button" className="fx-acct-name" data-account={a.id} aria-expanded={a.id === openId} onClick={(e) => { e.stopPropagation(); setOpenId(a.id === openId ? null : a.id); }}>{nameOf(a)}</button><StateTag a={a} /></th>
+                  {hosted ? <td>{planApplied(a)}</td> : null}
+                  <td className="num">{formatCount(a.planUsage.sources.used, "en")}</td>
+                  <td className="num">{formatCount(a.planUsage.collections.used, "en")}</td>
+                  {hosted ? <td className="num">{a.smartFilterTokens ? compactCount.format(a.smartFilterTokens) : ""}</td> : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {open ? (
+        <PagePanel title={<>{nameOf(open)}{open.id === myId ? <span className="tag">{t.panel.you}</span> : null}</>} label={t.panel.detailsOf(nameOf(open))} onClose={close}>
+          <AccountDetails a={open} hosted={hosted} me={open.id === myId} act={(kind) => setDlg({ kind, account: open })} />
+        </PagePanel>
       ) : null}
       {dlg?.kind === "plan" ? <PlanDialog account={dlg.account} onClose={() => setDlg(null)} /> : null}
       {dlg?.kind === "alloc" ? <AllowanceDialog account={dlg.account} onClose={() => setDlg(null)} /> : null}
