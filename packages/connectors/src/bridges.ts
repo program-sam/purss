@@ -1,6 +1,7 @@
 import { server } from "@purss/translations/server";
 import type { BridgeServiceId } from "@purss/domain";
 import { issnFromPortalUrl, issnPortalUrl } from "./crossref.ts";
+import { POLARSTEPS_NAME, polarstepsUserUrl } from "./polarsteps.ts";
 import { MAX_PAGE_KEY, decodePageKey, encodePageKey, keepsFragment, pageBridgeParams, pageHost, pagePostId } from "./page-feeds.ts";
 import { routeSignatureMatches, signRoute } from "./route-signature.ts";
 
@@ -14,8 +15,8 @@ import { routeSignatureMatches, signRoute } from "./route-signature.ts";
  *
  * Only services that worked without credentials from both a home and a datacenter address are
  * listed. Each key pattern is the service's own handle syntax; a renamed handle is a new source.
- * Most services are collected by RSS-Bridge; Crossref by the router's own backend, so it
- * runs on every installation, with or without RSS-Bridge.
+ * Most services are collected by RSS-Bridge; Crossref and Polarsteps by the router's own backends, so they
+ * run on every installation, with or without RSS-Bridge.
  */
 
 export type BridgeService = {
@@ -37,7 +38,7 @@ export type BridgeService = {
   /** What a key is called to the administrator, when the key itself says little (a page list's key is its page's address). */
   label?(key: string): string;
   /** Which backend collects it: RSS-Bridge (with its bridge and parameters for a key), or Crossref's API. */
-  backend: { kind: "rss-bridge"; bridge: string; params(key: string): Record<string, string> } | { kind: "crossref" };
+  backend: { kind: "rss-bridge"; bridge: string; params(key: string): Record<string, string> } | { kind: "crossref" } | { kind: "polarsteps" };
   /** The stable id of a post, from its address, or null when the address isn't one of this key's posts. */
   postId(key: string, link: URL): string | null;
   /** A well-formed post the backend includes that isn't this source's own, left out on purpose (not a sign the output changed). */
@@ -461,6 +462,56 @@ const crossref: BridgeService = {
   },
 };
 
+const POLARSTEPS_HOSTS = new Set(["polarsteps.com", "www.polarsteps.com"]);
+/** polarsteps.com's own pages, which share the first path segment with travellers' names. */
+const POLARSTEPS_RESERVED = new Set([
+  "about", "account-and-trip-privacy", "activity", "admin", "ai-connectors", "api", "at-ambassadors", "best-places-to-travel", "comment-follow-the-money",
+  "cookie-policy", "de", "destination", "en", "es", "fr", "gift-card", "it", "itinerary", "legal", "llms.txt", "login", "manifesto", "news", "nl", "notice-and-takedown",
+  "pioneers", "plus", "privacy", "saved", "share_facebook", "share_photo_album", "share_social", "signup", "stories", "summer-release", "terms-of-use", "trails",
+  "travel-book", "travel-planner", "travel-poster", "travel-tracker", "travel-trends", "trip-error", "unpacked", "user-questions",
+]);
+/** A trip's or a step's path segment: its number, then its slug (`24004001-appalachian-trail`). */
+const POLARSTEPS_ID_SEGMENT = /^(\d{1,12})(?:-[a-z0-9-]*)?$/i;
+
+/**
+ * A traveller's public trips on Polarsteps, step by step, read from the profile polarsteps.com shows anyone by the router's own backend
+ * (polarsteps.ts). An entry is a step's title, place and first photo; the story stays on Polarsteps, which the reader opens.
+ */
+const polarsteps: BridgeService = {
+  id: "polarsteps",
+  example: "takemeeverywhere",
+  name: "Polarsteps",
+  origin: server.sources.connectors.bridges.polarsteps,
+  keyPattern: POLARSTEPS_NAME,
+  keyFromPage(url) {
+    if (!POLARSTEPS_HOSTS.has(hostOf(url))) return null;
+    const s = segmentsOf(url);
+    const name = s[0]?.toLowerCase() ?? "";
+    // The traveller's page, one of their trips and one of its steps all name the traveller.
+    if (!s.length || s.length > 3 || s.slice(1).some((p) => !POLARSTEPS_ID_SEGMENT.test(p))) return null;
+    return POLARSTEPS_NAME.test(name) && !POLARSTEPS_RESERVED.has(name) ? name : null;
+  },
+  pageUrl: (key) => polarstepsUserUrl(key),
+  backend: { kind: "polarsteps" },
+  // Step numbers are Polarsteps-wide; the address is the traveller's own, so a step of another traveller isn't this source's.
+  postId(key, link) {
+    if (!POLARSTEPS_HOSTS.has(hostOf(link))) return null;
+    const s = segmentsOf(link);
+    const step = s.length === 3 && s[0]!.toLowerCase() === key && POLARSTEPS_ID_SEGMENT.test(s[1]!) ? POLARSTEPS_ID_SEGMENT.exec(s[2]!) : null;
+    return step ? `polarsteps:step/${step[1]}` : null;
+  },
+};
+
+/** Whether an address is a step on Polarsteps: its page is the site's script and nothing else, and the story on it is read there. */
+export function polarstepsStepPage(address: string | null | undefined): boolean {
+  if (!address) return false;
+  try {
+    const u = new URL(address);
+    const s = segmentsOf(u);
+    return POLARSTEPS_HOSTS.has(hostOf(u)) && s.length === 3 && POLARSTEPS_ID_SEGMENT.test(s[1]!) && POLARSTEPS_ID_SEGMENT.test(s[2]!);
+  } catch { return false; }
+}
+
 /**
  * A list of posts found on a page that publishes no feed (page-lists.ts), read by RSS-Bridge's XPathBridge. The key says which page, which
  * recipe and whether the page needs its character set repaired (page-feeds.ts); the page's own address names no source, so
@@ -512,7 +563,7 @@ function pageOf(key: string): NonNullable<ReturnType<typeof decodePageKey>> {
   return source;
 }
 
-export const BRIDGE_SERVICES: readonly BridgeService[] = Object.freeze([telegram, bandcamp, soundcloud, twitch, mixcloud, rutube, appleMusic, instagram, mangadex, vkvideo, crossref, pageList]);
+export const BRIDGE_SERVICES: readonly BridgeService[] = Object.freeze([telegram, bandcamp, soundcloud, twitch, mixcloud, rutube, appleMusic, instagram, mangadex, vkvideo, crossref, polarsteps, pageList]);
 
 /** True for services collected by RSS-Bridge, which an installation may not run. */
 export function needsRssBridge(service: BridgeService): boolean {

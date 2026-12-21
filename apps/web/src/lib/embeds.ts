@@ -136,3 +136,14 @@ export function embedFor(url: string | null | undefined, page: { protocol: strin
   if (ig) return { src: ig, platform: app.lib.embeds.platform.instagram, post: true };
   return null;
 }
+
+/**
+ * The service an item's page is read on, named on the button that opens it, for a page that isn't embedded: a Polarsteps step,
+ * whose entry carries only its title, place and first photo, so the story is read on Polarsteps.
+ */
+export function readOn(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  return u.protocol === "https:" && host(u) === "polarsteps.com" ? app.lib.embeds.platform.polarsteps : null;
+}

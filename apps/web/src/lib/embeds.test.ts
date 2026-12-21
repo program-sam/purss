@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { app } from "@purss/translations/app";
-import { EMBED_ORIGINS, embedFor } from "./embeds.ts";
+import { EMBED_ORIGINS, embedFor, readOn } from "./embeds.ts";
 
 const platform = app.lib.embeds.platform;
 const https = { protocol: "https:", hostname: "purss.example" };
@@ -72,4 +72,12 @@ test("every player address is on an origin the page policies allow, over https",
     const src = new URL(embedFor(url, https)!.src);
     assert.ok((EMBED_ORIGINS as readonly string[]).includes(src.origin), src.origin);
   }
+});
+
+test("a Polarsteps step opens on Polarsteps, named on its button; other pages name no service", () => {
+  assert.equal(readOn("https://www.polarsteps.com/SailingSam/24000001-around-the-islands/251000002"), "Polarsteps");
+  assert.equal(readOn("https://polarsteps.com/SailingSam"), "Polarsteps");
+  assert.equal(readOn("https://example.com/polarsteps.com"), null);
+  assert.equal(readOn("not a link"), null);
+  assert.equal(readOn(null), null);
 });

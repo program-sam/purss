@@ -8,6 +8,7 @@ export * from "./bluesky.ts";
 export * from "./bridges.ts";
 export * from "./cadence.ts";
 export * from "./crossref.ts";
+export * from "./polarsteps.ts";
 export * from "./capture-quality.ts";
 export * from "./content-type.ts";
 export * from "./link-lookup.ts";

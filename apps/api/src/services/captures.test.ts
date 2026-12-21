@@ -135,3 +135,15 @@ test("a feed's post (Instagram, Bluesky) is whole in its feed: neither keeping n
   assert.equal(queueAutoCapture(app, target), false);
   assert.equal(app.db.get("SELECT 1 FROM captures WHERE item_id = ?", item.id), undefined);
 });
+
+test("a Polarsteps step is read on Polarsteps: neither keeping nor full articles fetch its page, and the reader says it is only a summary", (t) => {
+  const { app, p, src, cleanup } = setup();
+  t.after(cleanup);
+  applySyncBatch(app, p.engineUserId, batch([entry("feed/1", { url: "https://www.polarsteps.com/SailingSam/24000001-around-the-islands/251000002", contentHtml: null, summaryHtml: "<p>Lake Frederick, Virginia, USA</p>" })]));
+  const item = listItems(app, p, { scope: `source:${src}` }).items[0]!;
+  const target = { accountId: p.accountId, itemId: item.id, url: item.url! };
+  assert.equal(queueCapture(app, target), false);
+  assert.equal(queueAutoCapture(app, target), false);
+  assert.equal(app.db.get("SELECT 1 FROM captures WHERE item_id = ?", item.id), undefined);
+  assert.equal(getItemDetail(app, p, item.id).summaryOnly, true);
+});

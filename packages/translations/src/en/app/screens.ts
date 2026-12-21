@@ -677,7 +677,7 @@ export default {
       onlyShowsMarked: (states: string) => `this collection only shows items marked ${states}`,
     },
     embeds: {
-      platform: { odysee: "Odysee", vimeo: "Vimeo", dailymotion: "Dailymotion", twitch: "Twitch", instagram: "Instagram" },
+      platform: { odysee: "Odysee", vimeo: "Vimeo", dailymotion: "Dailymotion", twitch: "Twitch", instagram: "Instagram", polarsteps: "Polarsteps" },
     },
   },
   offline: {

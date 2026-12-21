@@ -288,6 +288,7 @@ stable ids. FreshRSS stays the only thing that polls.
 | MangaDex | A title's latest chapters (`mangadex.org/title/<uuid>/…`), in every language the title has, each marked in its title (`[en]`); a chapter that only links to another site is left out | The title's uuid |
 | VK Video | A channel (`vkvideo.ru/@name`, `vk.com/video/@name`) | The handle without the `@`, in lower case |
 | Crossref | A journal's registered articles ([Journals and Crossref](#journals-and-crossref)) | The ISSN without its hyphen |
+| Polarsteps | A traveller's public trips, step by step ([Polarsteps](#polarsteps)) | The username, in lower case |
 | Page lists | A list of posts read from a page that has no feed ([Page lists](#page-lists)); no pasted address names one, only the detector makes one | The page's address and recipe, encoded |
 
 Patreon, GoComics and The Far Side were tried and left out: they refuse datacenter addresses.
@@ -394,7 +395,7 @@ which could go; they are never shown to anyone else.
 | `journal-platform` · `journal-issn` · `journal-ojs` | a journal's feed on its publisher's platform, one a publisher makes from an ISSN, an Open Journal Systems journal's announcements |
 | `wikidata` · `crossref` | what the registry fallback or Crossref added |
 | `youtube` · `fediverse` · `bluesky` | a YouTube channel or playlist, a fediverse account, a Bluesky account |
-| `bridge:<service>` | a bridged source, one id per bridged service (`telegram`, `bandcamp`, `soundcloud`, `twitch`, `mixcloud`, `rutube`, `applemusic`, `instagram`, `mangadex`, `vkvideo`, `crossref`, `page`) |
+| `bridge:<service>` | a bridged source, one id per bridged service (`telegram`, `bandcamp`, `soundcloud`, `twitch`, `mixcloud`, `rutube`, `applemusic`, `instagram`, `mangadex`, `vkvideo`, `crossref`, `polarsteps`, `page`) |
 | `page-list` | a list of posts the page itself shows |
 | `script-feed` · `script-page` | a feed a script names, a list on a page a script names |
 | `markup-feed` · `linked-page` | a feed address written in the page's own markup (not as a feed link), a list on a page the page itself links to, read along with its scripts |
@@ -616,6 +617,28 @@ accounts that switched off embedding cannot be followed.
   never shown (`copyOnlyPicture`): lists, cards and the reader show a kept picture or nothing, so a
   post nobody kept has no picture there. A kept post shows its stored pictures as a
   slideshow, with Instagram's embed one press away.
+
+## Polarsteps
+
+Polarsteps publishes no feed. Its web app reads a traveller's public profile from Polarsteps' API, which answers anyone
+without an account, and the router's own Polarsteps backend asks for the same answer (`apps/egress/src/bridge/polarsteps.ts`),
+so it runs on every installation, with or without RSS-Bridge.
+
+- **Following.** A traveller's page (`polarsteps.com/<name>`), one of their trips or one of its steps names the traveller,
+  and the source is all their public trips: a new trip shows up without following again. `bridge:polarsteps/<name>`, the
+  username in lower case (Polarsteps ignores case); its page address, and what an OPML export writes, is the traveller's page.
+- **Items.** One per step, the 50 newest across the trips: the step's title (its place when it has none), its first
+  photo as Polarsteps' own thumbnail (a video's still) and its place, dated when the step was made. The story told in a
+  step is never fetched or copied: the profile carries only whether there is one, and the step is read on Polarsteps,
+  which keeps its views. The item's link is the step's page and its GUID `polarsteps:step/<number>`.
+- **In the reader.** An item is short, so it says *Summary only*, and its button is **Open on Polarsteps**. A step's
+  page is only the site's script, so keeping a step makes no readable copy of it, as for a post (`polarstepsStepPage`).
+- **What's left out.** Trips shared only with followers need a sign-in and trips shared by a private link need that
+  link's secret; neither is included. A traveller without public trips is an empty source.
+- **The request.** `GET https://api.polarsteps.com/users/byusername/<name>`, one traveller at a time across the
+  installation, a second apart; [egress](../apps/egress/README.md#polarsteps-backend) has the limits and the API
+  version it sends. Polarsteps' terms of use forbid automated collection, so this reads only what a person asked to
+  follow, one traveller per request, and never lists or suggests travellers.
 
 ## Journals and Crossref
 

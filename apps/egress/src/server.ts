@@ -6,6 +6,7 @@ import type { Resolver } from "@purss/connectors";
 import { createBridgeServer } from "./bridge/http.ts";
 import { BridgeLog } from "./bridge/log.ts";
 import { crossrefBackend } from "./bridge/crossref.ts";
+import { polarstepsBackend } from "./bridge/polarsteps.ts";
 import { BridgeRouter, rssBridgeBackend } from "./bridge/router.ts";
 import type { BridgeBackend } from "./bridge/router.ts";
 import type { EgressConfig } from "./config.ts";
@@ -25,7 +26,7 @@ export type StartDeps = {
   /** TEST ONLY, in-process DNS stand-in. */
   resolver?: Resolver;
   now?: () => number;
-  /** TEST ONLY: replaces the bridge router's backends (RSS-Bridge's and Crossref's). */
+  /** TEST ONLY: replaces the bridge router's backends (RSS-Bridge's, Crossref's and Polarsteps'). */
   bridgeBackends?: readonly BridgeBackend[];
   /** TEST ONLY: limits of the trimming of big feeds. */
   trimLimits?: TrimServeOptions;
@@ -68,6 +69,7 @@ export async function startEgress(config: EgressConfig, deps: StartDeps = {}): P
     if (config.bridge.dbPath !== ":memory:") chmodSync(config.bridge.dbPath, 0o600);
     const router = new BridgeRouter({ secret: config.bridge.secret, backends: deps.bridgeBackends ?? [
       crossrefBackend({ testAllowAddress: deps.testAllowAddress }),
+      polarstepsBackend({ testAllowAddress: deps.testAllowAddress }),
       ...(config.bridge.backendUrl ? [rssBridgeBackend(config.bridge.backendUrl)] : []),
     ], log: bridgeLog, now: deps.now });
     bridgeServer = createBridgeServer(router, { log: deps.log });

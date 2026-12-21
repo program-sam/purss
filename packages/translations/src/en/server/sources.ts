@@ -125,6 +125,10 @@ export const sources = {
         issnTitle: (issn: string) => `ISSN ${issn}`,
         description: (issn: string) => `Articles registered with Crossref for ISSN ${issn}`,
       },
+      polarsteps: {
+        description: (username: string) => `Steps of ${username}'s public trips on Polarsteps`,
+        note: "Each step's title, place and first photo, fetched by this server from the traveller's public profile. The story is read on Polarsteps. It can stop working when Polarsteps changes its site.",
+      },
       cadence: {
         post: { one: "post", many: "posts" },
         episode: { one: "episode", many: "episodes" },
@@ -288,6 +292,7 @@ export const sources = {
         instagram: "Instagram account",
         mangadex: "MangaDex chapters",
         vkvideo: "VK Video channel",
+        polarsteps: "Polarsteps traveller",
         pageList: "Page list",
       },
       scriptScan: {

@@ -1694,7 +1694,7 @@ async function discoverBridged(target: BridgeTarget, bridge: BridgeClient, ctx: 
     route: `bridge:${service.id}`,
     origin: service.origin,
     via: crossref ? CROSSREF_VIA : pageList ? pageLists.via : feedLabels.postsFeed,
-    note: crossref ? CROSSREF_NOTE : pageList ? pageLists.note : BRIDGE_NOTE,
+    note: crossref ? CROSSREF_NOTE : pageList ? pageLists.note : service.backend.kind === "polarsteps" ? server.sources.connectors.polarsteps.note : BRIDGE_NOTE,
   });
   return { ok: true, url: service.pageUrl(key), candidates: [{ ...candidate, siteUrl: service.pageUrl(key) }] };
 }
