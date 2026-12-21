@@ -40,6 +40,7 @@ import { prepareSend } from "./services/send-keys.ts";
 import { cancelScheduledDispatch, recoverSends, sendTick } from "./services/send-dispatch.ts";
 import { purgeSends } from "./services/sends.ts";
 import { settleSend } from "./mail/send-lane.ts";
+import { checkBridgeBreakages } from "./services/bridge-alerts.ts";
 
 export function createApp(config: Config): App {
   ensureDir(config.dataDir);
@@ -150,6 +151,7 @@ export function tick(app: App): void {
   wakeHeld(app); // phone wakes quiet hours held back, once they end (throttled inside)
   runDiscoveryPass(app); // hosted: rebuild the co-follow graph when due; self-hosted: keep none
   recheckMail(app);
+  void checkBridgeBreakages(app).catch((err) => console.error("[api] checking bridged services failed:", err));
   drainMail(app);
   purgeMail(app);
   sendTick(app); // Send: hand on what is pending, then send its email in its own lane after account mail

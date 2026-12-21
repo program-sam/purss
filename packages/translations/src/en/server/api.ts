@@ -126,6 +126,8 @@ export default {
       tooManyAttempts: "Too many attempts. Please wait a few minutes and try again.",
     },
     mailTemplates: {
+      serviceBrokenBody: (service: string, since: string) => `Every ${service} source this server asked has failed since ${since}.`,
+      serviceBrokenButton: "Open Service health",
       invitationSubject: (name: string) => `You're invited to ${name}`,
       invitationIntro: (name: string, host: string) => `You've been invited to create an account on ${name} at ${host}: a private place to follow websites, feeds and channels and keep what matters to you.`,
       invitationLead: "To accept, open this link and choose how you'll sign in:",
@@ -478,6 +480,7 @@ export default {
       daysAgo: (days: number) => `${days} days ago`,
       sourceNotWorking: (title: string) => `${title} isn't working`,
       sourcesStoppedWorking: (count: number) => `${count} sources stopped working`,
+      serviceBroken: (service: string) => `${service} stopped working`,
       captureFailedBody: "The details and feed content are still kept. Open the list to see which, and try again from an item.",
       collections: (n: number) => n === 1 ? "1 collection" : `${n} collections`,
       hoursAgo: (n: number) => n === 1 ? "1 hour ago" : `${n} hours ago`,

@@ -211,6 +211,39 @@ test("the fetch log keeps 30 days and reports failing keys with their streak", (
   assert.equal((log.db.prepare("SELECT COUNT(*) AS n FROM bridge_fetches").get() as { n: number }).n, 0);
 });
 
+test("a service that worked is broken once every source has failed for six hours, and works again with its next good answer", () => {
+  const clock = { now: T0 };
+  const log = new BridgeLog({ now: () => clock.now });
+  const rec = (service: string, key: string, outcome: "ok" | "http_404" | "timeout") => log.record({ service, key, backend: "rss-bridge", phase: "backend", outcome, entries: outcome === "ok" ? 3 : 0, ms: 10, cached: false });
+  const broken = (service: string) => log.summary().services.find((s) => s.service === service)?.brokenSince ?? null;
+  rec("telegram", "a", "ok");
+  rec("telegram", "b", "ok");
+  rec("instagram", "x", "http_404"); // never worked in the log: failing sources, not a broken service
+  const firstFail = T0 + 3_600_000;
+  for (let h = 1; h <= 6; h++) {
+    clock.now = T0 + h * 3_600_000;
+    rec("telegram", "a", "timeout");
+    rec("telegram", "b", "timeout");
+    rec("instagram", "x", "http_404");
+  }
+  assert.equal(broken("telegram"), null, "five hours of failures is not yet six");
+  clock.now = firstFail + 6 * 3_600_000;
+  rec("telegram", "a", "timeout");
+  assert.equal(broken("telegram"), new Date(firstFail).toISOString(), "broken since its first failure after the last good answer");
+  assert.equal(broken("instagram"), null);
+  rec("telegram", "b", "ok");
+  assert.equal(broken("telegram"), null, "one good answer and it works again");
+
+  // One source failing while another works is a failing source, not a broken service.
+  clock.now += 3_600_000;
+  for (let h = 0; h < 8; h++) {
+    rec("telegram", "a", "timeout");
+    if (h % 3 === 0) rec("telegram", "b", "ok");
+    clock.now += 3_600_000;
+  }
+  assert.equal(broken("telegram"), null);
+});
+
 test("the running listener serves the signed route only and asks RSS-Bridge for the listed bridge", async () => {
   const upstream = await startUpstream((_req, res) => {
     res.writeHead(200, { "content-type": "application/atom+xml" });

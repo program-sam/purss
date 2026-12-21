@@ -224,6 +224,14 @@ ${m.more > 0 ? `<tr><td style="padding:0 4px 16px;font-size:14px;color:${SKY.ink
   return { to, subject: m.subject, text, html };
 }
 
+/** To an administrator: a bridged service stopped working. The link opens Administration, on Service health. */
+export function serviceBrokenMail(to: string, opts: { service: string; since: string; link: string }): Message {
+  return compose(to, server.api.notifications.serviceBroken(opts.service), [
+    server.api.mailTemplates.serviceBrokenBody(opts.service, opts.since),
+    { href: opts.link, label: server.api.mailTemplates.serviceBrokenButton },
+  ]);
+}
+
 export function testMail(to: string, opts: { origin: string }): Message {
   return compose(to, server.api.mailTemplates.testSubject(NAME), [
     server.api.mailTemplates.testBody(NAME, host(opts.origin)),

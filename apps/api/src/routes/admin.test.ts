@@ -246,8 +246,8 @@ const SUMMARY = {
     { service: "bandcamp", attempts: 1000, ok: 990, empty: 9, failed: 1, cachedAnswers: 40 },
     { service: "telegram", attempts: 10, ok: 7, empty: 1, failed: 2, cachedAnswers: 5 },
     { service: "retired", attempts: 3, ok: 0, empty: 0, failed: 3, cachedAnswers: 0 },
-    { service: "soundcloud", attempts: 3, ok: 2, empty: 0, failed: 1, cachedAnswers: 0 },
-    { service: "fine", attempts: 400, ok: 400, empty: 0, failed: 0, cachedAnswers: 12 },
+    { service: "soundcloud", attempts: 3, ok: 2, empty: 0, failed: 1, cachedAnswers: 0, brokenSince: "2026-11-07T09:00:00.000Z" },
+    { service: "fine", attempts: 400, ok: 400, empty: 0, failed: 0, cachedAnswers: 12, brokenSince: "not a date" },
   ],
   failing: [
     { service: "telegram", key: "durov", outcome: "http_503", phase: "backend", failingSince: "2026-11-06T10:00:00.000Z", lastOkAt: "2026-11-06T09:00:00.000Z", attempts: 6 },
@@ -274,12 +274,14 @@ test("health shows the bridge's last week from the egress log: every listed serv
   assert.deepEqual(out.json.egress, { status: "ok", blockedLastHour: 2 });
   const bridge = out.json.bridge;
   assert.deepEqual([bridge.status, bridge.days], ["ok", 7]);
-  type Row = { id: string; name: string; attempts: number; ok: number; empty: number; failed: number; cachedAnswers: number; successPercent: number | null };
+  type Row = { id: string; name: string; attempts: number; ok: number; empty: number; failed: number; cachedAnswers: number; successPercent: number | null; brokenSince: string | null };
   const services: Row[] = bridge.services;
-  for (const row of services) assert.deepEqual(Object.keys(row).sort(), ["attempts", "cachedAnswers", "empty", "failed", "id", "name", "ok", "successPercent"], row.id);
+  for (const row of services) assert.deepEqual(Object.keys(row).sort(), ["attempts", "brokenSince", "cachedAnswers", "empty", "failed", "id", "name", "ok", "successPercent"], row.id);
   assert.equal(new Set(services.map((x) => x.id)).size, services.length, "one row per service");
   const row = (id: string) => services.find((x) => x.id === id);
-  assert.deepEqual(row("telegram"), { id: "telegram", name: "Telegram", attempts: 10, ok: 7, empty: 1, failed: 2, cachedAnswers: 5, successPercent: 80 });
+  assert.deepEqual(row("telegram"), { id: "telegram", name: "Telegram", attempts: 10, ok: 7, empty: 1, failed: 2, cachedAnswers: 5, successPercent: 80, brokenSince: null });
+  assert.equal(row("soundcloud")!.brokenSince, "2026-11-07T09:00:00.000Z", "a service that stopped working says since when");
+  assert.equal(row("fine")!.brokenSince, null, "a time that isn't one is left out");
   assert.equal(row("bandcamp")!.successPercent, 99, "990 of 1000");
   assert.equal(row("soundcloud")!.successPercent, 67, "2 of 3, rounded");
   assert.equal(row("twitch")!.successPercent, null, "a listed service nobody used yet is shown, without a rate");

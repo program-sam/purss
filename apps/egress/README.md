@@ -232,7 +232,7 @@ address it is bound to, each with its port (browser DNS-rebinding guard).
 | Route | Purpose |
 | --- | --- |
 | `GET /status` | `{status, blockedLastHour, allowedLastHour}` |
-| `GET /bridge/summary?days=7` | per bridged service: backend attempts, ok, empty, failed and cached answers; the sources currently failing (404 when the router does not run) |
+| `GET /bridge/summary?days=7` | per bridged service: backend attempts, ok, empty, failed and cached answers, and since when it stopped working (`brokenSince`, null while it works); the sources currently failing (404 when the router does not run) |
 
 ## Configuration
 

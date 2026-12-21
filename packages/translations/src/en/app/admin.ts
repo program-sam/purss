@@ -158,6 +158,8 @@ export default {
         sourcesAre: "sources are",
         failingState: (sources: string) => `${sources} failing`,
         noneFailing: "None failing",
+        stoppedWorking: (service: string) => `${service} stopped working`,
+        servicesStopped: (count: number) => `${count} services stopped working`,
         window: (days: number) => `The last ${days} days. Attempts are requests to the service. Answers from cache repeat an earlier answer without asking it again. An empty feed counts as a success.`,
         servicesCaption: { success: "Success", attempts: "Attempts", ok: "OK", empty: "Empty", fromCache: "From cache" },
         noAttempts: "No attempts",

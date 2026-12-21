@@ -645,6 +645,8 @@ export type BridgeServiceHealth = {
   cachedAnswers: number;
   /** Whole percent of attempts that were ok or empty; 100 only when none failed; null with no attempts. */
   successPercent: number | null;
+  /** When the service stopped working: every source asked for hours has failed since this time. Null while it works. */
+  brokenSince: string | null;
 };
 /** A bridged source whose latest attempt failed. */
 export type BridgeFailingSource = {

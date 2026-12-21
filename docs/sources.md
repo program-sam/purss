@@ -296,7 +296,7 @@ Patreon, GoComics and The Far Side were tried and left out: they refuse datacent
 Facebook, Threads, X and TikTok are not bridged: they need a session. A service enters the
 list of bridged services only when its bridge returns real recent items for popular accounts from both a
 home and a datacenter address without credentials. A bridge can stop working when a service
-changes its site; the administrator sees it on the Service health page ([The failure log](#the-failure-log)).
+changes its site; the administrators are told, and see it on the Service health page ([The failure log](#the-failure-log)).
 
 ### Identity and signed addresses
 
@@ -375,7 +375,10 @@ Two administrator-only records, neither tied to an account:
   subdomain, no account.
 
 The administrator's Service health page reads both: per bridged service the last seven days'
-success rate, and the keys currently failing and since when. FreshRSS's own per-feed errors are not
+success rate, and the keys currently failing and since when. A service is **stopped working** when it
+had a good answer in the log and every backend answer since, at least three over six hours, failed;
+`brokenSince` is the first of those failures. The API asks for the summary every ten minutes and tells
+each administrator once per breakage (a notification and, with outgoing email, an email). FreshRSS's own per-feed errors are not
 read, so a source whose fetches fail inside the engine looks quiet after the usual quiet period; for a
 bridged source the administrator sees the failure at once in the log.
 

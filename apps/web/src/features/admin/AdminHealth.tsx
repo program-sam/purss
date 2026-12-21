@@ -39,8 +39,11 @@ function BridgedSources({ bridge }: { bridge: AdminBridgeHealth | null }) {
     );
   }
   const failing = bridge.failing;
+  const broken = bridge.services.filter((s) => s.brokenSince);
+  const state = broken.length ? { ok: false, text: broken.length === 1 ? t.bridged.stoppedWorking(broken[0]!.name) : t.bridged.servicesStopped(broken.length) }
+    : { ok: failing.length === 0, text: failing.length ? t.bridged.failingState(plural(failing.length, t.bridged.sourceIs, t.bridged.sourcesAre)) : t.bridged.noneFailing };
   return (
-    <Area title={t.bridged.title} state={{ ok: failing.length === 0, text: failing.length ? t.bridged.failingState(plural(failing.length, t.bridged.sourceIs, t.bridged.sourcesAre)) : t.bridged.noneFailing }}>
+    <Area title={t.bridged.title} state={state}>
       <p className="fine">{t.bridged.window(bridge.days)}</p>
       <div className="fx-scroll">
         <table className="fx-tbl" aria-label={`Bridged services over the last ${bridge.days} days`}>
@@ -50,7 +53,7 @@ function BridgedSources({ bridge }: { bridge: AdminBridgeHealth | null }) {
           <tbody>
             {bridge.services.map((s) => (
               <tr key={s.id}>
-                <th scope="row">{s.name}</th>
+                <th scope="row">{s.name}{s.brokenSince ? <> <span className="fx-state bad"><Icon name="alert" size="sm" /><When iso={s.brokenSince} /></span></> : null}</th>
                 <td className="num">{s.successPercent === null ? t.bridged.noAttempts : `${s.successPercent}%`}</td>
                 <td className="num">{formatCount(s.attempts)}</td>
                 <td className="num">{formatCount(s.ok)}</td>
