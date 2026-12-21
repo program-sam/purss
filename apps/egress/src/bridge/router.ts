@@ -1,4 +1,5 @@
 import { server } from "@purss/translations/server";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { parseFeed, verifyBridgeRoute } from "@purss/connectors";
 import type { BridgeService, FeedItem } from "@purss/connectors";
@@ -98,7 +99,7 @@ export class BridgeRouter {
     const state = this.#touch(id);
     const now = this.#now();
     // A good answer is reused for the service's own interval, so the engine's polling never sets how often a site is asked.
-    if (state?.good && now - state.good.at < service.refreshMinutes * 60_000) return this.#cached(service, key, state.good);
+    if (state?.good && !refreshDue(service, key, state.good.at, now)) return this.#cached(service, key, state.good);
     if (state?.failure && now < state.failure.until) {
       if (state.good) return this.#cached(service, key, state.good);
       this.#log.record({ service: service.id, key, backend: "-", phase: "backend", outcome: state.failure.outcome, entries: 0, ms: 0, cached: true });
@@ -323,4 +324,16 @@ export function rssBridgeBackend(baseUrl: string, opts: { timeoutMs?: number; ma
       });
     },
   };
+}
+
+/**
+ * Whether a source's good answer from `at` should be asked for again at `now`. Each source has its own place in its service's
+ * interval (from a hash of its key), and is asked again the first time that place comes round at least half an interval after its
+ * last good answer, so the sources of one service are spread over the interval instead of being asked together: once an interval.
+ */
+export function refreshDue(service: Pick<BridgeService, "id" | "refreshMinutes">, key: string, at: number, now: number): boolean {
+  const period = service.refreshMinutes * 60_000;
+  const phase = createHash("sha256").update(`${service.id}/${key}`).digest().readUInt32BE(0) % period;
+  // Its place must come round after the first half interval has passed, not merely before now.
+  return Math.floor((now - phase) / period) > Math.floor((at + period / 2 - phase) / period);
 }

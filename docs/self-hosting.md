@@ -346,7 +346,9 @@ set up, outgoing email. Three more sections show how well following works:
   requests, which keeps 30 days and is not tied to any account; if egress doesn't answer, the section
   says so. A server without the bridge says that instead. A service that worked and whose every source
   has failed for six hours is marked as stopped working, with since when, and every administrator gets one
-  notification and one email (when outgoing email is set up) about it, linking here. It works again with
+  notification, which opens this page, and one email (when outgoing email is set up). The email says which server, since
+  when, how the service is fetched (the RSS-Bridge bridge or the API), its last 7 days, and up to ten failing sources, each
+  with what failed and the router's outcome word, since when, how many tries and when it last worked, and its page. It works again with
   its next good answer; if it breaks again later, that is told again. The people who follow its sources
   aren't told.
 - **Sites people couldn't follow** lists the sites most often pasted without success over the last 30

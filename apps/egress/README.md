@@ -153,7 +153,8 @@ what a bridged source is and how one is followed.
   router asks the backends of that kind in order. Fetching is bounded: at most four fetches at once
   (64 more may wait, then `503`), one per source at a time with concurrent requests sharing it, good answers
   reused for the service's own interval (`refreshMinutes`: an hour, Instagram two, Polarsteps three; 24 MiB of them at most,
-  least recently used dropped first), so the engine's polling never sets how often a site is asked, and after a failure a
+  least recently used dropped first), each source at its own time in that interval so a service's sources are spread
+  across it (`refreshDue`), so the engine's polling never sets how often a site is asked, and after a failure a
   back-off (5 minutes, doubling to an hour) during which the last good answer, or the failure, is repeated.
   A failure with nothing good to repeat is `503` with `Retry-After`, never an empty feed; a real empty feed
   is `200`, except for a service whose backend answers empty when it misread the page (Instagram, and page

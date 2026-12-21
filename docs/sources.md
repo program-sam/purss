@@ -340,10 +340,13 @@ fetches it (RSS-Bridge, or Crossref's API), and the router asks the backends of 
 - **Bounds.** At most four backend fetches at once (64 more may wait, then `503`), one per
   source at a time with concurrent requests sharing it, 50 items per answer, 256 KiB per
   item, good answers reused for the service's own interval (24 MiB in all, least recently used dropped first).
-- **How often a site is asked.** However often the engine polls, one source is fetched from its service at most once an
+- **How often a site is asked.** However often the engine polls, one source is fetched from its service once an
   hour, Instagram's once in two hours (its widget shows six posts) and Polarsteps' once in three
-  (`refreshMinutes` in `bridges.ts`); in between the router repeats the last good answer. A good answer dropped for the byte
-  budget, a restart of egress, or a failure's back-off can ask sooner.
+  (`refreshMinutes` in `bridges.ts`); in between the router repeats the last good answer. Each source has its own time in
+  that interval, from a hash of its service and key, so a service's sources are asked one after another across it rather
+  than together; a source is asked again when its time comes round at least half an interval after its last good answer
+  (`refreshDue` in `router.ts`). A good answer dropped for the byte budget, a restart of egress, or a failure's back-off can
+  ask sooner.
 - **Failure.** After a failed fetch the source is left alone for five minutes, doubling to an hour,
   and meanwhile the last good answer is repeated, or `503` with `Retry-After`. A failure is
   never an empty `200`. A real empty feed is `200`, except for a service whose backend answers
