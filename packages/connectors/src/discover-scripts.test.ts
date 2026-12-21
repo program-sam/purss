@@ -131,7 +131,6 @@ test("a page of the same site that the scripts name, which shows its list as mar
     assert.equal(decodePageKey(c.feedUrl.slice("bridge:page/".length))?.url, sibling, "the source is the sibling page's list");
     assert.equal(c.siteUrl, sibling);
     assert.ok(c.note?.startsWith(copy.scriptScan.listNote("rijksoverheid.nl/actueel")), String(c.note));
-    assert.ok(c.note!.includes(words.note), "and what PURSS says of every list it reads from a layout");
   }
   assert.deepEqual([...new Set(asked)], [sibling], "the list was previewed through the router");
   assert.ok(calls.includes(sibling));

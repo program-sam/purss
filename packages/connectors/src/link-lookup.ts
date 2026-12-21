@@ -34,7 +34,7 @@ import { safeFetch } from "./safe-fetch.ts";
 import { TRIM_FEED_BYTES, TRIM_FEED_ITEMS, countFeedItems } from "./trimmed.ts";
 import type { PhaseTimeouts, Resolver, SafeFetchOptions, SafeFetchResult } from "./safe-fetch.ts";
 import { cleanLine, htmlToText } from "./text.ts";
-import { SOCIAL_NOTE, SOCIAL_ORIGIN, blueskyTitle, classifySocialInput, looksLikeProfilePath, looksLikeSocialPostPath, platformForFeed } from "./social.ts";
+import { SOCIAL_ORIGIN, blueskyTitle, classifySocialInput, looksLikeProfilePath, looksLikeSocialPostPath, platformForFeed } from "./social.ts";
 import type { SocialTarget } from "./social.ts";
 import {
   channelFeedUrl,
@@ -1042,7 +1042,6 @@ async function wikidataItems(ctx: Ctx, addresses: string[]): Promise<WikidataIte
 
 export const LINKED_JOURNAL_NOTE = server.sources.connectors.discover.linkedJournalNote;
 export const CROSSREF_VIA = feedLabels.registeredArticles;
-export const CROSSREF_NOTE = server.sources.connectors.discover.crossrefNote;
 const OJS_GENERATOR = /<meta[^>]+name=["']generator["'][^>]+content=["']Open Journal Systems/i;
 
 /**
@@ -1184,7 +1183,7 @@ async function withCrossref(ctx: Ctx, opts: DiscoverOptions, draft: DiscoveryDra
   if (!picked) return draft;
   const { issn, parsed } = picked;
   const site = issnPortalUrl(issn);
-  const c = { ...buildCandidate(bridgeDescriptor(service.id, issn), parsed, { url: site }, ctx, { route: "crossref", origin: service.origin, via: CROSSREF_VIA, note: CROSSREF_NOTE }), siteUrl: site };
+  const c = { ...buildCandidate(bridgeDescriptor(service.id, issn), parsed, { url: site }, ctx, { route: "crossref", origin: service.origin, via: CROSSREF_VIA }), siteUrl: site };
   if (!draft.ok) return { ok: true, url: draft.url, candidates: [{ ...c, matchesPage: true }] };
   const others = draft.candidates.slice(0, max - 1);
   // Without the journal's own feed, its articles come first (before its announcements, say), and start out chosen. The
@@ -1293,7 +1292,7 @@ async function socialFeedsFromProfile(ctx: Ctx, links: FoundLink[], max: number,
     }
     const platform = platformForFeed(probe.parsed.generator);
     const c = buildCandidate(probe.feedUrl, probe.parsed, { url: probe.feedUrl }, ctx, { route: "fediverse", origin: SOCIAL_ORIGIN[platform], via: feedLabels.postsFeed });
-    candidates.push({ ...c, kind: "feed", title: meaningfulTitle(probe.parsed.title) ?? fallbackTitle ?? c.title, note: SOCIAL_NOTE[platform] });
+    candidates.push({ ...c, kind: "feed", title: meaningfulTitle(probe.parsed.title) ?? fallbackTitle ?? c.title });
   }
   if (candidates.length === 0) return fail(inputUrl, "nofeed", FEDIVERSE_NO_FEED);
   return { ok: true, url: inputUrl, candidates: candidates.slice(0, max) };
@@ -1357,7 +1356,7 @@ async function discoverBluesky(t: { actor: string; related: boolean }, ctx: Ctx)
   }
   const feedUrl = stableFeedUrl(requested, r.url);
   const c = buildCandidate(feedUrl, parsed, { url: feedUrl }, ctx, { route: "bluesky", origin: SOCIAL_ORIGIN.bluesky, via: t.related ? feedLabels.relatedAccountConfirm : feedLabels.postsFeed });
-  return { ok: true, url: label, candidates: [{ ...c, kind: "feed", title: blueskyTitle(parsed.title, t.actor), note: SOCIAL_NOTE.bluesky }] };
+  return { ok: true, url: label, candidates: [{ ...c, kind: "feed", title: blueskyTitle(parsed.title, t.actor) }] };
 }
 
 async function discoverSocial(t: SocialTarget, ctx: Ctx, max: number, opts: DiscoverOptions, input: string): Promise<DiscoveryDraft> {
@@ -1425,7 +1424,6 @@ function pageListNote(c: PageListCandidate): string {
   const why = reasons.filter((r) => !DOUBTS.has(r));
   const doubts = reasons.filter((r) => DOUBTS.has(r));
   return [
-    pageLists.note,
     c.confidence === "high" ? "" : pageLists.unsure,
     why.length ? pageLists.because(why.map((r) => REASON_WORDS[r])) : "",
     doubts.length ? pageLists.doubts(doubts.map((r) => REASON_WORDS[r])) : "",
@@ -1670,7 +1668,6 @@ async function lookupAccount(ctx: Ctx, opts: DiscoverOptions, url: string): Prom
 
 // ---------- bridged services ----------
 
-export const BRIDGE_NOTE = server.sources.connectors.discover.bridgeNote;
 
 /** A bridged source (a Telegram channel, a Bandcamp artist…), previewed through the bridge router. */
 async function discoverBridged(target: BridgeTarget, bridge: BridgeClient, ctx: Ctx, label: string): Promise<DiscoveryDraft> {
@@ -1694,7 +1691,6 @@ async function discoverBridged(target: BridgeTarget, bridge: BridgeClient, ctx: 
     route: `bridge:${service.id}`,
     origin: service.origin,
     via: crossref ? CROSSREF_VIA : pageList ? pageLists.via : feedLabels.postsFeed,
-    note: crossref ? CROSSREF_NOTE : pageList ? pageLists.note : BRIDGE_NOTE,
   });
   return { ok: true, url: service.pageUrl(key), candidates: [{ ...candidate, siteUrl: service.pageUrl(key) }] };
 }

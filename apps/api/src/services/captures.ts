@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assessCapture } from "@purss/connectors";
+import { assessCapture, polarstepsStepPage } from "@purss/connectors";
 import type { PartialReason } from "@purss/connectors";
 import { measureBytes, newId } from "@purss/domain";
 import type { App, Principal } from "../app.ts";
@@ -29,10 +29,13 @@ export function fullTextAvailable(source: { kind: string; is_private: number; bu
  * Whether an item's page is something a readable copy can be made of. A video or a podcast episode from a feed is a page of
  * players and comments: its description and picture are what the feed gave, and a copy of the page would only fail and be
  * reported as a text that couldn't be saved. A post (Bluesky, Instagram) is whole in its feed, and its page shows nothing without
- * its site's script or a login. A page kept by hand (a saved link) is the person's own choice, whatever it is.
+ * its site's script or a login. A Polarsteps step is the same: its page is only the site's script, and its story is read on
+ * Polarsteps. A page kept by hand (a saved link) is the person's own choice, whatever it is.
  */
 function pageHasReadableText(app: App, itemId: string): boolean {
-  return !app.db.get("SELECT 1 FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND i.kind IN ('video', 'podcast', 'post') AND s.kind <> 'manual'", itemId);
+  const row = app.db.get<{ kind: string; url: string | null; manual: number }>(
+    "SELECT i.kind, i.url, s.kind = 'manual' AS manual FROM items i JOIN sources s ON s.id = i.source_id WHERE i.id = ?", itemId);
+  return !row || row.manual === 1 || (!["video", "podcast", "post"].includes(row.kind) && !polarstepsStepPage(row.url));
 }
 
 /** The item has a copy on its way or finished, a partial one included: nothing is fetched by itself again (capture-state.ts). */

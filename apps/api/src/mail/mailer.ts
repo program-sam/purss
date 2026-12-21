@@ -21,7 +21,7 @@ import { ensureSecret, readSecret, seal, unseal } from "../secrets.ts";
  * drain and health in send-lane.ts, and waits for everything above: `accountMailBusy` says whether account mail has the server.
  */
 
-export type MailKind = "invitation" | "signup" | "account_exists" | "verify" | "reset" | "password_changed" | "email_changed" | "reminder" | "digest" | "test" | "send";
+export type MailKind = "invitation" | "signup" | "account_exists" | "verify" | "reset" | "password_changed" | "email_changed" | "reminder" | "digest" | "test" | "send" | "service_broken";
 /**
  * `from`, `replyTo`, `messageId`, `headers` and `attachments` are for Send's email (mail/send-lane.ts); account mail sets none of them.
  * An attachment is shown inside the message by its `cid`, never loaded from anywhere.

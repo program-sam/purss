@@ -14,16 +14,18 @@ export function notificationPlace(t: { itemId: string | null; sourceId: string |
   return null;
 }
 
-/** What a click on a notification does: open the card someone sent, or go to the notification's source (and item). */
-export type NotificationAction = { card: string } | { place: Place; search?: ListSearch } | null;
+/** What a click on a notification does: open the card someone sent, an app page, or go to the notification's source (and item). */
+export type NotificationAction = { card: string } | { path: string } | { place: Place; search?: ListSearch } | null;
 
 /**
  * What an alert does when it is clicked, and what the bell does with a card: a notification that something was sent opens its card
- * (nothing else of it travels anywhere), one that says several sources stopped working opens Home, where "Needs attention" lists them,
+ * (nothing else of it travels anywhere), one that names an app page opens it (Administration, for a bridged service that stopped working),
+ * one that says several sources stopped working opens Home, where "Needs attention" lists them,
  * any other goes to its source, and its item when it names one, while that source is followed.
  */
-export function notificationAction(n: Pick<NotificationDTO, "kind" | "cardId" | "itemId" | "sourceId">, hasSource: (id: string) => boolean): NotificationAction {
+export function notificationAction(n: Pick<NotificationDTO, "kind" | "cardId" | "itemId" | "sourceId" | "page">, hasSource: (id: string) => boolean): NotificationAction {
   if (n.kind === "sent") return n.cardId ? { card: n.cardId } : null;
+  if (n.page) return { path: n.page };
   if (n.kind === "source" && !n.sourceId) return { place: { t: "home" } };
   if (!n.sourceId || !hasSource(n.sourceId)) return null;
   return { place: { t: "s", id: n.sourceId }, ...(n.itemId ? { search: { item: n.itemId } } : {}) };

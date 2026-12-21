@@ -21,3 +21,4 @@ export * from "./quiet-hours.ts";
 export * from "./news.ts";
 export * from "./initials.ts";
 export * from "./discovery-routes.ts";
+export * from "./bridge-failure.ts";

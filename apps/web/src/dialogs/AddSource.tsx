@@ -62,7 +62,6 @@ function CandidateCard({ c, checked, own, onPick }: { c: DiscoveryCandidate; che
         <h3><bdi>{c.title}</bdi><span className="tag">{c.kind === "youtube" ? <Icon name="play" /> : <span className="rss"><Icon name="rss" /></span>}{c.origin}</span></h3>
         <span className="cad">{c.via}{c.cadence ? t.candidate.cadence(c.cadence) : ""}</span>
         {c.samples.length ? <ul>{c.samples.slice(0, 3).map((s, i) => <li key={i}><bdi>{s.title}</bdi>{s.publishedAt ? <span style={{ color: "var(--ink-3)" }}> · {shortDate(s.publishedAt)}</span> : null}</li>)}</ul> : <span className="fine" style={{ marginTop: 6 }}>{t.candidate.noPosts}</span>}
-        {c.summariesOnly ? <span className="fine" style={{ marginTop: 6 }}>{t.candidate.summariesOnly}</span> : null}
         {own ? <span className="fine" style={{ marginTop: 6, color: "var(--accent-ink)", fontWeight: 800 }}>{t.candidate.own}</span> : null}
         {c.alreadyFollowingSourceId ? <span className="fine" style={{ marginTop: 6, color: "var(--accent-ink)", fontWeight: 800 }}>{t.candidate.alreadyFollowing}</span> : null}
         {c.sameFeedSource ? <span className="fine" style={{ marginTop: 6 }}>{t.candidate.sameFeed.before}<b><bdi>{c.sameFeedSource.title}</bdi></b>{t.candidate.sameFeed.after}</span> : null}

@@ -8,7 +8,7 @@ import { BRIDGE_SERVICES, MAX_PAGE_KEY, bridgeRoutePath, bridgeService, decodePa
 import type { BridgeService } from "@purss/connectors";
 import { createBridgeServer } from "./bridge/http.ts";
 import { BridgeLog } from "./bridge/log.ts";
-import { BridgeRouter, rssBridgeBackend } from "./bridge/router.ts";
+import { BridgeRouter, refreshDue, rssBridgeBackend } from "./bridge/router.ts";
 import type { BridgeBackend } from "./bridge/router.ts";
 import { startEgress } from "./server.ts";
 import { makeConfig, startUpstream } from "./testing.ts";
@@ -103,7 +103,7 @@ test("a real empty feed is 200 with no items", async () => {
   assert.equal(parseFeed(a.body).items.length, 0);
 });
 
-test("good answers are reused for ten minutes; concurrent requests share one backend fetch", async () => {
+test("good answers are reused for the service's own interval, however often the engine asks; concurrent requests share one backend fetch", async () => {
   const backend = new FakeBackend("rss-bridge", ok(telegramAtom("durov", [1])));
   let open!: () => void;
   backend.gate = new Promise((resolve) => { open = resolve; });
@@ -114,15 +114,35 @@ test("good answers are reused for ten minutes; concurrent requests share one bac
   assert.deepEqual((await both).map((a) => a.status), [200, 200]);
   assert.equal(backend.calls, 1);
   backend.gate = null;
-  clock.now += 9 * 60_000;
-  await r.serve("telegram", "durov", s);
-  assert.equal(backend.calls, 1, "cached");
-  clock.now += 2 * 60_000;
-  await r.serve("telegram", "durov", s);
-  assert.equal(backend.calls, 2, "expired");
+  // The engine asks every quarter of an hour, for a day; Telegram is asked about once an hour.
+  const asked = [clock.now];
+  for (let n = 0; n < 96; n++) {
+    clock.now += 15 * 60_000;
+    const before = backend.calls;
+    await r.serve("telegram", "durov", s);
+    if (backend.calls > before) asked.push(clock.now);
+  }
+  assert.ok(asked.length >= 24 && asked.length <= 25, `${asked.length} fetches in a day`);
+  for (let i = 1; i < asked.length; i++) assert.ok(asked[i]! - asked[i - 1]! >= 30 * 60_000, "never twice within half an hour");
   const summary = log.summary().services[0]!;
-  assert.equal(summary.attempts, 2);
-  assert.equal(summary.cachedAnswers, 1);
+  assert.equal(summary.attempts, asked.length);
+  assert.equal(summary.cachedAnswers, 96 - (asked.length - 1));
+});
+
+test("the sources of one service are asked at their own times across the interval, not all together", () => {
+  const polarsteps = bridgeService("polarsteps")!;
+  const period = polarsteps.refreshMinutes * 60_000;
+  const start = Date.parse("2026-12-21T00:00:00Z");
+  const quarter = new Array(12).fill(0); // the engine asks every 15 minutes: 12 chances in three hours
+  for (let k = 0; k < 120; k++) {
+    // Every source first answered at the same moment, as after a restart; each is next asked when its place in the interval comes round.
+    let t = start;
+    do t += 15 * 60_000; while (!refreshDue(polarsteps, `traveller${k}`, start, t));
+    assert.ok(t - start >= period / 2 && t - start <= period * 1.5, "between half an interval and an interval and a half");
+    quarter[Math.floor(((t - start) % period) / (15 * 60_000))]++;
+  }
+  assert.ok(Math.max(...quarter) <= 30, `no quarter hour takes a quarter of the sources: ${quarter.join(",")}`);
+  assert.ok(quarter.filter((n) => n > 0).length >= 6, `spread over the interval: ${quarter.join(",")}`);
 });
 
 test("a failure is never an empty success: 503 with Retry-After, then back-off that doubles", async () => {
@@ -149,7 +169,7 @@ test("while the backend fails, a source that answered before keeps its last good
   const s = sig("telegram", "durov");
   const good = await r.serve("telegram", "durov", s);
   up = false;
-  clock.now += 11 * 60_000;
+  clock.now += 61 * 60_000;
   const later = await r.serve("telegram", "durov", s);
   assert.equal(later.status, 200);
   assert.equal(later.body, good.body);
@@ -206,6 +226,39 @@ test("the fetch log keeps 30 days and reports failing keys with their streak", (
   clock.now += 31 * 86_400_000;
   log.prune();
   assert.equal((log.db.prepare("SELECT COUNT(*) AS n FROM bridge_fetches").get() as { n: number }).n, 0);
+});
+
+test("a service that worked is broken once every source has failed for six hours, and works again with its next good answer", () => {
+  const clock = { now: T0 };
+  const log = new BridgeLog({ now: () => clock.now });
+  const rec = (service: string, key: string, outcome: "ok" | "http_404" | "timeout") => log.record({ service, key, backend: "rss-bridge", phase: "backend", outcome, entries: outcome === "ok" ? 3 : 0, ms: 10, cached: false });
+  const broken = (service: string) => log.summary().services.find((s) => s.service === service)?.brokenSince ?? null;
+  rec("telegram", "a", "ok");
+  rec("telegram", "b", "ok");
+  rec("instagram", "x", "http_404"); // never worked in the log: failing sources, not a broken service
+  const firstFail = T0 + 3_600_000;
+  for (let h = 1; h <= 6; h++) {
+    clock.now = T0 + h * 3_600_000;
+    rec("telegram", "a", "timeout");
+    rec("telegram", "b", "timeout");
+    rec("instagram", "x", "http_404");
+  }
+  assert.equal(broken("telegram"), null, "five hours of failures is not yet six");
+  clock.now = firstFail + 6 * 3_600_000;
+  rec("telegram", "a", "timeout");
+  assert.equal(broken("telegram"), new Date(firstFail).toISOString(), "broken since its first failure after the last good answer");
+  assert.equal(broken("instagram"), null);
+  rec("telegram", "b", "ok");
+  assert.equal(broken("telegram"), null, "one good answer and it works again");
+
+  // One source failing while another works is a failing source, not a broken service.
+  clock.now += 3_600_000;
+  for (let h = 0; h < 8; h++) {
+    rec("telegram", "a", "timeout");
+    if (h % 3 === 0) rec("telegram", "b", "ok");
+    clock.now += 3_600_000;
+  }
+  assert.equal(broken("telegram"), null);
 });
 
 test("the running listener serves the signed route only and asks RSS-Bridge for the listed bridge", async () => {
@@ -353,7 +406,7 @@ test("an Instagram answer without posts is a misread page: asked again at once, 
   assert.equal(backend.calls, 2);
   assert.equal(parseFeed(first.body).items.length, 1);
 
-  clock.now += 11 * 60_000;
+  clock.now += 121 * 60_000;
   answers = [];
   const again = await r.serve("instagram", "natgeo", s);
   assert.equal(backend.calls, 4, "two tries, both empty");
@@ -576,4 +629,10 @@ test("the running listener serves a page list's longest key", async () => {
     await egress.stop();
     await upstream.close();
   }
+});
+
+test("every bridged service is asked for one source at most once an hour; Instagram and Polarsteps less often", () => {
+  for (const service of BRIDGE_SERVICES) assert.ok(service.refreshMinutes >= 60, service.id);
+  assert.equal(bridgeService("instagram")!.refreshMinutes, 120);
+  assert.equal(bridgeService("polarsteps")!.refreshMinutes, 180);
 });

@@ -33,7 +33,7 @@ export const DEFAULT_CROSSREF_LIMITS: CrossrefLimits = {
 };
 
 /** Retry-After as a delay in seconds or an HTTP date, in milliseconds from `now`; 0 when absent or unreadable. */
-function retryAfterMs(value: string | undefined, now: number): number {
+export function retryAfterMs(value: string | undefined, now: number): number {
   const v = value?.trim() ?? "";
   if (/^\d+$/.test(v)) return Number(v) * 1000;
   const at = Date.parse(v);

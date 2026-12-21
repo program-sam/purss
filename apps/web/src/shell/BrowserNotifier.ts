@@ -40,6 +40,7 @@ export function useBrowserNotifications(): () => void {
           const action = notificationAction(note, (id) => latest.current.ws.sourceById.has(id));
           if (!action) return;
           if ("card" in action) o.open({ kind: "sent-card", id: action.card });
+          else if ("path" in action) n.goPath(action.path);
           else n.go(action.place, action.search);
         });
       }

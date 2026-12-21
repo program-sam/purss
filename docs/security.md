@@ -80,7 +80,7 @@ Every request the server makes to an address that a person, a feed or a page sup
 fetcher (`safeFetch`, `packages/connectors/src/safe-fetch.ts`), or, for FreshRSS and RSS-Bridge,
 through the egress proxy. That covers link lookup and previews, readable-text capture, link metadata,
 source icons, episode covers, kept pictures, frame checks, assistants' client documents, the push relay wake, and the
-Wikidata, Crossref, podcast-directory and Bluesky lookups.
+Wikidata, Crossref, Polarsteps, podcast-directory and Bluesky lookups.
 
 - Only `http` and `https`; no user name or password in the address; at most 2,048 characters; no port
   from a list of well-known non-web ports (SSH, SMTP, databases, Redis, Docker and the like).

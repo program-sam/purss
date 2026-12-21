@@ -134,7 +134,8 @@ What you can paste:
 | A Mastodon or other fediverse account: `@name@server`, or its profile page (`https://server/@name`) | The account's public feed, which its profile page advertises |
 | A Bluesky account: `@name.bsky.social`, a custom-domain handle such as `@example.com`, `name.bsky.social`, or a `bsky.app/profile/…` link | The account's public feed on bsky.app; a post link offers its author to confirm |
 | A private feed link (one containing a token or key) | Followed and marked private (below) |
-| A public Telegram channel (`t.me/name`, `t.me/s/name`, or one of its posts), a Bandcamp artist or label (`name.bandcamp.com`), a SoundCloud account (`soundcloud.com/name`), a Twitch channel's videos (`twitch.tv/name`), a Mixcloud account's own shows (`mixcloud.com/name`), a Rutube channel (`rutube.ru/channel/123…`), an Apple Music artist's releases (`music.apple.com/…/artist/…/123…`) a public Instagram account (`instagram.com/name`; its latest six posts, as captions, with the post itself shown on request), a MangaDex title's chapters (`mangadex.org/title/…`; in every language, each marked in its title) or a VK Video channel (`vkvideo.ru/@name`) | Fetched through the server's bridge from the public page, as the latest posts at each check. The preview says so. A bridge source can stop working when the service changes its site, and an export lists it by its page address. A server without the bridge says the service has no feeds |
+| A public Telegram channel (`t.me/name`, `t.me/s/name`, or one of its posts), a Bandcamp artist or label (`name.bandcamp.com`), a SoundCloud account (`soundcloud.com/name`), a Twitch channel's videos (`twitch.tv/name`), a Mixcloud account's own shows (`mixcloud.com/name`), a Rutube channel (`rutube.ru/channel/123…`), an Apple Music artist's releases (`music.apple.com/…/artist/…/123…`) a public Instagram account (`instagram.com/name`; its latest six posts, as captions, with the post itself shown on request), a MangaDex title's chapters (`mangadex.org/title/…`; in every language, each marked in its title) or a VK Video channel (`vkvideo.ru/@name`) | Fetched through the server's bridge from the public page, as the latest posts at each check. A bridge source can stop working when the service changes its site, and an export lists it by its page address. A server without the bridge says the service has no feeds |
+| A Polarsteps traveller (`polarsteps.com/name`, or one of their trips or steps) | The traveller's public trips, one item per step: its title, place and first photo, from the profile Polarsteps shows anyone. The story is read on Polarsteps: **Open on Polarsteps** opens the step there. No readable copy is made of a step, and trips shared only with followers or by a private link aren't included |
 
 What doesn't work:
 
@@ -283,11 +284,10 @@ covers it, and it is there for [offline reading](#install-and-offline-reading).
 - Turning it off stops new readable copies; readable copies already saved stay, and ones already waiting still
   finish.
 - Not available for private sources, YouTube channels, podcasts or links you kept by hand.
-- When a feed gave only a summary and no readable copy has been made, the item panel says
-  **Summary only — the full article stays on the original site**, and the reading time (which
-  would only describe the summary) is left out. When a readable copy is made, the reading time is
+- When a feed gave only a summary and no readable copy has been made, the reading time (which
+  would only describe the summary) is left out. When an item's own text is short, the button that opens the original is the main action. When a readable copy is made, the reading time is
   worked out again from it. If a readable copy failed, the panel lists it with **Try again**.
-- When a feed's own text can't be kept in full, the item keeps its details and summary, and the panel says **Summary only**: the full article stays on the original site.
+- When a feed's own text can't be kept in full, the item keeps its details and summary.
 
 ## Listening and watching
 

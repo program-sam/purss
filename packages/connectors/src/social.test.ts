@@ -106,7 +106,7 @@ test("a Mastodon handle: WebFinger, then the profile page, then the feed it adve
   assert.equal(c.samples.length, 3);
   assert.match(c.samples[0]!.title, /^We didn’t want to require you/, "untitled posts preview their text");
   assert.equal(c.samples[0]!.publishedAt, "2026-10-19T09:59:05.000Z");
-  assert.equal(c.note, copy.social.mastodonNote);
+  assert.equal(c.note, undefined);
   assert.equal(c.privateWarning, null);
 });
 
@@ -115,7 +115,7 @@ test("a Mastodon profile address pasted directly is recognised from the page, wi
   const d = okDraft(await lookupLink("https://mastodon.social/@Mastodon", { fetch, now: NOW }));
   assert.deepEqual(calls.map((c) => c.url), ["https://mastodon.social/@Mastodon", "https://mastodon.social/@Mastodon.rss"]);
   assert.equal(d.candidates[0]!.origin, copy.social.mastodonAccount);
-  assert.equal(d.candidates[0]!.note, copy.social.mastodonNote);
+  assert.equal(d.candidates[0]!.note, undefined);
 });
 
 test("another fediverse server is labelled generically, with only the limits every such feed shares", async () => {
@@ -125,8 +125,7 @@ test("another fediverse server is labelled generically, with only the limits eve
   const { fetch } = stub(routes);
   const c = okDraft(await lookupLink("@Mastodon@mastodon.social", { fetch, now: NOW })).candidates[0]!;
   assert.equal(c.origin, copy.social.fediverseAccount);
-  assert.equal(c.note, copy.social.fediverseNote);
-  assert.notEqual(c.note, copy.social.mastodonNote, "it makes none of Mastodon's promises about what is left out");
+  assert.equal(c.note, undefined);
 });
 
 test("fediverse failures say what happened, and never fall back to scraping", async () => {
@@ -246,7 +245,7 @@ test("a Bluesky handle resolves through bsky.app to the DID feed, which outlives
     assert.equal(c.samples.length, 3);
     assert.match(c.samples[0]!.title, /^We're seeing 200%/);
     assert.equal(c.samples[0]!.publishedAt, "2026-11-04T04:03:00.000Z", "Bluesky's date format without a weekday is read");
-    assert.equal(c.note, copy.social.blueskyNote);
+    assert.equal(c.note, undefined);
   }
   // A DID needs no redirect; a *.bsky.social host is a handle, not a website.
   let s = stub({ [BSKY_FEED]: fakeResponse(BSKY_FEED, BLUESKY_RSS, "application/xml") });

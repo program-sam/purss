@@ -58,6 +58,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
     // Something sent to the person opens its card, which asks nothing of anyone until they act on it; several sources that stopped working open Home.
     const action = notificationAction(n, () => false);
     if (action && "card" in action) { overlays.open({ kind: "sent-card", id: action.card }); return; }
+    if (action && "path" in action) { nav.goPath(action.path); return; }
     if (action) { nav.go(action.place, action.search); return; }
     const src = n.sourceId && ws.sourceById.get(n.sourceId) ? n.sourceId : null;
     if (src && n.listFilter === "capture-failed") nav.go({ t: "s", id: src }, { capture: "failed" });

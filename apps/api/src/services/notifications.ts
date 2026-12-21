@@ -419,6 +419,11 @@ function captureFailureLink(data: string | null): { listFilter?: "capture-failed
   return d?.filter === "capture-failed" ? { listFilter: "capture-failed", ...(d.basketId ? { basketId: d.basketId } : {}) } : {};
 }
 
+/** The app page a notification opens, when it names one. */
+function pageLink(data: string | null): { page?: "/admin" } {
+  return data && (JSON.parse(data) as { page?: string }).page === "/admin" ? { page: "/admin" } : {};
+}
+
 /** The card a notification that something was sent opens; it stays pinned in the bell while the card is unhandled, seen or not. */
 function sentLink(data: string | null, unhandled: Set<string>): { cardId?: string; pinned?: boolean } {
   const cardId = data ? (JSON.parse(data) as { cardId?: string }).cardId : undefined;
@@ -437,7 +442,7 @@ export function listNotifications(app: App, p: Principal, limit = 50): Notificat
   const unhandled = new Set(rows.some((n) => n.kind === "sent")
     ? app.db.all<{ id: string }>("SELECT id FROM received_cards WHERE account_id = ? AND handled_at IS NULL AND removed_at IS NULL", p.accountId).map((c) => c.id) : []);
   return rows.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, itemId: n.item_id, sourceId: n.source_id, createdAt: n.created_at, read: n.seen_at !== null, quiet: n.quiet === 1,
-    ...captureFailureLink(n.data), ...(n.kind === "sent" ? sentLink(n.data, unhandled) : {}) }));
+    ...captureFailureLink(n.data), ...pageLink(n.data), ...(n.kind === "sent" ? sentLink(n.data, unhandled) : {}) }));
 }
 
 /** Unseen notifications for the bell. Digest frequency does not hide independent notices. */

@@ -82,6 +82,7 @@ export const DISCOVERY_ROUTES = [
   "bridge:mangadex",
   "bridge:vkvideo",
   "bridge:crossref",
+  "bridge:polarsteps",
   "bridge:page",
   // Reading what the page shows or loads when it has no feed.
   /** A list of posts the page itself shows, read from its layout (page-lists.ts). */

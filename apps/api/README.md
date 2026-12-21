@@ -24,7 +24,7 @@ the table of them is in [self-hosting](../../docs/self-hosting.md#configuration)
 
 A maintenance `tick` runs every 15 seconds in the same process: expiring job leases and storage reservations, queuing
 each engine user's sync when it is due (waiting longer after repeated failures), reminders and digests, account
-deletions, outgoing mail, phone notifications, and purging expired codes, tokens and old jobs. The threat model and the controls
+deletions, outgoing mail, phone notifications, telling administrators about a bridged service that stopped working, and purging expired codes, tokens and old jobs. The threat model and the controls
 behind these listeners are in [security](../../docs/security.md).
 
 ## Layout

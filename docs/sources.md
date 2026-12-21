@@ -232,9 +232,9 @@ A bare domain stays a website, because a custom-domain Bluesky handle looks like
   account* otherwise.
 - **Bluesky.** `https://bsky.app/profile/<handle>/rss`, which redirects to the account's DID
   form, so the followed address survives a handle change. The title is the display name.
-- **What the preview says.** Public posts only; boosts, reposts and replies are not in the
+- **What arrives.** Public posts only; boosts, reposts and replies are not in the
   feed; a post deleted upstream stays in PURSS as it was fetched. Posts have no titles, so
-  the start of the text stands in.
+  the start of the text stands in. The preview carries no note about any of this.
 - **Refusals**, each with its own message: an unknown account, a server that knows the account
   but links no profile, a profile that advertises no feed (GoToSocial publishes one only when
   the account's own settings turn it on), a Bluesky account hidden from signed-out people (403), Bluesky custom
@@ -288,6 +288,7 @@ stable ids. FreshRSS stays the only thing that polls.
 | MangaDex | A title's latest chapters (`mangadex.org/title/<uuid>/…`), in every language the title has, each marked in its title (`[en]`); a chapter that only links to another site is left out | The title's uuid |
 | VK Video | A channel (`vkvideo.ru/@name`, `vk.com/video/@name`) | The handle without the `@`, in lower case |
 | Crossref | A journal's registered articles ([Journals and Crossref](#journals-and-crossref)) | The ISSN without its hyphen |
+| Polarsteps | A traveller's public trips, step by step ([Polarsteps](#polarsteps)) | The username, in lower case |
 | Page lists | A list of posts read from a page that has no feed ([Page lists](#page-lists)); no pasted address names one, only the detector makes one | The page's address and recipe, encoded |
 
 Patreon, GoComics and The Far Side were tried and left out: they refuse datacenter addresses.
@@ -295,7 +296,7 @@ Patreon, GoComics and The Far Side were tried and left out: they refuse datacent
 Facebook, Threads, X and TikTok are not bridged: they need a session. A service enters the
 list of bridged services only when its bridge returns real recent items for popular accounts from both a
 home and a datacenter address without credentials. A bridge can stop working when a service
-changes its site, and the preview says so.
+changes its site; the administrators are told, and see it on the Service health page ([The failure log](#the-failure-log)).
 
 ### Identity and signed addresses
 
@@ -338,7 +339,14 @@ fetches it (RSS-Bridge, or Crossref's API), and the router asks the backends of 
   source or is left out on purpose is a failure (`no_ids`).
 - **Bounds.** At most four backend fetches at once (64 more may wait, then `503`), one per
   source at a time with concurrent requests sharing it, 50 items per answer, 256 KiB per
-  item, good answers reused for ten minutes (24 MiB in all, least recently used dropped first).
+  item, good answers reused for the service's own interval (24 MiB in all, least recently used dropped first).
+- **How often a site is asked.** However often the engine polls, one source is fetched from its service once an
+  hour, Instagram's once in two hours (its widget shows six posts) and Polarsteps' once in three
+  (`refreshMinutes` in `bridges.ts`); in between the router repeats the last good answer. Each source has its own time in
+  that interval, from a hash of its service and key, so a service's sources are asked one after another across it rather
+  than together; a source is asked again when its time comes round at least half an interval after its last good answer
+  (`refreshDue` in `router.ts`). A good answer dropped for the byte budget, a restart of egress, or a failure's back-off can
+  ask sooner.
 - **Failure.** After a failed fetch the source is left alone for five minutes, doubling to an hour,
   and meanwhile the last good answer is repeated, or `503` with `Retry-After`. A failure is
   never an empty `200`. A real empty feed is `200`, except for a service whose backend answers
@@ -370,7 +378,10 @@ Two administrator-only records, neither tied to an account:
   subdomain, no account.
 
 The administrator's Service health page reads both: per bridged service the last seven days'
-success rate, and the keys currently failing and since when. FreshRSS's own per-feed errors are not
+success rate, and the keys currently failing and since when. A service is **stopped working** when it
+had a good answer in the log and every backend answer since, at least three over six hours, failed;
+`brokenSince` is the first of those failures. The API asks for the summary every ten minutes and tells
+each administrator once per breakage (a notification and, with outgoing email, an email). FreshRSS's own per-feed errors are not
 read, so a source whose fetches fail inside the engine looks quiet after the usual quiet period; for a
 bridged source the administrator sees the failure at once in the log.
 
@@ -394,7 +405,7 @@ which could go; they are never shown to anyone else.
 | `journal-platform` · `journal-issn` · `journal-ojs` | a journal's feed on its publisher's platform, one a publisher makes from an ISSN, an Open Journal Systems journal's announcements |
 | `wikidata` · `crossref` | what the registry fallback or Crossref added |
 | `youtube` · `fediverse` · `bluesky` | a YouTube channel or playlist, a fediverse account, a Bluesky account |
-| `bridge:<service>` | a bridged source, one id per bridged service (`telegram`, `bandcamp`, `soundcloud`, `twitch`, `mixcloud`, `rutube`, `applemusic`, `instagram`, `mangadex`, `vkvideo`, `crossref`, `page`) |
+| `bridge:<service>` | a bridged source, one id per bridged service (`telegram`, `bandcamp`, `soundcloud`, `twitch`, `mixcloud`, `rutube`, `applemusic`, `instagram`, `mangadex`, `vkvideo`, `crossref`, `polarsteps`, `page`) |
 | `page-list` | a list of posts the page itself shows |
 | `script-feed` · `script-page` | a feed a script names, a list on a page a script names |
 | `markup-feed` · `linked-page` | a feed address written in the page's own markup (not as a feed link), a list on a page the page itself links to, read along with its scripts |
@@ -556,10 +567,9 @@ RSS-Bridge's XPathBridge reads the page. No script of the page ever runs.
   only if the router read posts from it just now. The previews are the lookup's own allowance of three, apart
   from the request cap (a site whose usual addresses all redirect has used that up by then); each waits at most 25 s,
   none starts with less than 8 s of the lookup's time left, and the lookup's deadline stops them and says it took too long.
-  Each list says plainly that PURSS reads it from the way the page is laid out; that it holds only the posts the page
-  lists now, never older ones; that a post whose date isn't on the page is dated when PURSS first sees it; that it can
-  stop working when the site changes its page; and why PURSS chose it, and what it doubts (words for the detector's reason
-  codes, in the translation files).
+  Each list says why PURSS chose it, and what it doubts (words for the detector's reason codes, in the translation
+  files). A list holds only the posts the page lists now, never older ones, and a post whose date isn't on the page is
+  dated when PURSS first sees it.
 - **The source.** `bridge:page/<key>`. The key is a compact JSON, `{"u": page address, "i": item, "t": title, "l": link,
   "d": date (when there is one), "e": 1 (when the page needs its character set repaired)}`, in that order, deflated (raw) and
   written in base64url: at most 380 characters, and the same recipe is always the same key. Over the detector's saved pages the
@@ -616,6 +626,28 @@ accounts that switched off embedding cannot be followed.
   never shown (`copyOnlyPicture`): lists, cards and the reader show a kept picture or nothing, so a
   post nobody kept has no picture there. A kept post shows its stored pictures as a
   slideshow, with Instagram's embed one press away.
+
+## Polarsteps
+
+Polarsteps publishes no feed. Its web app reads a traveller's public profile from Polarsteps' API, which answers anyone
+without an account, and the router's own Polarsteps backend asks for the same answer (`apps/egress/src/bridge/polarsteps.ts`),
+so it runs on every installation, with or without RSS-Bridge.
+
+- **Following.** A traveller's page (`polarsteps.com/<name>`), one of their trips or one of its steps names the traveller,
+  and the source is all their public trips: a new trip shows up without following again. `bridge:polarsteps/<name>`, the
+  username in lower case (Polarsteps ignores case); its page address, and what an OPML export writes, is the traveller's page.
+- **Items.** One per step, the 50 newest across the trips: the step's title (its place when it has none), its first
+  photo as Polarsteps' own thumbnail (a video's still) and its place, dated when the step was made. The story told in a
+  step is never fetched or copied: the profile carries only whether there is one, and the step is read on Polarsteps,
+  which keeps its views. The item's link is the step's page and its GUID `polarsteps:step/<number>`.
+- **In the reader.** The item's button is **Open on Polarsteps**, shown as the main action because the item is short. A step's
+  page is only the site's script, so keeping a step makes no readable copy of it, as for a post (`polarstepsStepPage`).
+- **What's left out.** Trips shared only with followers need a sign-in and trips shared by a private link need that
+  link's secret; neither is included. A traveller without public trips is an empty source.
+- **The request.** `GET https://api.polarsteps.com/users/byusername/<name>`, one traveller at a time across the
+  installation, a second apart; [egress](../apps/egress/README.md#polarsteps-backend) has the limits and the API
+  version it sends. Polarsteps' terms of use forbid automated collection, so this reads only what a person asked to
+  follow, one traveller per request, and never lists or suggests travellers.
 
 ## Journals and Crossref
 
@@ -702,8 +734,8 @@ bridge router and not RSS-Bridge).
   named after the journal, or "ISSN 1534-8687" for one without works. A `404` from Crossref is
   `http_404`, a failure.
 
-The preview's note says that Crossref can arrive a few days after the publisher's own feed and that
-some publishers send no abstracts.
+Crossref can arrive a few days after the publisher's own feed, and some publishers send no abstracts; the
+preview carries no note about it.
 
 ## Registry fallbacks
 

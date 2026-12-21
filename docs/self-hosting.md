@@ -344,7 +344,13 @@ set up, outgoing email. Three more sections show how well following works:
   rate (an empty feed counts as a success). Below that it lists the sources failing now: what failed,
   since when and when each last worked. The numbers come from the egress service's log of bridge
   requests, which keeps 30 days and is not tied to any account; if egress doesn't answer, the section
-  says so. A server without the bridge says that instead.
+  says so. A server without the bridge says that instead. A service that worked and whose every source
+  has failed for six hours is marked as stopped working, with since when, and every administrator gets one
+  notification, which opens this page, and one email (when outgoing email is set up). The email says which server, since
+  when, how the service is fetched (the RSS-Bridge bridge or the API), its last 7 days, and up to ten failing sources, each
+  with what failed and the router's outcome word, since when, how many tries and when it last worked, and its page. It works again with
+  its next good answer; if it breaks again later, that is told again. The people who follow its sources
+  aren't told.
 - **Sites people couldn't follow** lists the sites most often pasted without success over the last 30
   days, with the reason (no feed found, can't be followed, couldn't be reached, took too long). Only the
   site is counted (`bandcamp.com`, never the page, a creator's subdomain or who looked), kept 180 days.

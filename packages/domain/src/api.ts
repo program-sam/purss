@@ -574,7 +574,9 @@ export type NotificationDTO = { id: string; kind: "arrivals" | "source" | "remin
   pinned?: boolean;
   /** open the list with `capture: "failed"` (the items whose text couldn't be saved): the source's, or the basket's when `basketId` is set (kept links have no source of their own). */
   listFilter?: "capture-failed";
-  basketId?: string };
+  basketId?: string;
+  /** An app page it opens instead ("/admin": a bridged service stopped working). */
+  page?: "/admin" };
 export type ReminderDTO = { id: string; itemId: string; title: string; sourceTitle: string; basketName: string; keptAt: string; captureLabel: string };
 export const reminderActionSchema = z.object({ action: z.enum(["hide", "snooze"]) });
 export const discoverDismissSchema = z.object({ key: z.string().min(1).max(2048) });
@@ -645,6 +647,8 @@ export type BridgeServiceHealth = {
   cachedAnswers: number;
   /** Whole percent of attempts that were ok or empty; 100 only when none failed; null with no attempts. */
   successPercent: number | null;
+  /** When the service stopped working: every source asked for hours has failed since this time. Null while it works. */
+  brokenSince: string | null;
 };
 /** A bridged source whose latest attempt failed. */
 export type BridgeFailingSource = {

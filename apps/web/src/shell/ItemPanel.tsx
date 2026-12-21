@@ -11,7 +11,7 @@ import { LoadingBlocks } from "../components/Loading.tsx";
 import { Art, NewTab, Progress, useFace, videoLink } from "../components/item-bits.tsx";
 import { VideoEmbed } from "../components/VideoEmbed.tsx";
 import { PictureSlideshow } from "../components/PictureSlideshow.tsx";
-import { embedFor } from "../lib/embeds.ts";
+import { embedFor, readOn } from "../lib/embeds.ts";
 import { RenameTitle } from "./RenameTitle.tsx";
 import { ACTIVE_STATES, KIND_LABELS, workflowLabel } from "../lib/constants.ts";
 import { statusButton } from "../lib/status-label.ts";
@@ -104,6 +104,7 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
   const media = isTimeBased(item.kind);
   // A video page plays here in its platform's own player; a publisher's file plays in PURSS's player instead (MediaSection).
   const embed = item.media ? null : embedFor(item.url);
+  const site = embed || item.media ? null : readOn(item.url);
   // An episode's cover stands above it, on a blurred copy of itself: its own, or the show's art when it has none or it fails to load.
   const [coversBroken, setCoversBroken] = useState<readonly string[]>([]);
   const cover = bannerCovers(item, source?.iconUrl).find((c) => !coversBroken.includes(c.src));
@@ -301,14 +302,11 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
           <button type="button" className={`mbtn${kept ? " kept-on" : ""}`} aria-haspopup="menu" onClick={(e) => menus.openKeep(item, e.currentTarget)}>
             <Icon name="bookmark" />{kept ? <><span className="kin">{t.keptInLabel}</span><span className="k" dir="auto">{keptName}</span></> : app.words.keep}<Icon name="chev" size="sm" />
           </button>
-          {href ? <a className={`mbtn${item.media || detail?.captures.some((c) => c.level === "fulltext" || c.level === "browser") || html && html.length > 1500 ? "" : " go"}`} href={href} target="_blank" rel="noopener noreferrer" data-inapp="">{embed ? t.openOn(embed.platform) : offered?.of === "show" ? app.words.openTheShowSWebsite : video && play ? play.label : app.words.openOriginal}{originalHere ? null : <NewTab />}<Icon name="ext" size="sm" /></a> : null}
+          {href ? <a className={`mbtn${item.media || detail?.captures.some((c) => c.level === "fulltext" || c.level === "browser") || html && html.length > 1500 ? "" : " go"}`} href={href} target="_blank" rel="noopener noreferrer" data-inapp="">{embed ? t.openOn(embed.platform) : site ? t.openOn(site) : offered?.of === "show" ? app.words.openTheShowSWebsite : video && play ? play.label : app.words.openOriginal}{originalHere ? null : <NewTab />}<Icon name="ext" size="sm" /></a> : null}
         </div>
         {kept ? <ItemReminder itemId={item.id} /> : null}
         {markPending ? <p className="fine p-pend" role="status"><Icon name="clock" size="sm" />{t.notSent}</p> : null}
         {!html && !loading && excerpt ? <p className="p-ex" dir="auto" data-inapp="">{splitLinks(excerpt).map((p, i) => (p.href ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer nofollow">{p.text}</a> : <Fragment key={i}>{p.text}</Fragment>))}</p> : null}
-        {!loading && !fromDevice && (detail?.contentOmitted || summaryOnly) ? (
-          <p className="p-warn p-sum" role="note"><Icon name="info" /><span>{t.summaryOnly}</span></p>
-        ) : null}
         {item.curatorNote ? <p className="p-quote"><b>{t.from(face.curator ?? t.curatorFallback)}</b>{item.curatorNote}</p> : null}
         {source?.health === "login" ? <p className="p-warn"><Icon name="key" /><span>{app.words.fullTextNeedsALoginTitles}</span></p> : null}
         {media ? null : <Progress value={item.progress} />}

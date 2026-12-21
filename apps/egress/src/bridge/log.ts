@@ -29,6 +29,8 @@ export type ServiceSummary = {
   empty: number;
   failed: number;
   cachedAnswers: number;
+  /** When the service stopped working (see BROKEN_AFTER_MS); null while it works. */
+  brokenSince: string | null;
 };
 
 export type FailingKey = { service: string; key: string; outcome: string; phase: string; failingSince: string; lastOkAt: string | null; attempts: number };
@@ -38,6 +40,12 @@ export type BridgeLogSummary = { days: number; services: ServiceSummary[]; faili
 const KEEP_MS = 30 * 86_400_000;
 const MAX_ROWS = 200_000;
 const PRUNE_EVERY = 500;
+/**
+ * A service that worked has stopped working when every backend answer for any of its sources has failed for this long,
+ * at least BROKEN_FAILURES times. It works again with its next good answer.
+ */
+export const BROKEN_AFTER_MS = 6 * 3_600_000;
+const BROKEN_FAILURES = 3;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS bridge_fetches (
@@ -100,7 +108,7 @@ export class BridgeLog {
          SUM(cached = 0 AND outcome NOT IN ('ok', 'empty')) AS failed,
          SUM(cached = 1) AS cachedAnswers
        FROM bridge_fetches WHERE at >= ? GROUP BY service ORDER BY service`,
-    ).all(since) as ServiceSummary[];
+    ).all(since) as Omit<ServiceSummary, "brokenSince">[];
 
     const latest = this.db.prepare(
       `SELECT f.service, f.key, f.outcome, f.phase FROM bridge_fetches f
@@ -118,6 +126,18 @@ export class BridgeLog {
       failing.push({ service: row.service, key: row.key, outcome: row.outcome, phase: row.phase, failingSince: iso(streak.since)!, lastOkAt: iso(lastOk.at), attempts: streak.n });
     }
     failing.sort((a, b) => a.failingSince.localeCompare(b.failingSince));
-    return { days, services, failing: failing.slice(0, 200) };
+    return { days, services: services.map((s) => ({ ...s, brokenSince: this.brokenSince(s.service) })), failing: failing.slice(0, 200) };
+  }
+
+  /** When the service stopped working: its first failed backend answer after its last good one, when that is long enough ago. */
+  brokenSince(service: string): string | null {
+    const lastOk = this.db.prepare(
+      "SELECT MAX(at) AS at FROM bridge_fetches WHERE service = ? AND cached = 0 AND outcome IN ('ok', 'empty')",
+    ).get(service) as { at: number | null };
+    if (lastOk.at === null || this.#now() - lastOk.at < BROKEN_AFTER_MS) return null; // never worked in the log, or worked lately
+    const since = this.db.prepare(
+      "SELECT MIN(at) AS at, COUNT(*) AS n FROM bridge_fetches WHERE service = ? AND cached = 0 AND at > ?",
+    ).get(service, lastOk.at) as { at: number | null; n: number };
+    return since.at !== null && since.n >= BROKEN_FAILURES && this.#now() - since.at >= BROKEN_AFTER_MS ? iso(since.at) : null;
   }
 }

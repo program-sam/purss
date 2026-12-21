@@ -78,6 +78,7 @@ function bridgeServices(rows: unknown): BridgeServiceHealth[] {
     return {
       id, name: bridgeService(id)?.name ?? id, attempts, ok, empty, failed: count(r?.failed), cachedAnswers: count(r?.cachedAnswers),
       successPercent: attempts ? successPercent(ok + empty, attempts, count(r?.failed)) : null,
+      brokenSince: isoOrNull(r?.brokenSince),
     };
   });
 }
@@ -104,7 +105,7 @@ function bridgeFailing(rows: unknown): BridgeFailingSource[] {
 }
 
 /** The bridge's last week from the egress service's log; null when this server runs no bridge. */
-async function bridgeHealth(app: App): Promise<AdminBridgeHealth | null> {
+export async function bridgeHealth(app: App): Promise<AdminBridgeHealth | null> {
   if (!app.config.bridgeUrl) return null;
   const unavailable: AdminBridgeHealth = { status: "unavailable", days: BRIDGE_DAYS, services: [], failing: [] };
   try {

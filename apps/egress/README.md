@@ -132,8 +132,8 @@ engine this address for a feed that link lookup found larger than 4 MiB or with 
 
 ## Bridge router
 
-Turns the public pages of a few services without feeds into feeds through RSS-Bridge, and a journal's
-registered articles into a feed through Crossref's API. The list of services, their key patterns and
+Turns the public pages of a few services without feeds into feeds through RSS-Bridge, a journal's
+registered articles into a feed through Crossref's API, and a traveller's public trips into a feed through Polarsteps' API. The list of services, their key patterns and
 post-id rules is `packages/connectors/src/bridges.ts`; [Sources](../../docs/sources.md#source-bridges) describes
 what a bridged source is and how one is followed.
 
@@ -146,13 +146,15 @@ what a bridged source is and how one is followed.
 - The router listens whenever the bridge key exists, which the installer and `npm run dev` create on every
   installation. With `EGRESS_BRIDGE_BACKEND` set (RSS-Bridge's `http://ip:port`) the key is required, and a
   missing file stops egress from starting. Without it the router still runs and serves only the services whose
-  backend it has (Crossref).
+  backend it has (Crossref and Polarsteps).
 - FreshRSS reaches it as `feed-bridge.internal:8945` (`EGRESS_BRIDGE_ALIAS`), an internal
   destination of the proxy registered automatically; the API calls it directly.
-- Each service names the kind of backend that fetches it (`rss-bridge` or `crossref`), and the
+- Each service names the kind of backend that fetches it (`rss-bridge`, `crossref` or `polarsteps`), and the
   router asks the backends of that kind in order. Fetching is bounded: at most four fetches at once
   (64 more may wait, then `503`), one per source at a time with concurrent requests sharing it, good answers
-  reused for ten minutes (24 MiB of them at most, least recently used dropped first), and after a failure a
+  reused for the service's own interval (`refreshMinutes`: an hour, Instagram two, Polarsteps three; 24 MiB of them at most,
+  least recently used dropped first), each source at its own time in that interval so a service's sources are spread
+  across it (`refreshDue`), so the engine's polling never sets how often a site is asked, and after a failure a
   back-off (5 minutes, doubling to an hour) during which the last good answer, or the failure, is repeated.
   A failure with nothing good to repeat is `503` with `Retry-After`, never an empty feed; a real empty feed
   is `200`, except for a service whose backend answers empty when it misread the page (Instagram, and page
@@ -205,6 +207,23 @@ service's key is the journal's ISSN without its hyphen.
   Cover Image, Masthead, Editorial Board, Table of Contents) is dropped, and a `404` from Crossref (an ISSN it does not
   know) is `http_404`, a failure, never an empty feed.
 
+### Polarsteps backend
+
+A traveller's newest steps from the public profile polarsteps.com's own web app reads (`src/bridge/polarsteps.ts`). The
+service's key is the traveller's username in lower case.
+
+- Request: `GET https://api.polarsteps.com/users/byusername/<name>` with `Polarsteps-Api-Version: 69`, the version the
+  web app sends, made in process with `safeFetch`: a constant origin, the name the only variable part and already checked
+  against the key pattern, no redirect followed, 30 seconds and 8 MiB at most. The API answers an unversioned or outdated
+  request with a plain `404`, so a Polarsteps change of minimum version shows as every traveller failing with `http_404`
+  at once, and the version here needs updating.
+- One request at a time across all travellers, at least a second apart. After a `429` or `503` nothing is asked for any
+  traveller until the `Retry-After` given has passed (at least five minutes, at most a day), answering `429` meanwhile.
+- The JSON becomes RSS in `packages/connectors/src/polarsteps.ts` (a pure function): the 50 newest steps across the
+  traveller's public trips, each with its title, its first photo (Polarsteps' own thumbnail) and its place, never the
+  story told in it, linked to the step on polarsteps.com. The GUID is `polarsteps:step/<step number>`. A traveller
+  without public trips is an empty feed; a `404` (an unknown name) is `http_404`, a failure.
+
 ## Control listener
 
 Bound to loopback or one private address (`EGRESS_CONTROL_HOST`), `Authorization: Bearer <service token>`
@@ -214,7 +233,7 @@ address it is bound to, each with its port (browser DNS-rebinding guard).
 | Route | Purpose |
 | --- | --- |
 | `GET /status` | `{status, blockedLastHour, allowedLastHour}` |
-| `GET /bridge/summary?days=7` | per bridged service: backend attempts, ok, empty, failed and cached answers; the sources currently failing (404 when the router does not run) |
+| `GET /bridge/summary?days=7` | per bridged service: backend attempts, ok, empty, failed and cached answers, and since when it stopped working (`brokenSince`, null while it works); the sources currently failing (404 when the router does not run) |
 
 ## Configuration
 
