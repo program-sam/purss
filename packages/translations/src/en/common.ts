@@ -57,4 +57,19 @@ export const common = {
     unencryptedRefused: "This address isn't encrypted (http). Use https://, or an address on this device or your local network.",
     unencryptedNote: "This address isn't encrypted (http), so anyone on your network can read what is sent. Use it only on a network you trust.",
   },
+  /** What failed when the bridge asked a service, from the bridge's outcome word (Service health, and the administrators' email). */
+  bridgeFailure: {
+    timeout: "The service took too long to answer.",
+    unreachable: "The bridge couldn't reach the service.",
+    tooLarge: "The answer was too big to use.",
+    parseError: "The answer couldn't be read.",
+    noIds: "Its posts had no usable address.",
+    noPosts: "The answer had no posts, which for this service means its page couldn't be read.",
+    unknown: "It failed, and no more is known.",
+    notFound: "The service says that page doesn't exist.",
+    refused: "The service refused the request.",
+    limiting: "The service is limiting requests.",
+    serverError: (status: string) => `The bridge or the service had an error (${status}).`,
+    otherError: (status: string) => `The service answered with error ${status}.`,
+  },
 };

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { bridgeFailureText } from "@purss/domain";
 import type { AdminBridgeHealth, AdminHealth, DiscoveryMissDTO, DiscoveryRouteStatDTO, DiscoveryRoutesDTO } from "@purss/domain";
 import { app } from "@purss/translations/app";
 import { Button, Icon } from "@purss/ui";
@@ -8,7 +9,7 @@ import { dateTime, formatCount, plural, timeAgo } from "../../lib/format.ts";
 import { platform } from "../../platform/index.ts";
 import { adminHealthQuery } from "../shared/api.ts";
 import { Facts, Loading, LoadFailed } from "../shared/bits.tsx";
-import { bridgeFailureText, bytesOrUnknown, durationLabel, engineLabel, keptLabel, missLabel, rateLabel } from "./admin-model.ts";
+import { bytesOrUnknown, durationLabel, engineLabel, keptLabel, missLabel, rateLabel } from "./admin-model.ts";
 
 const t = app.admin.adminHealth;
 

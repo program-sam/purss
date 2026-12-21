@@ -224,12 +224,41 @@ ${m.more > 0 ? `<tr><td style="padding:0 4px 16px;font-size:14px;color:${SKY.ink
   return { to, subject: m.subject, text, html };
 }
 
-/** To an administrator: a bridged service stopped working. The link opens Administration, on Service health. */
-export function serviceBrokenMail(to: string, opts: { service: string; since: string; link: string }): Message {
-  return compose(to, server.api.notifications.serviceBroken(opts.service), [
-    server.api.mailTemplates.serviceBrokenBody(opts.service, opts.since),
-    { href: opts.link, label: server.api.mailTemplates.serviceBrokenButton },
-  ]);
+/** What an administrator needs to look into a bridged service that stopped working. Times are UTC ("2026-12-21 14:05 UTC"). */
+export type ServiceBrokenMail = {
+  service: string;
+  /** Which server: its host. */
+  host: string;
+  since: string;
+  checkedAt: string;
+  /** What fetches it, in words ("RSS-Bridge (InstagramBridge)"). */
+  backend: string;
+  stats: { days: number; attempts: number; ok: number; empty: number; failed: number; successPercent: number | null };
+  /** The failing sources, longest failing first, at most a few; `more` counts the rest. `page` is the source's public page, when known. */
+  sources: { key: string; what: string; outcome: string; since: string; tries: number; lastWorked: string | null; page: string | null }[];
+  more: number;
+  /** Administration, on Service health. */
+  link: string;
+};
+
+/** To an administrator: a bridged service stopped working, with what was seen, so the cause can be looked for from the email alone. */
+export function serviceBrokenMail(to: string, m: ServiceBrokenMail): Message {
+  const w = server.api.mailTemplates;
+  const total = m.sources.length + m.more;
+  const parts: Part[] = [
+    w.serviceBrokenBody(m.service, m.host, m.since),
+    w.serviceBrokenBackend(m.backend),
+    w.serviceBrokenStats(m.stats.days, m.stats.attempts, m.stats.ok, m.stats.empty, m.stats.failed, m.stats.successPercent === null ? "–" : `${m.stats.successPercent}%`),
+  ];
+  if (total) parts.push(w.serviceBrokenSources(total));
+  for (const s of m.sources) {
+    parts.push(w.serviceBrokenSource(s.key, s.what, s.outcome, s.since, s.tries, s.lastWorked ?? w.serviceBrokenNotLately));
+    if (s.page) parts.push(s.page);
+  }
+  if (m.more) parts.push(w.serviceBrokenMore(m.more));
+  parts.push(w.serviceBrokenChecked(m.checkedAt));
+  parts.push({ href: m.link, label: w.serviceBrokenButton });
+  return compose(to, server.api.notifications.serviceBroken(m.service), parts);
 }
 
 export function testMail(to: string, opts: { origin: string }): Message {

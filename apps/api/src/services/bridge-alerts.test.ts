@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { appUrl } from "@purss/domain";
+import { appUrl, bridgeFailureText } from "@purss/domain";
+import { listNotifications } from "./notifications.ts";
 import { server as copy } from "@purss/translations/server";
 import { makeOwner, makeTestApp } from "../testing.ts";
 import { checkMail, settleMail, useTransport } from "../mail/mailer.ts";
@@ -11,7 +12,9 @@ import { checkBridgeBreakages } from "./bridge-alerts.ts";
 const HOUR = 3_600_000;
 
 test("administrators get one notification and one email per bridged service that stops working; followers and other accounts get none", async (t) => {
-  const summary = { days: 7, failing: [] as unknown[], services: [
+  const failing = (n: number) => Array.from({ length: n }, (_, i) => ({ service: "instagram", key: `account${i}`, outcome: i ? "timeout" : "http_404", phase: "backend",
+    failingSince: "2026-12-20T08:00:00.000Z", lastOkAt: i % 2 ? null : "2026-12-20T07:00:00.000Z", attempts: 7 }));
+  const summary = { days: 7, failing: [...failing(12), { service: "telegram", key: "durov", outcome: "timeout", phase: "backend", failingSince: "2026-12-20T09:00:00.000Z", lastOkAt: null, attempts: 1 }], services: [
     { service: "instagram", attempts: 40, ok: 30, empty: 0, failed: 10, cachedAnswers: 0, brokenSince: "2026-12-20T08:00:00.000Z" as string | null },
     { service: "telegram", attempts: 40, ok: 40, empty: 0, failed: 0, cachedAnswers: 0, brokenSince: null },
   ] };
@@ -44,7 +47,22 @@ test("administrators get one notification and one email per bridged service that
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.to, adminEmail);
   assert.equal(sent[0]!.subject, "Instagram stopped working");
-  assert.ok(sent[0]!.text.includes("since 2026-12-20 08:00 UTC") && sent[0]!.text.includes(`https://news.example.org${appUrl("/admin")}`), sent[0]!.text);
+  const text = sent[0]!.text;
+  for (const line of [
+    "Every Instagram source news.example.org asked has failed since 2026-12-20 08:00 UTC.",
+    "Fetched through RSS-Bridge (InstagramBridge).",
+    "Last 7 days: 40 requests, 30 OK, 0 empty, 10 failed (",
+    "Failing sources (12):",
+    `account0: ${bridgeFailureText("http_404")} [http_404] Failing since 2026-12-20 08:00 UTC, 7 tries. Last worked 2026-12-20 07:00 UTC.`,
+    `account1: ${bridgeFailureText("timeout")} [timeout] Failing since 2026-12-20 08:00 UTC, 7 tries. Last worked not in the last 30 days.`,
+    "https://www.instagram.com/account0/",
+    "2 more on Service health.",
+    "Checked 2026-12-20 15:00 UTC.",
+    `https://news.example.org${appUrl("/admin")}`,
+  ]) assert.ok(text.includes(line), `${line}\n---\n${text}`);
+  assert.ok(!text.includes("account10") && !text.includes("durov"), "ten sources at most, and only the broken service's");
+  const [listed] = listNotifications(app, admin);
+  assert.equal(listed!.page, "/admin", "the notification opens Administration");
 
   assert.equal(await checkBridgeBreakages(app, t0 + 60_000), 0);
   assert.equal(asked, 1, "the egress service is asked at most every ten minutes");

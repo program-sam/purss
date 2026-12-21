@@ -22,25 +22,6 @@ export function bytesOrUnknown(n: number | null): string {
 export const ENGINE_LABEL: Record<string, string> = copy.engine;
 export const engineLabel = (status: string): string => ENGINE_LABEL[status] ?? status;
 
-/** What a bridged source's failure means, in a sentence: the router's word for it (`timeout`, `http_503`…) turned into plain language. */
-export function bridgeFailureText(outcome: string): string {
-  switch (outcome) {
-    case "timeout": return copy.bridgeFailure.timeout;
-    case "unreachable": return copy.bridgeFailure.unreachable;
-    case "too_large": return copy.bridgeFailure.tooLarge;
-    case "parse_error": return copy.bridgeFailure.parseError;
-    case "no_ids": return copy.bridgeFailure.noIds;
-    case "no_posts": return copy.bridgeFailure.noPosts;
-  }
-  const status = /^http_(\d{3})$/.exec(outcome)?.[1];
-  if (!status) return copy.bridgeFailure.unknown;
-  if (status === "404") return copy.bridgeFailure.notFound;
-  if (status === "401" || status === "403") return copy.bridgeFailure.refused;
-  if (status === "429") return copy.bridgeFailure.limiting;
-  if (status.startsWith("5")) return copy.bridgeFailure.serverError(status);
-  return copy.bridgeFailure.otherError(status);
-}
-
 /** Why a lookup of a site failed, as a short label. */
 export const MISS_LABEL: Record<string, string> = copy.miss;
 export const missLabel = (reason: string): string => MISS_LABEL[reason] ?? reason;

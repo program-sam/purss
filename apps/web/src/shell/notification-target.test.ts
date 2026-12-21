@@ -19,6 +19,10 @@ test("any other notification goes to its source and item, as before, and only to
   assert.equal(notificationAction(note({}), has), null);
 });
 
+test("a notification that names an app page opens it, from an alert as from the bell", () => {
+  assert.deepEqual(notificationAction(note({ kind: "system", page: "/admin" }), has), { path: "/admin" });
+});
+
 test("an alert for something sent says who and what only with previews on, and otherwise only that something was sent", () => {
   const sent = { kind: "sent", title: "Ann sent you an article", body: "Tidal flats and sediment" } as const;
   assert.deepEqual(alertText(sent, true), { title: "Ann sent you an article", body: "Tidal flats and sediment" });

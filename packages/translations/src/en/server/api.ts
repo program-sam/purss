@@ -126,7 +126,19 @@ export default {
       tooManyAttempts: "Too many attempts. Please wait a few minutes and try again.",
     },
     mailTemplates: {
-      serviceBrokenBody: (service: string, since: string) => `Every ${service} source this server asked has failed since ${since}.`,
+      serviceBrokenBody: (service: string, host: string, since: string) => `Every ${service} source ${host} asked has failed since ${since}.`,
+      serviceBrokenBackend: (backend: string) => `Fetched through ${backend}.`,
+      serviceBrokenStats: (days: number, attempts: number, ok: number, empty: number, failed: number, success: string) =>
+        `Last ${days} days: ${attempts} requests, ${ok} OK, ${empty} empty, ${failed} failed (${success} success).`,
+      serviceBrokenSources: (count: number) => `Failing sources (${count}):`,
+      serviceBrokenSource: (key: string, what: string, outcome: string, since: string, tries: number, lastWorked: string) =>
+        `${key}: ${what} [${outcome}] Failing since ${since}, ${tries} ${tries === 1 ? "try" : "tries"}. Last worked ${lastWorked}.`,
+      serviceBrokenNotLately: "not in the last 30 days",
+      serviceBrokenMore: (count: number) => `${count} more on Service health.`,
+      serviceBrokenChecked: (at: string) => `Checked ${at}.`,
+      serviceBrokenRssBridge: (bridge: string) => `RSS-Bridge (${bridge})`,
+      serviceBrokenCrossref: "the Crossref API",
+      serviceBrokenPolarsteps: "the Polarsteps API",
       serviceBrokenButton: "Open Service health",
       invitationSubject: (name: string) => `You're invited to ${name}`,
       invitationIntro: (name: string, host: string) => `You've been invited to create an account on ${name} at ${host}: a private place to follow websites, feeds and channels and keep what matters to you.`,
