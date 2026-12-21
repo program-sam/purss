@@ -67,9 +67,6 @@ export const sources = {
         mastodonAccount: "Mastodon account",
         fediverseAccount: "Fediverse account",
         blueskyAccount: "Bluesky account",
-        mastodonNote: "Public posts only, the latest 20 at each check. Boosts and replies aren't included. A post its author deletes stays in your PURSS.",
-        fediverseNote: "Public posts only, as this server publishes them. A post its author deletes stays in your PURSS.",
-        blueskyNote: "Public posts only, the most recent ones at each check. Reposts and replies aren't included. A post its author deletes stays in your PURSS.",
       },
       readable: {
         cancelled: "The capture was cancelled.",
@@ -127,7 +124,6 @@ export const sources = {
       },
       polarsteps: {
         description: (username: string) => `Steps of ${username}'s public trips on Polarsteps`,
-        note: "Each step's title, place and first photo, fetched by this server from the traveller's public profile. The story is read on Polarsteps. It can stop working when Polarsteps changes its site.",
       },
       cadence: {
         post: { one: "post", many: "posts" },
@@ -183,7 +179,6 @@ export const sources = {
         notAPage: "That address isn't a web page or a feed (it looks like a file). Paste a website or feed address.",
         wikidataNote: "The site doesn't point to this feed itself; Wikidata, the open knowledge base, lists it as the site's.",
         linkedJournalNote: "Linked from that page.",
-        crossrefNote: "Every article the publisher registers with Crossref, the open registry of scholarly articles. Can arrive a few days after the publisher's own feed, and some publishers send no abstracts.",
         unknownIssn: "Crossref doesn't know a journal with that ISSN. Check the number, or paste the journal's own page.",
         journalNoFeed: (journal: string) => `${journal} has no feed of its own that we could find.`,
         articleInJournal: (journal: string) => `That article is in ${journal}, but its feed can't be found from an article link. Paste the journal's own page instead.`,
@@ -198,7 +193,6 @@ export const sources = {
         blueskyBadHandle: "That isn't a valid Bluesky handle. It looks like name.bsky.social or a web address such as example.com.",
         blueskyNoFeed: "Bluesky didn't send the account's feed just now. Try again in a moment.",
         blueskyUnreadable: "Bluesky sent a feed we couldn't read. Try again later.",
-        bridgeNote: "Fetched by this server from the public page, as the latest posts at each check. It can stop working when the service changes its site.",
         bridgeNoPostsCheck: (service: string, key: string) => `${service} didn't give us the posts of ${key} just now. Check the address, or try again in a few minutes.`,
         bridgeNoPosts: (service: string, key: string) => `${service} didn't give us the posts of ${key} just now. Try again in a few minutes.`,
         bridgeNotRun: "That source comes from a server bridge this installation doesn't run, so it can't be followed here.",
@@ -305,7 +299,6 @@ export const sources = {
         service: "Page lists",
         via: "Posts listed on this page",
         viaNumbered: (n: number) => `Posts listed on this page (list ${n})`,
-        note: "PURSS reads this list from the way the page is laid out. It shows only the posts the page lists now, never older ones, and it can stop working when the site changes its page. A post whose date isn't on the page is dated when PURSS first sees it.",
         unsure: "PURSS isn't sure this is the list you mean, so it isn't chosen for you.",
         because: (reasons: string[]) => `Why this list: ${reasons.join(", ")}.`,
         doubts: (reasons: string[]) => `Doubts: ${reasons.join(", ")}.`,

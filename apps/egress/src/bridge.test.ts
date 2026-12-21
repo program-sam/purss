@@ -103,7 +103,7 @@ test("a real empty feed is 200 with no items", async () => {
   assert.equal(parseFeed(a.body).items.length, 0);
 });
 
-test("good answers are reused for ten minutes; concurrent requests share one backend fetch", async () => {
+test("good answers are reused for the service's own interval, however often the engine asks; concurrent requests share one backend fetch", async () => {
   const backend = new FakeBackend("rss-bridge", ok(telegramAtom("durov", [1])));
   let open!: () => void;
   backend.gate = new Promise((resolve) => { open = resolve; });
@@ -114,15 +114,18 @@ test("good answers are reused for ten minutes; concurrent requests share one bac
   assert.deepEqual((await both).map((a) => a.status), [200, 200]);
   assert.equal(backend.calls, 1);
   backend.gate = null;
-  clock.now += 9 * 60_000;
-  await r.serve("telegram", "durov", s);
+  // The engine asks every quarter of an hour; Telegram is asked once an hour.
+  for (let n = 0; n < 3; n++) {
+    clock.now += 15 * 60_000;
+    await r.serve("telegram", "durov", s);
+  }
   assert.equal(backend.calls, 1, "cached");
-  clock.now += 2 * 60_000;
+  clock.now += 15 * 60_000;
   await r.serve("telegram", "durov", s);
   assert.equal(backend.calls, 2, "expired");
   const summary = log.summary().services[0]!;
   assert.equal(summary.attempts, 2);
-  assert.equal(summary.cachedAnswers, 1);
+  assert.equal(summary.cachedAnswers, 3);
 });
 
 test("a failure is never an empty success: 503 with Retry-After, then back-off that doubles", async () => {
@@ -149,7 +152,7 @@ test("while the backend fails, a source that answered before keeps its last good
   const s = sig("telegram", "durov");
   const good = await r.serve("telegram", "durov", s);
   up = false;
-  clock.now += 11 * 60_000;
+  clock.now += 61 * 60_000;
   const later = await r.serve("telegram", "durov", s);
   assert.equal(later.status, 200);
   assert.equal(later.body, good.body);
@@ -353,7 +356,7 @@ test("an Instagram answer without posts is a misread page: asked again at once, 
   assert.equal(backend.calls, 2);
   assert.equal(parseFeed(first.body).items.length, 1);
 
-  clock.now += 11 * 60_000;
+  clock.now += 121 * 60_000;
   answers = [];
   const again = await r.serve("instagram", "natgeo", s);
   assert.equal(backend.calls, 4, "two tries, both empty");
@@ -576,4 +579,10 @@ test("the running listener serves a page list's longest key", async () => {
     await egress.stop();
     await upstream.close();
   }
+});
+
+test("every bridged service is asked for one source at most once an hour; Instagram and Polarsteps less often", () => {
+  for (const service of BRIDGE_SERVICES) assert.ok(service.refreshMinutes >= 60, service.id);
+  assert.equal(bridgeService("instagram")!.refreshMinutes, 120);
+  assert.equal(bridgeService("polarsteps")!.refreshMinutes, 180);
 });

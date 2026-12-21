@@ -63,7 +63,15 @@ export type BridgeService = {
   keptPictures?(link: URL, html: string): { cover: string | null; more: string[] };
   /** The backend answers with no posts when it couldn't read the page, so an answer without posts is a failure, not an empty source. */
   emptyIsFailure?: boolean;
+  /**
+   * The least time between two fetches of one source from the service: the router answers from its last good answer until then, however
+   * often the engine asks, so a site that reads many requests from one address as abuse isn't asked more than this.
+   */
+  refreshMinutes: number;
 };
+
+/** How often a bridged service is asked for one source, unless it says otherwise: an hour. */
+const HOURLY = 60;
 
 const hostOf = (url: URL): string => url.hostname.toLowerCase().replace(/\.$/, "");
 const segmentsOf = (url: URL): string[] => url.pathname.split("/").filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
@@ -75,6 +83,7 @@ const TELEGRAM_HOSTS = new Set(["t.me", "www.t.me", "telegram.me", "www.telegram
 
 const telegram: BridgeService = {
   id: "telegram",
+  refreshMinutes: HOURLY,
   example: "durov",
   name: "Telegram",
   origin: server.sources.connectors.bridges.telegram,
@@ -112,6 +121,7 @@ const BANDCAMP_RESERVED = new Set(["www", "daily", "blog", "get", "help", "api",
 
 const bandcamp: BridgeService = {
   id: "bandcamp",
+  refreshMinutes: HOURLY,
   example: "nilsfrahm",
   name: "Bandcamp",
   origin: server.sources.connectors.bridges.bandcamp,
@@ -142,6 +152,7 @@ const SOUNDCLOUD_HOSTS = new Set(["soundcloud.com", "www.soundcloud.com", "m.sou
 
 const soundcloud: BridgeService = {
   id: "soundcloud",
+  refreshMinutes: HOURLY,
   example: "flume",
   name: "SoundCloud",
   origin: server.sources.connectors.bridges.soundcloud,
@@ -177,6 +188,7 @@ const TWITCH_HOSTS = new Set(["twitch.tv", "www.twitch.tv", "m.twitch.tv"]);
 
 const twitch: BridgeService = {
   id: "twitch",
+  refreshMinutes: HOURLY,
   example: "shroud",
   name: "Twitch",
   origin: server.sources.connectors.bridges.twitch,
@@ -218,6 +230,7 @@ const mixcloudShow = (link: URL): { owner: string; slug: string } | null => {
 
 const mixcloud: BridgeService = {
   id: "mixcloud",
+  refreshMinutes: HOURLY,
   example: "ntsradio",
   name: "Mixcloud",
   origin: server.sources.connectors.bridges.mixcloud,
@@ -247,6 +260,7 @@ const RUTUBE_HOSTS = new Set(["rutube.ru", "www.rutube.ru"]);
 
 const rutube: BridgeService = {
   id: "rutube",
+  refreshMinutes: HOURLY,
   example: "23460655",
   name: "Rutube",
   origin: server.sources.connectors.bridges.rutube,
@@ -272,6 +286,7 @@ const rutube: BridgeService = {
 
 const appleMusic: BridgeService = {
   id: "applemusic",
+  refreshMinutes: HOURLY,
   example: "909253",
   name: "Apple Music",
   origin: server.sources.connectors.bridges.appleMusic,
@@ -335,6 +350,7 @@ const instagramShortcode = (link: URL): string | null => {
  */
 const instagram: BridgeService = {
   id: "instagram",
+  refreshMinutes: 120,
   example: "natgeo",
   name: "Instagram",
   origin: server.sources.connectors.bridges.instagram,
@@ -385,6 +401,7 @@ const MANGADEX_HOSTS = new Set(["mangadex.org", "www.mangadex.org"]);
 
 const mangadex: BridgeService = {
   id: "mangadex",
+  refreshMinutes: HOURLY,
   example: "801513ba-a712-498c-8f57-cae55b38cc92",
   name: "MangaDex",
   origin: server.sources.connectors.bridges.mangadex,
@@ -419,6 +436,7 @@ const VK_TABS = new Set(["all", "clips", "playlists"]);
 
 const vkvideo: BridgeService = {
   id: "vkvideo",
+  refreshMinutes: HOURLY,
   example: "thoisoi",
   name: "VK Video",
   origin: server.sources.connectors.bridges.vkvideo,
@@ -446,6 +464,7 @@ const vkvideo: BridgeService = {
 /** A journal's articles as registered with Crossref. The key is the journal's ISSN without its hyphen. */
 const crossref: BridgeService = {
   id: "crossref",
+  refreshMinutes: HOURLY,
   example: "15481433",
   name: "Crossref",
   origin: "Crossref",
@@ -479,6 +498,7 @@ const POLARSTEPS_ID_SEGMENT = /^(\d{1,12})(?:-[a-z0-9-]*)?$/i;
  */
 const polarsteps: BridgeService = {
   id: "polarsteps",
+  refreshMinutes: 180,
   example: "takemeeverywhere",
   name: "Polarsteps",
   origin: server.sources.connectors.bridges.polarsteps,
@@ -519,6 +539,7 @@ export function polarstepsStepPage(address: string | null | undefined): boolean 
  */
 const pageList: BridgeService = {
   id: "page",
+  refreshMinutes: HOURLY,
   name: server.sources.connectors.pageLists.service,
   origin: server.sources.connectors.bridges.pageList,
   // A key is whatever the writer makes; it is read back whole (decodePageKey) before anything is asked of the bridge.

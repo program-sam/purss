@@ -63,8 +63,7 @@ No environment variable or configuration can relax the checks, and a test assert
 
 A feed shows what the publisher includes, usually the latest items. A YouTube channel
 feed lists only the most recent videos and never the full history. A social account's feed
-carries public posts only, and posts deleted upstream stay where they were fetched; the
-preview says so. Link lookup says "about 2 posts a week" from sample dates and never claims
+carries public posts only, and posts deleted upstream stay where they were fetched. Link lookup says "about 2 posts a week" from sample dates and never claims
 completeness; an empty feed is not proof that nothing was published. No connector needs
 credentials. The component map is in [architecture](../../docs/architecture.md#components).
 

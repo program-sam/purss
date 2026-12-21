@@ -67,12 +67,8 @@ test("a page with no feed and a clearly best list of posts: that list is offered
   assert.equal(best.samples.length, 3);
   assert.ok(best.samples.every((s) => s.publishedAt), "dated posts are shown with their dates");
   assert.equal(best.cadence, "about 2 posts a week");
-  // What PURSS says plainly: how it reads the list, what it can't give, what can go wrong, how undated posts are dated, and why this list.
-  assert.ok(best.note?.startsWith(words.note));
-  assert.match(best.note!, /laid out/);
-  assert.match(best.note!, /never older ones/);
-  assert.match(best.note!, /stop working when the site changes/);
-  assert.match(best.note!, /dated when PURSS first sees it/);
+  // Only why this list, never a disclaimer about how it is read.
+  assert.doesNotMatch(best.note ?? "", /laid out|never older ones|stop working|first sees it/);
   assert.ok(best.note!.includes(words.because([words.reasons.slugUrls, words.reasons.inMain, words.reasons.dated, words.reasons.headingTitles])), best.note!);
   assert.ok(!best.note!.includes(words.unsure), "the confident list says nothing of doubt");
   assert.ok(second.note!.includes(words.unsure), "a possible list says PURSS isn't sure and doesn't choose it");
@@ -267,7 +263,7 @@ test("a descriptor from an export is that source again, previewed through the ro
   assert.equal(again.candidates[0]!.feedUrl, descriptor);
   assert.equal(again.candidates[0]!.siteUrl, NEWS);
   assert.equal(again.candidates[0]!.via, words.via);
-  assert.equal(again.candidates[0]!.note, words.note);
+  assert.equal(again.candidates[0]!.note, undefined);
   assert.equal(again.candidates[0]!.origin, copy.bridges.pageList);
   assert.equal(again.candidates[0]!.pageList, undefined, "an exported source is followed as it is, and chosen: it is the one that was exported");
   assert.equal(asked.length, 1);
@@ -284,5 +280,5 @@ test("a descriptor from an export is that source again, previewed through the ro
 
 test("every word the detector gives a list has words of its own, and the notes never name the machinery", () => {
   for (const [code, text] of Object.entries(words.reasons)) assert.ok(text.length > 8 && !/xpath|recipe|bridge|rss-bridge|detector/i.test(text), code);
-  for (const text of [words.note, words.unsure, words.scriptPage, words.via, words.viaNumbered(2)]) assert.doesNotMatch(text, /xpath|recipe|rss-bridge|detector|descriptor/i);
+  for (const text of [words.unsure, words.scriptPage, words.via, words.viaNumbered(2)]) assert.doesNotMatch(text, /xpath|recipe|rss-bridge|detector|descriptor/i);
 });

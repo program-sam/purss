@@ -11,8 +11,8 @@ import type { BridgeLog, FetchOutcome, FetchPhase } from "./log.ts";
  * (`/b/<service>/<key>/<signature>`) by asking the backends of the service's kind in order (RSS-Bridge
  * for most services, Crossref's API for journals, Polarsteps' for travellers), and re-serves the result as RSS in which every entry's id comes from its post address, so
  * a source keeps its items whichever backend answered. Upstream work is bounded: one fetch per
- * source at a time (concurrent requests share it), a few fetches at once overall, a short cache of
- * good answers (public content only), and a back-off after a failure during which the last good
+ * source at a time (concurrent requests share it), a few fetches at once overall, good answers reused for the service's
+ * own interval (public content only), and a back-off after a failure during which the last good
  * answer, or the failure, is repeated. A failure is never served as an empty feed.
  */
 
@@ -26,8 +26,6 @@ export type BridgeBackend = {
 };
 
 export type RouterLimits = {
-  /** How long a good answer is reused. */
-  cacheMs: number;
   /** First back-off after a failure; doubles while failures continue, up to maxBackoffMs. */
   backoffMs: number;
   maxBackoffMs: number;
@@ -45,7 +43,6 @@ export type RouterLimits = {
 };
 
 export const DEFAULT_ROUTER_LIMITS: RouterLimits = {
-  cacheMs: 10 * 60_000,
   backoffMs: 5 * 60_000,
   maxBackoffMs: 60 * 60_000,
   concurrency: 4,
@@ -100,7 +97,8 @@ export class BridgeRouter {
     if (running) return running;
     const state = this.#touch(id);
     const now = this.#now();
-    if (state?.good && now - state.good.at < this.#limits.cacheMs) return this.#cached(service, key, state.good);
+    // A good answer is reused for the service's own interval, so the engine's polling never sets how often a site is asked.
+    if (state?.good && now - state.good.at < service.refreshMinutes * 60_000) return this.#cached(service, key, state.good);
     if (state?.failure && now < state.failure.until) {
       if (state.good) return this.#cached(service, key, state.good);
       this.#log.record({ service: service.id, key, backend: "-", phase: "backend", outcome: state.failure.outcome, entries: 0, ms: 0, cached: true });

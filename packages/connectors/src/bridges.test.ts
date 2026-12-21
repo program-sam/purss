@@ -201,7 +201,7 @@ test("with a bridge, a page address becomes a source previewed through the route
   assert.equal(c.origin, copy.bridges.telegram);
   assert.equal(c.title, "Durov's Channel");
   assert.equal(c.samples[0]!.title, "Hello");
-  assert.ok(c.note);
+  assert.equal(c.note, undefined, "no disclaimer on a bridged source");
   const again = await lookupLink("bridge:telegram/durov", { bridge });
   assert.ok(again.ok && again.candidates[0]!.feedUrl === "bridge:telegram/durov");
 });

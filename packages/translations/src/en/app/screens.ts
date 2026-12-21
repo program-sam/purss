@@ -62,7 +62,6 @@ export default {
       keptInLabel: "Kept in",
       openOn: (platform: string) => `Open on ${platform}`,
       notSent: "Not sent yet. Saved on this device. It'll be sent when PURSS is reachable.",
-      summaryOnly: "Summary only — the full article stays on the original site.",
       from: (who: string) => `From ${who}`,
       curatorFallback: "the person who published this page",
       loadingText: "Loading the text…",

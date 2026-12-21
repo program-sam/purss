@@ -307,9 +307,6 @@ function PanelBody({ itemId, detail, loading }: { itemId: string; detail: ItemDe
         {kept ? <ItemReminder itemId={item.id} /> : null}
         {markPending ? <p className="fine p-pend" role="status"><Icon name="clock" size="sm" />{t.notSent}</p> : null}
         {!html && !loading && excerpt ? <p className="p-ex" dir="auto" data-inapp="">{splitLinks(excerpt).map((p, i) => (p.href ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer nofollow">{p.text}</a> : <Fragment key={i}>{p.text}</Fragment>))}</p> : null}
-        {!loading && !fromDevice && (detail?.contentOmitted || summaryOnly) ? (
-          <p className="p-warn p-sum" role="note"><Icon name="info" /><span>{t.summaryOnly}</span></p>
-        ) : null}
         {item.curatorNote ? <p className="p-quote"><b>{t.from(face.curator ?? t.curatorFallback)}</b>{item.curatorNote}</p> : null}
         {source?.health === "login" ? <p className="p-warn"><Icon name="key" /><span>{app.words.fullTextNeedsALoginTitles}</span></p> : null}
         {media ? null : <Progress value={item.progress} />}

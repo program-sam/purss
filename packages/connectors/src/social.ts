@@ -115,13 +115,6 @@ export const SOCIAL_ORIGIN: Record<SocialPlatform, string> = {
   bluesky: server.sources.connectors.social.blueskyAccount,
 };
 
-/** Honest limits, shown with the preview before following. */
-export const SOCIAL_NOTE: Record<SocialPlatform, string> = {
-  mastodon: server.sources.connectors.social.mastodonNote,
-  fediverse: server.sources.connectors.social.fediverseNote,
-  bluesky: server.sources.connectors.social.blueskyNote,
-};
-
 export function platformForFeed(generator: string | null): SocialPlatform {
   return generator && /^mastodon\b/i.test(generator) ? "mastodon" : "fediverse";
 }

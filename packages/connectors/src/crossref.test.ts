@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { server } from "@purss/translations/server";
 import { bridgeService, parseBridgeDescriptor } from "./bridges.ts";
 import { crossrefWorksToRss, crossrefWorksUrl, findCrossrefJournal, issnFromInput, issnFromPortalUrl, issnPortalUrl } from "./crossref.ts";
-import { CROSSREF_NOTE, CROSSREF_VIA, lookupLink } from "./link-lookup.ts";
+import { CROSSREF_VIA, lookupLink } from "./link-lookup.ts";
 import type { BridgeClient } from "./link-lookup.ts";
 import { parseFeed } from "./feed.ts";
 import { periodicalIssnsIn } from "./html-links.ts";
@@ -110,7 +110,7 @@ test("a Wiley journal whose feed is switched off: its Crossref feed is the choic
   const { bridge, asked } = crossrefRouter({ "15348687": NDCAD.title });
   const d = ok(await lookupLink(pageUrl, { fetch, bridge, now: NOW }));
   assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.origin, c.via, c.matchesPage, c.alternative]), [[NDCAD.title, "bridge:crossref/15348687", "Crossref", CROSSREF_VIA, true, undefined]]);
-  assert.equal(d.candidates[0]!.note, CROSSREF_NOTE);
+  assert.equal(d.candidates[0]!.note, undefined);
   assert.equal(d.candidates[0]!.siteUrl, "https://portal.issn.org/resource/ISSN/1534-8687");
   assert.deepEqual(asked, ["crossref/15348687"], "the electronic ISSN");
   // Without the bridge (or where it doesn't serve Crossref) the answer is what it was.
@@ -179,7 +179,7 @@ test("Crossref not answering just now leaves the result as it was; the ISSN port
   const { bridge } = crossrefRouter({ "18344461": "Oceania" });
   for (const input of ["https://portal.issn.org/resource/ISSN/1834-4461", "bridge:crossref/18344461"]) {
     const d = ok(await lookupLink(input, { fetch: stub({}).fetch, bridge, now: NOW }));
-    assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.via, c.note]), [["Oceania", "bridge:crossref/18344461", CROSSREF_VIA, CROSSREF_NOTE]], input);
+    assert.deepEqual(d.candidates.map((c) => [c.title, c.feedUrl, c.via, c.note]), [["Oceania", "bridge:crossref/18344461", CROSSREF_VIA, undefined]], input);
   }
 });
 

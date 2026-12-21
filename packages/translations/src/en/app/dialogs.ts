@@ -17,7 +17,6 @@ export default {
       candidate: {
         cadence: (cadence: string) => `, ${cadence}`,
         noPosts: "No posts yet. Follow it and new posts will appear.",
-        summariesOnly: "Summaries only. The full article stays on the original site.",
         own: "This is the feed of the page you gave.",
         alreadyFollowing: "You already follow this.",
         sameName: { before: "You already follow a source called ", after: " (another address). Following this one adds a second source with the same name." },
